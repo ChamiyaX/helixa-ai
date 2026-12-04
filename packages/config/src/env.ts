@@ -46,3 +46,100 @@ export function parseServerEnv(source: Record<string, string | undefined>): Serv
   if (!result.success) throw new EnvValidationError(format(result.error));
   return result.data;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 3: Meta / WhatsApp, queue, worker
+// ---------------------------------------------------------------------------
+const flag = z
+  .enum(["true", "false", ""])
+  .default("false")
+  .transform((v) => v === "true");
+const numericId = z.string().regex(/^[0-9]{1,32}$/, "must be a numeric Meta ID");
+
+const metaFields = {
+  APP_ENV: appEnvSchema.default("development"),
+  /** Local mock Graph API (development/tests only; refused in production). */
+  META_USE_MOCK: flag,
+  META_APP_ID: numericId.optional(),
+  META_APP_SECRET: z.string().min(16, "must be at least 16 characters"),
+  META_EMBEDDED_SIGNUP_CONFIG_ID: numericId.optional(),
+  META_GRAPH_API_VERSION: z
+    .string()
+    .regex(/^v\d+\.\d+$/, "must look like v27.0")
+    .default("v27.0"),
+  META_EMBEDDED_SIGNUP_VERSION: z
+    .string()
+    .regex(/^v\d+$/, "must look like v5")
+    .default("v5"),
+  REDIS_URL: z.string().regex(/^rediss?:\/\/.+/, "must be a redis:// or rediss:// URL"),
+};
+
+type MetaRefinable = {
+  APP_ENV: AppEnv;
+  META_USE_MOCK: boolean;
+  META_APP_ID?: string;
+  META_EMBEDDED_SIGNUP_CONFIG_ID?: string;
+};
+
+function refineMeta(
+  env: MetaRefinable,
+  ctx: z.RefinementCtx,
+  required: readonly ("META_APP_ID" | "META_EMBEDDED_SIGNUP_CONFIG_ID")[],
+) {
+  if (env.META_USE_MOCK && (env.APP_ENV === "production" || env.APP_ENV === "staging")) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["META_USE_MOCK"],
+      message: "the mock Meta API is only allowed in development and test",
+    });
+  }
+  if (!env.META_USE_MOCK) {
+    for (const key of required) {
+      if (!env[key]) ctx.addIssue({ code: "custom", path: [key], message: "is required" });
+    }
+  }
+}
+
+/** Server-side config for the web app's WhatsApp features. */
+export const webMetaEnvSchema = z
+  .object({
+    ...metaFields,
+    /** Webhook subscription handshake (only the web app answers it). */
+    META_WEBHOOK_VERIFY_TOKEN: z.string().min(16, "must be at least 16 characters"),
+  })
+  .superRefine((env, ctx) =>
+    refineMeta(env, ctx, ["META_APP_ID", "META_EMBEDDED_SIGNUP_CONFIG_ID"]),
+  );
+export type WebMetaEnv = z.infer<typeof webMetaEnvSchema>;
+
+/** Worker process config. */
+export const workerEnvSchema = z
+  .object({
+    ...metaFields,
+    LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
+    /** Postgres URL for a login role that is a member of helixa_worker (RLS-bound). */
+    WORKER_DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\/.+/, "must be a postgres:// URL"),
+    ENCRYPTION_KEK_BASE64: z
+      .string()
+      .refine((v) => Buffer.from(v, "base64").length === 32, "must be 32 bytes, base64"),
+    ENCRYPTION_KEK_VERSION: z.coerce.number().int().positive().default(1),
+    ENCRYPTION_KEK_PREVIOUS: z.string().optional().default(""),
+    /** Public app URL; the local mock delivers simulated status webhooks here. */
+    APP_URL: z.url().default("http://localhost:3000"),
+    WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65535).default(8081),
+    WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(8),
+  })
+  .superRefine((env, ctx) => refineMeta(env, ctx, ["META_APP_ID"]));
+export type WorkerEnv = z.infer<typeof workerEnvSchema>;
+
+export function parseWebMetaEnv(source: Record<string, string | undefined>): WebMetaEnv {
+  const result = webMetaEnvSchema.safeParse(source);
+  if (!result.success) throw new EnvValidationError(format(result.error));
+  return result.data;
+}
+
+export function parseWorkerEnv(source: Record<string, string | undefined>): WorkerEnv {
+  const result = workerEnvSchema.safeParse(source);
+  if (!result.success) throw new EnvValidationError(format(result.error));
+  return result.data;
+}

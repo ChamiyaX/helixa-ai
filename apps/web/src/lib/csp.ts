@@ -1,9 +1,13 @@
 /**
  * Build the Content-Security-Policy for a request. Scripts are allowed only
  * with the per-request nonce ('strict-dynamic' lets Next.js load its chunks).
- * Phase 3 will add Meta's Embedded Signup SDK origin explicitly.
+ * Meta's Embedded Signup SDK origins are added only on pages that need them.
  */
-export function buildCsp(nonce: string, opts: { isDev: boolean; supabaseUrl: string }): string {
+export function buildCsp(
+  nonce: string,
+  opts: { isDev: boolean; supabaseUrl: string; facebookSdk?: boolean },
+): string {
+  const fb = opts.facebookSdk;
   const supabase = new URL(opts.supabaseUrl);
   const supabaseWs = `${supabase.protocol === "https:" ? "wss:" : "ws:"}//${supabase.host}`;
 
@@ -14,11 +18,21 @@ export function buildCsp(nonce: string, opts: { isDev: boolean; supabaseUrl: str
       `'nonce-${nonce}'`,
       "'strict-dynamic'",
       ...(opts.isDev ? ["'unsafe-eval'"] : []),
+      ...(fb ? ["https://connect.facebook.net"] : []),
     ],
     "style-src": ["'self'", "'unsafe-inline'"],
-    "img-src": ["'self'", "blob:", "data:"],
+    "img-src": ["'self'", "blob:", "data:", ...(fb ? ["https://www.facebook.com"] : [])],
     "font-src": ["'self'"],
-    "connect-src": ["'self'", supabase.origin, supabaseWs, ...(opts.isDev ? ["ws:"] : [])],
+    "connect-src": [
+      "'self'",
+      supabase.origin,
+      supabaseWs,
+      ...(opts.isDev ? ["ws:"] : []),
+      ...(fb
+        ? ["https://www.facebook.com", "https://graph.facebook.com", "https://connect.facebook.net"]
+        : []),
+    ],
+    "frame-src": fb ? ["https://www.facebook.com", "https://web.facebook.com"] : ["'none'"],
     "frame-ancestors": ["'none'"],
     "base-uri": ["'self'"],
     "form-action": ["'self'"],

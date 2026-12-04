@@ -22,6 +22,11 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX009: "That person is already a member of this workspace.",
   HX010: "Too many pending invitations. Revoke some before inviting more.",
   HX011: "This workspace is not active, so changes are disabled.",
+  HX013: "The 24-hour reply window has closed. You can reply after the customer messages again.",
+  HX014: "WhatsApp is not connected.",
+  HX015: "This contact has opted out of messages.",
+  HX016: "The WhatsApp connection attempt expired. Please start again.",
+  HX017: "WhatsApp is already connected. Disconnect it first to connect another number.",
   "22023": "Please check the details you entered.",
 };
 

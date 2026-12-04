@@ -1,0 +1,74 @@
+/**
+ * Periodic maintenance: re-queue work whose job was lost (e.g. Redis was
+ * unavailable when it was enqueued), enforce the 24h sync deadline, expire
+ * abandoned signups, destroy revoked tokens, and apply webhook retention.
+ */
+import { withTenant } from "../db";
+import type { Deps } from "../deps";
+import { changeConnectionState } from "./handlers";
+
+export const WEBHOOK_RETENTION_DAYS = 30;
+
+type DueRow = { kind: string; tenant_id: string | null; ref_id: string };
+
+export async function sweep(deps: Deps): Promise<Record<string, number>> {
+  const { sql, enqueue } = deps;
+  const due = await sql<DueRow[]>`select kind, tenant_id, ref_id from app.worker_due_work()`;
+  const counts: Record<string, number> = {};
+
+  for (const item of due) {
+    counts[item.kind] = (counts[item.kind] ?? 0) + 1;
+    const tenantId = item.tenant_id;
+    switch (item.kind) {
+      case "webhook_event":
+        await enqueue.add("webhook.process", { eventId: item.ref_id });
+        break;
+      case "outbound_message":
+        if (tenantId) await enqueue.add("message.send", { tenantId, messageId: item.ref_id });
+        break;
+      case "sync_retry":
+        if (tenantId) await enqueue.add("connection.sync", { tenantId, connectionId: item.ref_id });
+        break;
+      case "stale_signup":
+        if (tenantId) {
+          await withTenant(sql, tenantId, (tx) =>
+            changeConnectionState(
+              tx,
+              { tenantId, connectionId: item.ref_id },
+              { type: "signup_failed", reason: "SIGNUP_INCOMPLETE" },
+            ),
+          );
+        }
+        break;
+      case "sync_deadline_missed":
+        if (tenantId) {
+          await withTenant(sql, tenantId, (tx) =>
+            changeConnectionState(
+              tx,
+              { tenantId, connectionId: item.ref_id },
+              { type: "sync_deadline_missed" },
+            ),
+          );
+        }
+        break;
+      case "purge_credential":
+        if (tenantId) {
+          await withTenant(
+            sql,
+            tenantId,
+            (tx) =>
+              tx`update public.encrypted_credentials set ciphertext = null where id = ${item.ref_id} and revoked_at is not null`,
+          );
+        }
+        break;
+    }
+  }
+
+  const purged = await sql`
+    delete from public.webhook_events
+    where status in ('processed', 'ignored')
+      and received_at < now() - make_interval(days => ${WEBHOOK_RETENTION_DAYS})
+  `;
+  counts.webhook_events_purged = purged.count;
+  return counts;
+}

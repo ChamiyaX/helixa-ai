@@ -71,3 +71,13 @@ cross join unnest(array[
 insert into public.audit_logs (tenant_id, actor_type, action, target_type, target_id, metadata)
 select id, 'system', 'tenant.seeded', 'tenant', id::text, jsonb_build_object('source', 'seed.sql')
 from public.tenants;
+
+-- Local worker login (LOCAL ONLY). Staging/production create their own login with a
+-- generated password: see docs/deployment.md ("Worker database role").
+do $$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'helixa_worker_local') then
+    create role helixa_worker_local login password 'helixa-worker-local-dev' in role helixa_worker;
+  end if;
+end
+$$;

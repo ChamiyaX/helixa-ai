@@ -1,0 +1,22 @@
+{
+  "name": "@helixa/meta",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./signature": "./src/signature.ts",
+    "./webhook": "./src/webhook.ts",
+    "./graph": "./src/graph.ts",
+    "./state": "./src/state.ts",
+    "./mock": "./src/mock.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@helixa/crypto": "*",
+    "zod": "^4.6.7"
+  }
+}

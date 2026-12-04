@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { EnvValidationError, parsePublicEnv, parseServerEnv } from "./env";
+import {
+  EnvValidationError,
+  parsePublicEnv,
+  parseServerEnv,
+  parseWebMetaEnv,
+  parseWorkerEnv,
+} from "./env";
 import { brand } from "./brand";
 
 describe("parsePublicEnv", () => {
@@ -39,5 +45,68 @@ describe("parseServerEnv", () => {
 describe("brand", () => {
   it("uses the Helixa AI product name", () => {
     expect(brand.productName).toBe("Helixa AI");
+  });
+});
+
+describe("Meta / worker env", () => {
+  const base = {
+    META_APP_SECRET: "s".repeat(32),
+    META_WEBHOOK_VERIFY_TOKEN: "v".repeat(32),
+    REDIS_URL: "redis://localhost:6379",
+  };
+
+  it("allows the mock in development without Meta app ids", () => {
+    const env = parseWebMetaEnv({ ...base, META_USE_MOCK: "true" });
+    expect(env.META_USE_MOCK).toBe(true);
+    expect(env.META_GRAPH_API_VERSION).toBe("v27.0");
+    expect(env.META_EMBEDDED_SIGNUP_VERSION).toBe("v5");
+  });
+
+  it("refuses the mock in production and staging", () => {
+    for (const APP_ENV of ["production", "staging"]) {
+      expect(() =>
+        parseWebMetaEnv({
+          ...base,
+          APP_ENV,
+          META_USE_MOCK: "true",
+          META_APP_ID: "1",
+          META_EMBEDDED_SIGNUP_CONFIG_ID: "2",
+        }),
+      ).toThrow(/META_USE_MOCK/);
+    }
+  });
+
+  it("requires real Meta app ids when not mocking", () => {
+    expect(() => parseWebMetaEnv(base)).toThrow(/META_APP_ID/);
+    expect(
+      parseWebMetaEnv({ ...base, META_APP_ID: "123", META_EMBEDDED_SIGNUP_CONFIG_ID: "456" })
+        .META_USE_MOCK,
+    ).toBe(false);
+  });
+
+  it("validates worker settings without echoing secrets", () => {
+    const secret = "postgres-password-that-must-not-leak";
+    try {
+      parseWorkerEnv({
+        ...base,
+        META_USE_MOCK: "true",
+        WORKER_DATABASE_URL: `nope-${secret}`,
+        ENCRYPTION_KEK_BASE64: "short",
+      });
+      expect.unreachable();
+    } catch (e) {
+      const message = (e as Error).message;
+      expect(message).toContain("WORKER_DATABASE_URL");
+      expect(message).toContain("ENCRYPTION_KEK_BASE64");
+      expect(message).not.toContain(secret);
+    }
+    const ok = parseWorkerEnv({
+      ...base,
+      META_USE_MOCK: "true",
+      WORKER_DATABASE_URL: "postgresql://u:p@127.0.0.1:54322/postgres",
+      ENCRYPTION_KEK_BASE64: Buffer.alloc(32, 1).toString("base64"),
+    });
+    expect(ok.ENCRYPTION_KEK_VERSION).toBe(1);
+    expect(ok.WORKER_HEALTH_PORT).toBe(8081);
   });
 });

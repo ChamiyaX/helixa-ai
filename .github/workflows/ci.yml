@@ -41,7 +41,9 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Start Supabase and write local env
+      # Starts Supabase and Redis (docker compose) and writes LOCAL-ONLY env files;
+      # WhatsApp runs against the labelled local mock (META_USE_MOCK=true).
+      - name: Start Supabase and Redis, write local env
         run: npm run setup
       - name: Check generated types are up to date
         run: |
@@ -49,14 +51,14 @@ jobs:
           git diff --exit-code apps/web/src/lib/database.types.ts
       - name: pgTAP tests
         run: npm run db:test
-      - name: Integration tests
+      - name: Integration tests (web + worker)
         run: npm run test:integration
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
         working-directory: apps/web
-      - name: Build web app
-        run: npm run build -w @helixa/web
-      - name: E2E tests
+      - name: Build web app and worker
+        run: npm run build
+      - name: E2E tests (starts web + worker)
         run: npm run test:e2e
         env:
           CI: "true"

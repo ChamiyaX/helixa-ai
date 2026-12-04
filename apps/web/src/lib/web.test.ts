@@ -26,6 +26,15 @@ describe("buildCsp", () => {
     );
   });
 
+  it("blocks frames and Facebook unless the signup page asks for the SDK", () => {
+    const plain = buildCsp("n", { isDev: false, supabaseUrl });
+    expect(plain).toContain("frame-src 'none'");
+    expect(plain).not.toContain("facebook");
+    const signup = buildCsp("n", { isDev: false, supabaseUrl, facebookSdk: true });
+    expect(signup).toContain("https://connect.facebook.net");
+    expect(signup).toMatch(/frame-src [^;]*https:\/\/www\.facebook\.com/);
+  });
+
   it("generates distinct nonces", () => {
     expect(generateNonce()).not.toBe(generateNonce());
   });

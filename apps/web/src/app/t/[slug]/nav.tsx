@@ -29,8 +29,8 @@ export function TenantNav({ slug, canReadAudit }: { slug: string; canReadAudit: 
   const base = `/t/${slug}`;
   const items: NavItem[] = [
     { label: "Overview", href: base, icon: LayoutDashboard },
-    { label: "Inbox", icon: Inbox, soon: true },
-    { label: "WhatsApp", icon: MessageCircle, soon: true },
+    { label: "Inbox", href: `${base}/inbox`, icon: Inbox },
+    { label: "WhatsApp", href: `${base}/whatsapp`, icon: MessageCircle },
     { label: "Assistant", icon: Bot, soon: true },
     { label: "Knowledge", icon: BookOpen, soon: true },
     { label: "Automation", icon: Workflow, soon: true },

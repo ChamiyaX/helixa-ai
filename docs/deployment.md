@@ -13,14 +13,21 @@ Each environment has its own secrets, Meta webhook verify token and encryption K
 
 ## 2. Local setup (Windows)
 1. Install **Docker Desktop** (WSL2 backend) and start it.
-2. Install Node 24+ and npm 11+ (already present).
-3. In the repo: `git init` (if not done), then `npm install`.
-4. `npx supabase start`: this prints the local API URL and anon/service keys. Copy them into `.env.local`.
-5. `npm run setup`: applies migrations and seeds demo tenants (Phase 1).
-6. `npm run dev`: starts web and worker. Redis runs via `docker compose -f docker-compose.dev.yml up -d redis clamav`.
-7. Tests: `npm test`, `npx supabase test db`, `npx playwright test`.
+2. Install Node 24+ and npm 11+, then `npm install`.
+3. `npm run setup`: starts the Supabase stack and Redis (`docker-compose.yml`), and writes `apps/web/.env.local` and `apps/worker/.env.local` with **local-only** values: random mock app secret, verify token and KEK, the local worker login, and `META_USE_MOCK=true`. Re-running keeps existing secrets.
+4. `npm run dev`: starts the web app (port 3000) and the worker (health on 127.0.0.1:8081).
+5. Tests: `npm test`, `npm run db:test`, `npm run test:integration` (web + worker), `npm run test:e2e` (starts web + worker itself).
 
-Public webhook testing in development needs an HTTPS tunnel (for example Cloudflare Tunnel) pointed at `/api/webhooks/meta`. Use a dev Meta app only.
+WhatsApp in development uses the labelled **local mock**: connect a mock number and simulate messages on the WhatsApp page. To test against Meta, use a dev Meta app, set `META_USE_MOCK=false` and the real `META_*` values, and point an HTTPS tunnel (for example Cloudflare Tunnel) at `/api/webhooks/meta`.
+
+## 2b. WhatsApp production configuration (Phase 3)
+- **Web env:** `META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `META_EMBEDDED_SIGNUP_CONFIG_ID`, `META_GRAPH_API_VERSION`, `META_EMBEDDED_SIGNUP_VERSION=v5`, `REDIS_URL`, `META_USE_MOCK=false`.
+- **Worker env:** `META_APP_ID`, `META_APP_SECRET`, `META_GRAPH_API_VERSION`, `REDIS_URL`, `WORKER_DATABASE_URL` (the worker login role below), `ENCRYPTION_KEK_BASE64`, `ENCRYPTION_KEK_VERSION`, `APP_URL`. The web app must **not** get the KEK.
+- **Meta App Dashboard → WhatsApp → Configuration:** callback URL `https://<app-domain>/api/webhooks/meta`, the same verify token, and subscribe `messages`, `account_update`, `history`, `smb_app_state_sync`, `smb_message_echoes`.
+- **Facebook Login for Business:** add the app domain to Allowed domains and Valid OAuth redirect URIs; create the Embedded Signup configuration and put its ID in `META_EMBEDDED_SIGNUP_CONFIG_ID`.
+- **KEK:** generate with `openssl rand -base64 32`, one per environment, stored only in the worker's secret store. **Rotation:** set the new key as `ENCRYPTION_KEK_BASE64` with `ENCRYPTION_KEK_VERSION` + 1, move the old one to `ENCRYPTION_KEK_PREVIOUS="<old version>:<old key>"`, deploy, re-encrypt stored credentials with `reencrypt()` (a CLI for this is still TODO), then remove the old key.
+- **Redis:** persistence (AOF) on, password/TLS (`rediss://`), not exposed publicly.
+- Health: worker `GET http://127.0.0.1:8081/` returns 200 while running and 503 while shutting down.
 
 ### Hosted Supabase project checklist (staging/production)
 - Apply migrations: `npx supabase link --project-ref <ref>` then `npx supabase db push`.
@@ -28,7 +35,7 @@ Public webhook testing in development needs an HTTPS tunnel (for example Cloudfl
 - **Auth → Email templates:** copy `supabase/templates/confirmation.html`, `recovery.html` and `email_change.html` into the project. The app relies on their `/auth/confirm?token_hash=…` links.
 - **Auth settings:** confirm email = on; minimum password length 10 with lower/upper/digits; secure password change = on; TOTP MFA enabled; custom SMTP configured.
 - **Data API:** expose only the `public` schema; keep "auto-expose new tables" off.
-- **Worker login** (Phase 3+): `create role helixa_worker_login login password '<secret>' in role helixa_worker;`. Workers connect with this role and must `SET LOCAL app.tenant_id` per job.
+- **Worker login** (Phase 3): `create role helixa_worker_login login password '<secret>' in role helixa_worker;` and use it in `WORKER_DATABASE_URL`. The worker sets `app.tenant_id` per transaction, so RLS still applies. (Locally, `seed.sql` creates `helixa_worker_local`; never in hosted projects.)
 - Never run `supabase/seed.sql` against a hosted project.
 
 ## 3. Production topology (VPS)

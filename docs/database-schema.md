@@ -133,6 +133,29 @@ Migration `20261204200000_phase2_settings_ownership.sql`:
 
 Both raise `HX011` when the workspace is not active. `app.is_tenant_active(uuid)` is internal (not granted to clients). Index `audit_logs_tenant_action_created_idx (tenant_id, action, created_at desc)` supports category filters; the audit page pages with a `(created_at, id)` keyset cursor.
 
+## 4.9 Added in Phase 3
+Migration `20261204300000_phase3_whatsapp.sql`. As built, it differs from the §4.3–4.4 plan in places: the account ID column is `messaging_account_id`; message content is a `body` text column plus `type`; contacts keep `profile_name`, `app_contact_name` and `username` instead of `display_name`.
+
+| Table | Notes |
+|---|---|
+| `whatsapp_connections` | status enum (`onboarding`, `action_required`, `connected`, `permission_issue`, `unsupported`, `disconnected`); at most one non-disconnected row per tenant; a phone number can be `connected` in only one tenant; sync statuses and `sync_deadline_at`; `subscribed_at`; `is_mock`; nullable `waac_id` |
+| `encrypted_credentials` | `hx1.` ciphertext (nullable once purged), `key_version`, `revoked_at`; no user grants |
+| `meta_signup_sessions` | `state_hash`, user, tenant, `expires_at`, `consumed_at`; no user grants |
+| `webhook_events` | one row per change; unique (`body_sha256`, `item_index`); routed `tenant_id`; status pending/processed/ignored/failed; owners/admins may read metadata columns only |
+| `contacts` | partial uniques on (`tenant_id`, `bsuid`) and (`tenant_id`, `wa_id`); `opted_out_at`; `in_app_contacts` from contact sync |
+| `conversations` | `control_mode` (ai/human), `last_inbound_at` (24-hour window; history never sets it), `version` |
+| `messages` | unique (`tenant_id`, `wa_message_id`); inbound ⇔ status `received`; outbound pending → sending → sent → delivered → read, or failed |
+| `message_status_events` | every status webhook, including ones that arrive before the send returns |
+
+| RPC | Who | Notes |
+|---|---|---|
+| `start_whatsapp_signup(tenant)` | owner, admin | returns a single-use state; `HX017` if already connected |
+| `begin_whatsapp_connection(tenant, state, business, account, phone, is_mock)` | owner, admin | consumes the state (`HX016` if bad, used or expired); supersedes earlier attempts |
+| `disconnect_whatsapp(tenant)` | owner, admin | marks disconnected; the worker unsubscribes and purges the token |
+| `send_text_message(conversation, body)` | agent and up | `HX014` not connected, `HX015` opted out, `HX013` window closed; sets human control |
+
+Worker access: `helixa_worker` policies are bound to `app.worker_tenant()` (`SET LOCAL app.tenant_id`); `app.route_whatsapp()` and `app.worker_due_work()` are the only cross-tenant reads. Webhook events are kept 30 days.
+
 ## 5. Data lifecycle & retention (defaults, configurable per plan)
 | Data | Retention | Deletion |
 |---|---|---|

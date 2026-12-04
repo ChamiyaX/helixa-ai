@@ -2,7 +2,7 @@
 
 **Helixa AI** is a multi-tenant SaaS platform for AI-powered WhatsApp customer support. A business connects its **existing WhatsApp Business App number** through Meta's official **WhatsApp Business App Coexistence** onboarding. It then configures an assistant on its own knowledge (Sinhala, English and Singlish), and hands conversations to human agents when needed.
 
-> **Status:** Phase 1 (foundation) is complete locally: auth, workspaces, memberships and roles, invitations, RLS, the dashboard shell, the audit log and tests. WhatsApp, AI and knowledge features are not built yet. See [docs/implementation-roadmap.md](docs/implementation-roadmap.md) for progress, blockers and open items.
+> **Status:** Phases 1–2 are done (auth, workspaces, roles, invitations, RLS, dashboard, settings, audit log). Phase 3 (WhatsApp coexistence) is **complete except live verification**: it runs only against a clearly labelled **local mock** until the Meta app setup exists. AI and knowledge features are not built yet. See [docs/implementation-roadmap.md](docs/implementation-roadmap.md) for progress, blockers and open items.
 
 ## Documentation
 | Doc | Contents |
@@ -22,8 +22,8 @@ Prerequisites: Node 24+, npm 11+, **Docker Desktop** running, git.
 
 ```bash
 npm install
-npm run setup     # starts the local Supabase stack (migrations + seed) and writes apps/web/.env.local
-npm run dev       # http://localhost:3000
+npm run setup     # starts Supabase + Redis and writes local-only apps/web/.env.local and apps/worker/.env.local
+npm run dev       # web on http://localhost:3000 + the background worker
 ```
 
 | What | Where |
@@ -38,19 +38,24 @@ npm run dev       # http://localhost:3000
 |---|---|
 | `npm run lint` / `npm run typecheck` / `npm test` | Static checks and unit tests (all workspaces) |
 | `npm run db:test` | pgTAP database tests (RLS, isolation, RPC authorization) |
-| `npm run test:integration` | API-level tenant isolation tests against local Supabase |
-| `npm run test:e2e` | Playwright end-to-end tests (starts the dev server) |
+| `npm run test:integration` | API-level isolation tests (web) and the worker pipeline tests, against local Supabase |
+| `npm run test:e2e` | Playwright end-to-end tests (starts the web app and the worker) |
 | `npm run db:reset` | Recreate the local database from migrations + seed |
 | `npm run db:types` | Regenerate `apps/web/src/lib/database.types.ts` after a migration |
 | `npm run format` | Prettier |
 
 ### Repository layout
 ```
-apps/web            Next.js app (App Router)
+apps/web            Next.js app (App Router), incl. the Meta webhook route
+apps/worker         BullMQ worker: webhook processing, WhatsApp connect/sync/send (holds the KEK)
 packages/config     brand config + env validation
 packages/core       RBAC matrix, Zod schemas, safe redirects, error mapping
+packages/crypto     envelope encryption, key rotation, log redaction
+packages/jobs       typed BullMQ queues and job IDs
+packages/meta       webhook verification/parsing, Graph client, state machine, LOCAL MOCK
 supabase/           config, migrations, seed, pgTAP tests, email templates
 scripts/setup.mjs   local setup
+docker-compose.yml  local Redis
 docs/               architecture, schema, security, Meta research, deployment, roadmap
 ```
 

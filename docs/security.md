@@ -64,5 +64,16 @@ Supabase Auth with HTTP-only cookies via `@supabase/ssr`. Email verification is 
 - Audit filter inputs are schema-validated; invalid values are dropped, and only validated timestamps and UUIDs are placed in the cursor filter.
 - Profile edits are limited by RLS and column grants to your own `display_name` and `locale`; the email column cannot be changed through the Data API.
 
+## 8b. Controls added in Phase 3 (WhatsApp)
+- **Webhooks:** raw-body HMAC-SHA256 (`X-Hub-Signature-256`) verified with a timing-safe compare before anything is parsed; a strict `sha256=<64 hex>` format; a 4 MB body cap; the GET handshake compares the verify token in constant time. Duplicates are absorbed by a unique (body hash, change index) key, so Meta's retries are harmless.
+- **Embedded Signup:** a 256-bit single-use `state` (stored hashed, bound to user + tenant, 15-minute expiry, at most 5 open per tenant). The IDs the browser reports are re-checked by the worker with the exchanged token before the connection can become `connected`. The code is exchanged only in the worker and its job is removed from Redis on completion or failure.
+- **Tokens:** AES-256-GCM envelope encryption with AAD bound to tenant and connection; the KEK lives only in the worker env. Users cannot read `encrypted_credentials` or `meta_signup_sessions` (no grants, tested). Credentials are revoked on disconnect or permission loss and purged by the sweeper.
+- **Logs:** every worker log passes through `redact()` plus pino redaction paths; Graph errors are sanitised (`safeError`) before they are stored or shown. Tests assert that tokens, codes and secrets never appear in logs. Message bodies and webhook payloads are not logged.
+- **Users see metadata only:** owners/admins see webhook event type, time and result; raw payloads are not granted to `authenticated`.
+- **Sends:** `send_text_message` re-checks role, tenant, workspace status, connection, opt-out and the 24-hour window in SQL; replying switches the conversation to human control.
+- **Routing:** only connections that completed `subscribed_apps` receive traffic, so an abandoned or failed signup for the same number in another tenant can never capture messages (pgTAP-tested).
+- **Mock safety:** `META_USE_MOCK=true` is rejected by env validation in staging and production; mock connections are flagged and labelled in the UI, and are ignored by a non-mock worker.
+- **CSP/COOP:** the Facebook SDK origins and `same-origin-allow-popups` apply only on the WhatsApp page; everything else keeps `frame-src 'none'` and `same-origin`.
+
 ## 9. Incident response (outline, completed in Phase 9)
 Detect (alerts) → contain (suspend tenant, revoke tokens, rotate secrets) → assess → notify affected tenants → post-mortem.

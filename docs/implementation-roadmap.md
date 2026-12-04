@@ -1,14 +1,14 @@
 # Helixa AI — Implementation Roadmap
 
-_Last updated: 2026-12-04 (Phase 2)_
+_Last updated: 2026-12-04 (Phase 3)_
 
 ## Status
 | Phase | Name | Status |
 |---|---|---|
 | 0 | Discovery & architecture | ✅ Done |
 | 1 | Project foundation (milestone 1) | ✅ Done (2026-12-04). CI passed on GitHub |
-| 2 | Tenant dashboard | ✅ Done locally (2026-12-04). CI runs on next push |
-| 3 | WhatsApp Coexistence | Not started; live testing **blocked on Meta setup** |
+| 2 | Tenant dashboard | ✅ Done (2026-12-04) |
+| 3 | WhatsApp Coexistence | 🟡 **Complete except live verification** (2026-12-04). Works only against the labelled local mock until B3–B5 and B7 are done |
 | 4 | Conversation inbox | Not started |
 | 5 | Knowledge base | Not started |
 | 6 | AI engine | Not started |
@@ -26,6 +26,7 @@ _Last updated: 2026-12-04 (Phase 2)_
 | B5 | **App Review** (Advanced Access) + Access Verification | You | Real customer onboarding |
 | B6 | Confirm **Sri Lanka (+94)** coexistence eligibility (research Q1) | You + Meta support | Go-to-market |
 | B7 | Public domain + VPS for the HTTPS webhook URL | You | Phase 3 live |
+| B11 | Live Phase 3 verification with a real number (checklist under Phase 3) | You + us | Marking Phase 3 done |
 | B8 | OpenAI API account | You | Phases 5–6 |
 | B9 | Payment gateway choice | You | Phase 8 real payments (the manual provider works until then) |
 | B10 | Legal/privacy review (Sri Lanka PDPA, terms, privacy policy) | You | Launch |
@@ -113,6 +114,43 @@ Settings, team management UI, audit log filters, full navigation with clearly la
 ## Phase 3 — WhatsApp Coexistence
 `packages/meta`; signup sessions + `state`; Embedded Signup v5 launcher; server code exchange; envelope-encrypted token storage; `subscribed_apps`; `is_on_biz_app` check; contacts and history sync jobs with 24-hour deadline monitoring; webhook GET verify and POST ingest (signature, dedupe, queue); inbound/outbound text; status sync; echoes; `account_update` handling; connection state machine; redacted operator diagnostics; a clearly labelled mock Meta server for dev/tests.
 **AC:** signature tests (valid, invalid, missing, altered); duplicate and out-of-order tests; a test for each state transition; a test proving no token in logs. A live end-to-end test with a real number once B3–B5 are done; until then the phase is marked **"complete except live verification"**.
+
+**Status: complete except live verification (2026-12-04).** Nothing has been tested against Meta. Every flow below runs against the **LOCAL MOCK** (`META_USE_MOCK=true`), which the UI labels "MOCK — not connected to Meta" and which is refused in staging/production.
+
+**Delivered**
+- `packages/crypto`: envelope encryption (AES-256-GCM, a per-value DEK wrapped by a versioned KEK, AAD bound to tenant + connection), key rotation (`reencrypt`, `ENCRYPTION_KEK_PREVIOUS`), and a `redact()` helper used by all worker logs.
+- `packages/meta`: webhook signature and subscription verification; a webhook splitter/normaliser for `messages`, statuses, `smb_message_echoes`, `history` (including the declined-sharing error 2593109), `smb_app_state_sync` and `account_update`; a Graph client with `appsecret_proof`, timeouts and error classification (auth / permission / rate limit / transient / ambiguous / permanent); the connection state machine; and the labelled mock (Graph API + webhook builders).
+- `packages/jobs`: typed BullMQ queues (`webhooks`, `outbound`, `connections`, `maintenance`) with deterministic job IDs.
+- Migration `20261204300000_phase3_whatsapp.sql`: connections, encrypted credentials, signup sessions, webhook events, contacts (BSUID-first), conversations, messages and status events; RLS for users and for the `helixa_worker` role; audited RPCs `start_whatsapp_signup`, `begin_whatsapp_connection`, `disconnect_whatsapp` and `send_text_message` (24-hour window, opt-out and connection checks in SQL).
+- `apps/worker`: ingest → route → apply (idempotent), finalize (code exchange → cross-check the IDs the browser reported → `is_on_biz_app` → encrypt → `subscribed_apps` → contacts/history sync requests), sends with retry and ambiguous-failure handling, status sync (forward-only), echo handover, `PARTNER_REMOVED` / `ACCOUNT_OFFBOARDED` / `ACCOUNT_RECONNECTED`, and a sweeper (stale signups, sync retries, missed 24-hour deadline, credential purge, 30-day webhook retention).
+- Web: `/api/webhooks/meta` (GET handshake; POST: 4 MB cap → signature check → enqueue; no KEK or tokens in the web app); the WhatsApp page (Embedded Signup v5 launcher, status, guidance, redacted diagnostics, disconnect, mock connect and webhook simulator); a **basic** inbox (conversation list, thread, reply), labelled as such; Inbox and WhatsApp enabled in the navigation. The Facebook SDK CSP and `same-origin-allow-popups` COOP apply only on the signup page.
+- `npm run setup` now also starts Redis (`docker-compose.yml`) and writes `apps/web/.env.local` and `apps/worker/.env.local` with random local-only secrets and the mock on. CI runs the worker's tests and builds it, and Playwright starts the worker.
+
+**Result (2026-12-04, local Windows + Docker Desktop)**
+| Check | Result |
+|---|---|
+| Prettier, ESLint, TypeScript (all workspaces) | ✅ clean |
+| Unit tests (core 38, config 9, crypto 8, meta 38, web 26, worker 4) | ✅ 123 passed |
+| pgTAP (`npm run db:test`) | ✅ 128 assertions passed |
+| API tests, web (`npm run test:integration`) | ✅ 19 passed (credentials and signup sessions unreadable, raw payloads unreadable, no cross-tenant reads, cross-tenant and wrong-role RPC denials) |
+| Worker pipeline tests (real DB, mock Graph) | ✅ 16 passed (finalize, dedupe, out-of-order and early statuses, echo handover, history/contacts, errors, sweeper, mock refused, partner removed, no secrets in logs) |
+| Playwright e2e | ✅ 9 passed (mock connect → simulated inbound → inbox → reply → Read; agent read-only) |
+| Builds (`next build`, worker bundle) | ✅ |
+| **Live Meta verification** | ⛔ **blocked on B3–B5, B7** |
+
+**Deliberate Phase 3 scope decisions**
+- The inbox is a basic view (no assignment, search, notes or realtime); the full inbox is Phase 4. It refreshes by polling every few seconds.
+- Text messages only for sending; inbound media is stored as a typed placeholder.
+- Template messages (outside the 24-hour window) are not implemented; the UI explains why a reply is blocked.
+- Sending to a contact that only has a BSUID (no phone) is not attempted until Meta documents it (research Q8).
+- No KEK rotation CLI yet: `reencrypt` exists in `@helixa/crypto`; the runbook is in deployment.md §2b.
+
+**Live verification checklist (when B3–B5 and B7 are done)**
+1. Set the real `META_*` values, `META_USE_MOCK=false`, and subscribe the five webhook fields to `https://<domain>/api/webhooks/meta`.
+2. Connect a real WhatsApp Business App number (≥ 2.24.17), ideally Sri Lankan (B6).
+3. Confirm the v5 session message shape (`messaging_account_ids`, Q4), `is_on_biz_app: true`, the `subscribed_apps` call, and both sync requests.
+4. Exchange messages both ways; reply from the phone app (echo → handover); check sent/delivered/read.
+5. Unlink from the phone or remove the partner and confirm the `account_update` handling.
 
 ## Phase 4 — Conversation inbox
 List, filter and search; thread with history and echoes; assignment; agent replies with 24-hour window enforcement; internal notes; take over and resume AI with confirmation; realtime.

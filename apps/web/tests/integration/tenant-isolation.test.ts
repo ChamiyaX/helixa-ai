@@ -259,3 +259,75 @@ describe("audit log keyset pagination", () => {
     expect(seen).toEqual(all!.map((r) => r.id));
   });
 });
+
+describe("WhatsApp data and RPC authorization", () => {
+  let beta: SupabaseClient<Database>;
+  let acmeAgent: SupabaseClient<Database>;
+  let acmeViewer: SupabaseClient<Database>;
+
+  beforeAll(async () => {
+    beta = await signedIn("owner@beta.test");
+    acmeAgent = await signedIn("agent@acme.test");
+    acmeViewer = await signedIn("viewer@acme.test");
+  });
+
+  it("users can never read stored credentials or signup sessions", async () => {
+    for (const table of ["encrypted_credentials", "meta_signup_sessions"] as const) {
+      const { data, error } = await beta.from(table).select("*");
+      expect(data ?? []).toHaveLength(0);
+      expect(error?.code).toBe("42501");
+    }
+  });
+
+  it("raw webhook payloads are not readable by users", async () => {
+    const { error } = await beta.from("webhook_events").select("payload").limit(1);
+    expect(error?.code).toBe("42501");
+  });
+
+  it("WhatsApp tables do not leak across tenants", async () => {
+    for (const table of [
+      "whatsapp_connections",
+      "contacts",
+      "conversations",
+      "messages",
+    ] as const) {
+      const { data, error } = await beta
+        .from(table)
+        .select("id")
+        .eq("tenant_id", SEED.acmeTenantId);
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+    }
+  });
+
+  it("users cannot connect, disconnect or start signup for another tenant", async () => {
+    const start = await beta.rpc("start_whatsapp_signup", { p_tenant: SEED.acmeTenantId });
+    expect(start.error?.code).toBe("HX003");
+    const disconnect = await beta.rpc("disconnect_whatsapp", { p_tenant: SEED.acmeTenantId });
+    expect(disconnect.error?.code).toBe("HX003");
+    const begin = await beta.rpc("begin_whatsapp_connection", {
+      p_tenant: SEED.acmeTenantId,
+      p_state: "0".repeat(64),
+      p_business_id: "",
+      p_messaging_account_id: "1",
+      p_phone_number_id: "2",
+      p_is_mock: true,
+    });
+    expect(begin.error?.code).toBe("HX003");
+  });
+
+  it("agents and viewers cannot manage WhatsApp in their own tenant", async () => {
+    for (const client of [acmeAgent, acmeViewer]) {
+      const { error } = await client.rpc("start_whatsapp_signup", { p_tenant: SEED.acmeTenantId });
+      expect(error?.code).toBe("HX003");
+    }
+  });
+
+  it("sending to an unknown or foreign conversation is rejected", async () => {
+    const { error } = await beta.rpc("send_text_message", {
+      p_conversation: "00000000-0000-4000-8000-000000000000",
+      p_body: "hello",
+    });
+    expect(error?.code).toBe("HX003");
+  });
+});

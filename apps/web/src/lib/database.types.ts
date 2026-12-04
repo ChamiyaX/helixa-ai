@@ -43,6 +43,336 @@ export type Database = {
         };
         Relationships: [];
       };
+      contacts: {
+        Row: {
+          app_contact_name: string | null;
+          bsuid: string | null;
+          created_at: string;
+          first_seen_at: string;
+          id: string;
+          in_app_contacts: boolean;
+          last_seen_at: string;
+          opted_out_at: string | null;
+          profile_name: string | null;
+          source: string;
+          tenant_id: string;
+          updated_at: string;
+          username: string | null;
+          wa_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          app_contact_name?: string | null;
+          bsuid?: string | null;
+          created_at?: string;
+          first_seen_at?: string;
+          id?: string;
+          in_app_contacts?: boolean;
+          last_seen_at?: string;
+          opted_out_at?: string | null;
+          profile_name?: string | null;
+          source: string;
+          tenant_id: string;
+          updated_at?: string;
+          username?: string | null;
+          wa_id?: string | null;
+        };
+        Update: {
+          app_contact_name?: string | null;
+          bsuid?: string | null;
+          created_at?: string;
+          first_seen_at?: string;
+          id?: string;
+          in_app_contacts?: boolean;
+          last_seen_at?: string;
+          opted_out_at?: string | null;
+          profile_name?: string | null;
+          source?: string;
+          tenant_id?: string;
+          updated_at?: string;
+          username?: string | null;
+          wa_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "contacts_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      conversations: {
+        Row: {
+          assigned_user_id: string | null;
+          connection_id: string;
+          contact_id: string;
+          control_mode: string;
+          created_at: string;
+          id: string;
+          last_inbound_at: string | null;
+          last_message_at: string | null;
+          last_message_preview: string | null;
+          status: string;
+          tenant_id: string;
+          updated_at: string;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          assigned_user_id?: string | null;
+          connection_id: string;
+          contact_id: string;
+          control_mode?: string;
+          created_at?: string;
+          id?: string;
+          last_inbound_at?: string | null;
+          last_message_at?: string | null;
+          last_message_preview?: string | null;
+          status?: string;
+          tenant_id: string;
+          updated_at?: string;
+          version?: number;
+        };
+        Update: {
+          assigned_user_id?: string | null;
+          connection_id?: string;
+          contact_id?: string;
+          control_mode?: string;
+          created_at?: string;
+          id?: string;
+          last_inbound_at?: string | null;
+          last_message_at?: string | null;
+          last_message_preview?: string | null;
+          status?: string;
+          tenant_id?: string;
+          updated_at?: string;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "conversations_tenant_id_connection_id_fkey";
+            columns: ["tenant_id", "connection_id"];
+            isOneToOne: false;
+            referencedRelation: "whatsapp_connections";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "conversations_tenant_id_contact_id_fkey";
+            columns: ["tenant_id", "contact_id"];
+            isOneToOne: false;
+            referencedRelation: "contacts";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "conversations_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      encrypted_credentials: {
+        Row: {
+          ciphertext: string | null;
+          connection_id: string;
+          created_at: string;
+          expires_at: string | null;
+          id: string;
+          key_version: number;
+          kind: string;
+          revoked_at: string | null;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          ciphertext?: string | null;
+          connection_id: string;
+          created_at?: string;
+          expires_at?: string | null;
+          id?: string;
+          key_version: number;
+          kind: string;
+          revoked_at?: string | null;
+          tenant_id: string;
+        };
+        Update: {
+          ciphertext?: string | null;
+          connection_id?: string;
+          created_at?: string;
+          expires_at?: string | null;
+          id?: string;
+          key_version?: number;
+          kind?: string;
+          revoked_at?: string | null;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "encrypted_credentials_tenant_id_connection_id_fkey";
+            columns: ["tenant_id", "connection_id"];
+            isOneToOne: false;
+            referencedRelation: "whatsapp_connections";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      message_status_events: {
+        Row: {
+          created_at: string;
+          error_code: string | null;
+          error_title: string | null;
+          id: string;
+          occurred_at: string;
+          status: string;
+          tenant_id: string;
+          wa_message_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          error_code?: string | null;
+          error_title?: string | null;
+          id?: string;
+          occurred_at: string;
+          status: string;
+          tenant_id: string;
+          wa_message_id: string;
+        };
+        Update: {
+          created_at?: string;
+          error_code?: string | null;
+          error_title?: string | null;
+          id?: string;
+          occurred_at?: string;
+          status?: string;
+          tenant_id?: string;
+          wa_message_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "message_status_events_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      messages: {
+        Row: {
+          attempts: number;
+          body: string | null;
+          conversation_id: string;
+          created_at: string;
+          direction: string;
+          error_code: string | null;
+          error_title: string | null;
+          id: string;
+          occurred_at: string;
+          sent_by_user_id: string | null;
+          source: string;
+          status: string;
+          tenant_id: string;
+          type: string;
+          updated_at: string;
+          wa_message_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          attempts?: number;
+          body?: string | null;
+          conversation_id: string;
+          created_at?: string;
+          direction: string;
+          error_code?: string | null;
+          error_title?: string | null;
+          id?: string;
+          occurred_at?: string;
+          sent_by_user_id?: string | null;
+          source: string;
+          status: string;
+          tenant_id: string;
+          type?: string;
+          updated_at?: string;
+          wa_message_id?: string | null;
+        };
+        Update: {
+          attempts?: number;
+          body?: string | null;
+          conversation_id?: string;
+          created_at?: string;
+          direction?: string;
+          error_code?: string | null;
+          error_title?: string | null;
+          id?: string;
+          occurred_at?: string;
+          sent_by_user_id?: string | null;
+          source?: string;
+          status?: string;
+          tenant_id?: string;
+          type?: string;
+          updated_at?: string;
+          wa_message_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "messages_tenant_id_conversation_id_fkey";
+            columns: ["tenant_id", "conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "conversations";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "messages_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      meta_signup_sessions: {
+        Row: {
+          consumed_at: string | null;
+          created_at: string;
+          expires_at: string;
+          id: string;
+          state_hash: string;
+          tenant_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          consumed_at?: string | null;
+          created_at?: string;
+          expires_at: string;
+          id?: string;
+          state_hash: string;
+          tenant_id: string;
+          user_id: string;
+        };
+        Update: {
+          consumed_at?: string | null;
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          state_hash?: string;
+          tenant_id?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "meta_signup_sessions_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       onboarding_progress: {
         Row: {
           completed_at: string | null;
@@ -344,12 +674,186 @@ export type Database = {
         };
         Relationships: [];
       };
+      webhook_events: {
+        Row: {
+          account_id: string | null;
+          attempts: number;
+          body_sha256: string;
+          connection_id: string | null;
+          field: string;
+          id: string;
+          item_index: number;
+          last_error: string | null;
+          payload: NonNullable<Json>;
+          phone_number_id: string | null;
+          processed_at: string | null;
+          received_at: string;
+          status: string;
+          tenant_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_id?: string | null;
+          attempts?: number;
+          body_sha256: string;
+          connection_id?: string | null;
+          field: string;
+          id?: string;
+          item_index: number;
+          last_error?: string | null;
+          payload: NonNullable<Json>;
+          phone_number_id?: string | null;
+          processed_at?: string | null;
+          received_at?: string;
+          status?: string;
+          tenant_id?: string | null;
+        };
+        Update: {
+          account_id?: string | null;
+          attempts?: number;
+          body_sha256?: string;
+          connection_id?: string | null;
+          field?: string;
+          id?: string;
+          item_index?: number;
+          last_error?: string | null;
+          payload?: NonNullable<Json>;
+          phone_number_id?: string | null;
+          processed_at?: string | null;
+          received_at?: string;
+          status?: string;
+          tenant_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "webhook_events_connection_id_fkey";
+            columns: ["connection_id"];
+            isOneToOne: false;
+            referencedRelation: "whatsapp_connections";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "webhook_events_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      whatsapp_connections: {
+        Row: {
+          business_id: string | null;
+          connected_at: string | null;
+          contacts_sync_status: string;
+          created_at: string;
+          created_by: string | null;
+          disconnected_at: string | null;
+          display_phone_number: string | null;
+          history_progress: number | null;
+          history_sync_status: string;
+          id: string;
+          is_mock: boolean;
+          is_on_biz_app: boolean | null;
+          last_error_code: string | null;
+          last_error_message: string | null;
+          last_webhook_at: string | null;
+          messaging_account_id: string;
+          phone_number_id: string;
+          platform_type: string | null;
+          status: Database["public"]["Enums"]["whatsapp_connection_status"];
+          status_reason: string | null;
+          subscribed_at: string | null;
+          sync_deadline_at: string | null;
+          tenant_id: string;
+          updated_at: string;
+          verified_name: string | null;
+          waac_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          business_id?: string | null;
+          connected_at?: string | null;
+          contacts_sync_status?: string;
+          created_at?: string;
+          created_by?: string | null;
+          disconnected_at?: string | null;
+          display_phone_number?: string | null;
+          history_progress?: number | null;
+          history_sync_status?: string;
+          id?: string;
+          is_mock?: boolean;
+          is_on_biz_app?: boolean | null;
+          last_error_code?: string | null;
+          last_error_message?: string | null;
+          last_webhook_at?: string | null;
+          messaging_account_id: string;
+          phone_number_id: string;
+          platform_type?: string | null;
+          status?: Database["public"]["Enums"]["whatsapp_connection_status"];
+          status_reason?: string | null;
+          subscribed_at?: string | null;
+          sync_deadline_at?: string | null;
+          tenant_id: string;
+          updated_at?: string;
+          verified_name?: string | null;
+          waac_id?: string | null;
+        };
+        Update: {
+          business_id?: string | null;
+          connected_at?: string | null;
+          contacts_sync_status?: string;
+          created_at?: string;
+          created_by?: string | null;
+          disconnected_at?: string | null;
+          display_phone_number?: string | null;
+          history_progress?: number | null;
+          history_sync_status?: string;
+          id?: string;
+          is_mock?: boolean;
+          is_on_biz_app?: boolean | null;
+          last_error_code?: string | null;
+          last_error_message?: string | null;
+          last_webhook_at?: string | null;
+          messaging_account_id?: string;
+          phone_number_id?: string;
+          platform_type?: string | null;
+          status?: Database["public"]["Enums"]["whatsapp_connection_status"];
+          status_reason?: string | null;
+          subscribed_at?: string | null;
+          sync_deadline_at?: string | null;
+          tenant_id?: string;
+          updated_at?: string;
+          verified_name?: string | null;
+          waac_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_connections_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       [_ in never]: never;
     };
     Functions: {
       accept_invitation: { Args: { p_token: string }; Returns: Json };
+      begin_whatsapp_connection: {
+        Args: {
+          p_business_id: string;
+          p_is_mock?: boolean;
+          p_messaging_account_id: string;
+          p_phone_number_id: string;
+          p_state: string;
+          p_tenant: string;
+        };
+        Returns: string;
+      };
       create_invitation: {
         Args: {
           p_email: string;
@@ -359,9 +863,12 @@ export type Database = {
         Returns: Json;
       };
       create_tenant: { Args: { p_name: string; p_slug: string }; Returns: Json };
+      disconnect_whatsapp: { Args: { p_tenant: string }; Returns: string };
       get_invitation: { Args: { p_token: string }; Returns: Json };
       remove_member: { Args: { p_tenant: string; p_user: string }; Returns: undefined };
       revoke_invitation: { Args: { p_invitation: string }; Returns: undefined };
+      send_text_message: { Args: { p_body: string; p_conversation: string }; Returns: string };
+      start_whatsapp_signup: { Args: { p_tenant: string }; Returns: string };
       transfer_ownership: { Args: { p_new_owner: string; p_tenant: string }; Returns: undefined };
       update_member_role: {
         Args: {
@@ -386,6 +893,13 @@ export type Database = {
       platform_role: "platform_admin" | "platform_support";
       tenant_role: "owner" | "admin" | "supervisor" | "agent" | "viewer";
       tenant_status: "active" | "suspended" | "deleting";
+      whatsapp_connection_status:
+        | "onboarding"
+        | "action_required"
+        | "connected"
+        | "disconnected"
+        | "permission_issue"
+        | "unsupported";
     };
     CompositeTypes: {
       [_ in never]: never;
@@ -500,6 +1014,14 @@ export const Constants = {
       platform_role: ["platform_admin", "platform_support"],
       tenant_role: ["owner", "admin", "supervisor", "agent", "viewer"],
       tenant_status: ["active", "suspended", "deleting"],
+      whatsapp_connection_status: [
+        "onboarding",
+        "action_required",
+        "connected",
+        "disconnected",
+        "permission_issue",
+        "unsupported",
+      ],
     },
   },
 } as const;

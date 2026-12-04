@@ -114,3 +114,20 @@ disconnected → onboarding      (re-onboard; ACCOUNT_RECONNECTED)
 - Payment providers sit behind a `PaymentProvider` interface (manual provider first).
 - LLM and embedding providers sit behind interfaces.
 - Meta account-model changes (Messaging accounts and WAAC IDs, 2027–2028) are isolated in `packages/meta`, and the schema has nullable columns ready for them.
+
+## 9. As built in Phase 3
+```
+Meta ──POST──► web /api/webhooks/meta ──(verify signature, ≤4 MB)──► Redis: webhooks/webhook.ingest
+                                                                         │
+worker ◄─────────────────────────────────────────────────────────────────┘
+  webhook.ingest   store one webhook_events row per change (unique body hash + index) → webhook.process
+  webhook.process  route by account + phone number (only subscribed connections) → apply in withTenant()
+  connection.*     finalize (code exchange, ID cross-check, encrypt, subscribe, sync), disconnect, sync retry
+  message.send     claim → decrypt token → Graph send → store wamid (outbound queue, 20 msg/s limiter)
+  maintenance      sweep every 60 s (stale signups, sync deadline, retries, purges, retention)
+```
+- The web app holds **no KEK and no Meta token**: it only verifies signatures (app secret) and enqueues. Everything that needs a token runs in the worker.
+- Queue names actually used: `webhooks`, `outbound`, `connections`, `maintenance` (§4 lists the planned AI, knowledge and automation queues).
+- `webhook_events` is written by the worker, not the route, so the route stays fast and stateless. If Redis is down the route answers 503 and Meta retries.
+- A send whose outcome is unknown (timeout after the request left) is marked failed with `DELIVERY_UNKNOWN` and never retried automatically, to avoid duplicate customer messages.
+- **Local mock:** with `META_USE_MOCK=true` the worker uses an in-process fake Graph API and posts signed sent/delivered/read webhooks back to the app; the WhatsApp page can simulate inbound messages and Business App echoes. Connections created this way are flagged `is_mock`, and a non-mock worker ignores them.

@@ -97,6 +97,15 @@
 - Phase 3 (H1 2028): `messaging_account_id` becomes mandatory, and phone-number-path APIs move to WAAC IDs.
 - Design response: nullable `waac_id` column; all Graph calls isolated in `packages/meta`.
 
+### 2.10 Re-verification for the Phase 3 build (2026-12-04)
+Re-read before coding the integration ([OBA], [VER], [WH], [TP]). Changes and details that affect the code:
+- **v5 session info:** the coexistence success event carries `data.messaging_account_ids` (an array) instead of `waba_id`, plus `phone_number_id`, `business_id` and `is_on_biz_app`. The launcher accepts both shapes. The plain `FINISH` event means the number did **not** onboard through the Business App, so Helixa rejects it with guidance.
+- **Business-scoped user IDs (BSUIDs):** `contacts[].user_id`, `messages[].from_user_id`, `statuses[].recipient_user_id` and echo `to_user_id`. The phone number (`wa_id` / `from`) may be missing, so contacts are keyed by BSUID first and phone second.
+- **History declined:** error 2593109 arrives in `history` without the usual entry wrapper; it is recorded as `declined`, not as a failure.
+- **`smb_app_data`:** one call per sync type, within 24 hours of onboarding. Calls are not retried after a definite success; a missed deadline moves the connection to `action_required` with `SYNC_DEADLINE_MISSED`.
+- **`account_update`:** `ACCOUNT_OFFBOARDED` and `ACCOUNT_RECONNECTED` values carry only `event`; the account ID comes from `entry.id`.
+- The browser-reported IDs are never trusted: the worker checks the exchanged token can see the reported phone number (`listPhoneNumberIds`) before anything is stored as connected.
+
 ## 3. Unverified / open questions
 | # | Question | Why it matters | Plan |
 |---|---|---|---|
@@ -107,6 +116,7 @@
 | Q5 | Whether `smb_message_echoes` covers every companion device type | Handover accuracy | Test live |
 | Q6 | Number age or usage rules (some BSPs mention "used for 7+ days") | Customer guidance | Not on Meta pages; do not enforce; surface Meta's errors |
 | Q7 | App Review screencast requirements for the coexistence flow | Launch timeline | Follow App Review instructions at submission time |
+| Q8 | Can the API send to a contact known only by BSUID (no phone number)? | Replies to privacy-mode users | Not attempted until Meta documents it; such sends fail with a clear `NO_PHONE` error |
 
 ## 4. Manual checklist — Meta accounts & production readiness
 - [ ] Meta Business portfolio for the Helixa AI operator business created

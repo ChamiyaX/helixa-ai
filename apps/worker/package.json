@@ -1,0 +1,30 @@
+{
+  "name": "@helixa/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env.local src/main.ts",
+    "start": "node --env-file-if-exists=.env.local dist/main.js",
+    "start:dev": "tsx --env-file-if-exists=.env.local src/main.ts",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist/main.js --packages=bundle --external:bullmq --external:postgres --external:pino --external:ioredis --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --project unit",
+    "test:integration": "vitest run --project integration"
+  },
+  "dependencies": {
+    "@helixa/config": "*",
+    "@helixa/crypto": "*",
+    "@helixa/jobs": "*",
+    "@helixa/meta": "*",
+    "bullmq": "^6.7.12",
+    "pino": "^10.4.0",
+    "postgres": "^4.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "@supabase/supabase-js": "^2.120.0"
+  }
+}

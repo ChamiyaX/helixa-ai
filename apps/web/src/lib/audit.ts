@@ -16,6 +16,11 @@ export const ACTION_LABELS: Record<string, string> = {
   "member.role_changed": "Member role changed",
   "member.removed": "Member removed",
   "member.left": "Member left",
+  "whatsapp.signup_started": "WhatsApp connection started",
+  "whatsapp.connection_started": "WhatsApp signup completed in Meta",
+  "whatsapp.connected": "WhatsApp connected",
+  "whatsapp.status_changed": "WhatsApp status changed",
+  "whatsapp.disconnected": "WhatsApp disconnected",
 };
 
 export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, string> = {
@@ -24,6 +29,7 @@ export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, strin
   invitation: "Invitations",
   member: "Members",
   ownership: "Ownership",
+  whatsapp: "WhatsApp",
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -74,6 +80,11 @@ export function describeAuditEntry(
   if (typeof m.from === "string" && typeof m.to === "string") parts.push(`${m.from} → ${m.to}`);
   else if (typeof m.role === "string") parts.push(m.role);
   if (typeof m.slug === "string") parts.push(`/t/${m.slug}`);
+  if (typeof m.to === "string" && typeof m.from === "string" && typeof m.reason === "string") {
+    parts.push(m.reason);
+  }
+  if (typeof m.display_phone_number === "string") parts.push(m.display_phone_number);
+  if (m.mock === true) parts.push("MOCK");
   return parts.join(" · ");
 }
 
