@@ -131,3 +131,8 @@ worker ◄───────────────────────�
 - `webhook_events` is written by the worker, not the route, so the route stays fast and stateless. If Redis is down the route answers 503 and Meta retries.
 - A send whose outcome is unknown (timeout after the request left) is marked failed with `DELIVERY_UNKNOWN` and never retried automatically, to avoid duplicate customer messages.
 - **Local mock:** with `META_USE_MOCK=true` the worker uses an in-process fake Graph API and posts signed sent/delivered/read webhooks back to the app; the WhatsApp page can simulate inbound messages and Business App echoes. Connections created this way are flagged `is_mock`, and a non-mock worker ignores them.
+
+## 10. As built in Phase 4 (inbox and handover)
+- **Control changes are serialised on the conversation row.** `take_over_conversation`, `resume_ai`, `send_text_message` and the worker's echo handling lock the row and bump `version` whenever control changes.
+- **AI replies (Phase 6) must use `app.ai_begin_reply(conversation, version, body)`**, passing the version read before generating. It takes the same lock and creates the message only if nothing changed. The send worker then claims the message with a share lock on the conversation and refuses an AI message whose version is no longer current (`SUPERSEDED`).
+- **Realtime** is a refresh signal only: the browser subscribes to `postgres_changes` (RLS applies), debounces, and calls `router.refresh()`, so all data still comes from server components and RLS-checked queries.

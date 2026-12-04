@@ -33,3 +33,22 @@ export const STATUS_LABELS: Record<string, string> = {
   read: "Read",
   failed: "Failed",
 };
+
+export const CONVERSATION_STATUS_LABELS: Record<string, string> = {
+  open: "Open",
+  pending: "Pending",
+  resolved: "Resolved",
+};
+
+export const STATUS_BADGE: Record<string, "neutral" | "success" | "warning"> = {
+  open: "neutral",
+  pending: "warning",
+  resolved: "success",
+};
+
+export const EVENT_LABELS: Record<string, string> = {
+  taken_over: "Taken over from the AI",
+  ai_resumed: "Handed back to the AI",
+  handover_agent_reply: "AI paused: a team member replied",
+  handover_business_app: "AI paused: you replied from the WhatsApp Business App",
+};

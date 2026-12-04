@@ -156,6 +156,29 @@ Migration `20261204300000_phase3_whatsapp.sql`. As built, it differs from the §
 
 Worker access: `helixa_worker` policies are bound to `app.worker_tenant()` (`SET LOCAL app.tenant_id`); `app.route_whatsapp()` and `app.worker_due_work()` are the only cross-tenant reads. Webhook events are kept 30 days.
 
+## 4.10 Added in Phase 4
+Migration `20261205100000_phase4_inbox.sql`.
+
+| Change | Notes |
+|---|---|
+| `conversations.unread_count`, `resolved_at` | unread is per conversation; inbound messages increment it, opening the conversation or replying clears it |
+| `messages.conversation_version` | required for `source = 'ai'`: the conversation version the reply was generated for |
+| `conversation_events` | `kind` in assigned, unassigned, status_changed, taken_over, ai_resumed, handover_agent_reply, handover_business_app; small metadata only; users read, RPCs and the worker write |
+| `internal_notes` | 1–2000 characters, never sent to the customer; users read, `add_internal_note` writes |
+| Indexes | `(tenant_id, assigned_user_id, last_message_at)`, `(tenant_id, status, last_message_at)`, trigram GIN on `messages.body` and on contact names/numbers |
+| Realtime | `conversations`, `messages`, `conversation_events`, `internal_notes` added to `supabase_realtime` |
+
+| RPC | Who | Notes |
+|---|---|---|
+| `assign_conversation(conversation, user)` | supervisor+ (anyone who can reply); agents claim/release self | `HX007` if the target cannot reply in this workspace |
+| `set_conversation_status(conversation, status)` | agent+ | open / pending / resolved |
+| `take_over_conversation(conversation)` | agent+ | human control, version + 1, assigns the caller if unassigned |
+| `resume_ai(conversation)` | supervisor+ | AI control, version + 1 |
+| `add_internal_note(conversation, body)` | agent+ | audited without the text |
+| `mark_conversation_read(conversation)` | any member | not audited |
+| `search_conversations(tenant, query, limit)` | any member (invoker) | 2–100 characters, wildcards escaped |
+| `app.ai_begin_reply(conversation, version, body)` | worker only | returns null unless AI control, same version, not resolved, inside 24 hours |
+
 ## 5. Data lifecycle & retention (defaults, configurable per plan)
 | Data | Retention | Deletion |
 |---|---|---|

@@ -103,6 +103,52 @@ export type Database = {
           },
         ];
       };
+      conversation_events: {
+        Row: {
+          actor_user_id: string | null;
+          conversation_id: string;
+          created_at: string;
+          id: string;
+          kind: string;
+          metadata: NonNullable<Json>;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor_user_id?: string | null;
+          conversation_id: string;
+          created_at?: string;
+          id?: string;
+          kind: string;
+          metadata?: NonNullable<Json>;
+          tenant_id: string;
+        };
+        Update: {
+          actor_user_id?: string | null;
+          conversation_id?: string;
+          created_at?: string;
+          id?: string;
+          kind?: string;
+          metadata?: NonNullable<Json>;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "conversation_events_tenant_id_conversation_id_fkey";
+            columns: ["tenant_id", "conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "conversations";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "conversation_events_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       conversations: {
         Row: {
           assigned_user_id: string | null;
@@ -114,8 +160,10 @@ export type Database = {
           last_inbound_at: string | null;
           last_message_at: string | null;
           last_message_preview: string | null;
+          resolved_at: string | null;
           status: string;
           tenant_id: string;
+          unread_count: number;
           updated_at: string;
           version: number;
         };
@@ -130,8 +178,10 @@ export type Database = {
           last_inbound_at?: string | null;
           last_message_at?: string | null;
           last_message_preview?: string | null;
+          resolved_at?: string | null;
           status?: string;
           tenant_id: string;
+          unread_count?: number;
           updated_at?: string;
           version?: number;
         };
@@ -145,8 +195,10 @@ export type Database = {
           last_inbound_at?: string | null;
           last_message_at?: string | null;
           last_message_preview?: string | null;
+          resolved_at?: string | null;
           status?: string;
           tenant_id?: string;
+          unread_count?: number;
           updated_at?: string;
           version?: number;
         };
@@ -219,6 +271,49 @@ export type Database = {
           },
         ];
       };
+      internal_notes: {
+        Row: {
+          author_user_id: string | null;
+          body: string;
+          conversation_id: string;
+          created_at: string;
+          id: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          author_user_id?: string | null;
+          body: string;
+          conversation_id: string;
+          created_at?: string;
+          id?: string;
+          tenant_id: string;
+        };
+        Update: {
+          author_user_id?: string | null;
+          body?: string;
+          conversation_id?: string;
+          created_at?: string;
+          id?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "internal_notes_tenant_id_conversation_id_fkey";
+            columns: ["tenant_id", "conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "conversations";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "internal_notes_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       message_status_events: {
         Row: {
           created_at: string;
@@ -266,6 +361,7 @@ export type Database = {
           attempts: number;
           body: string | null;
           conversation_id: string;
+          conversation_version: number | null;
           created_at: string;
           direction: string;
           error_code: string | null;
@@ -285,6 +381,7 @@ export type Database = {
           attempts?: number;
           body?: string | null;
           conversation_id: string;
+          conversation_version?: number | null;
           created_at?: string;
           direction: string;
           error_code?: string | null;
@@ -303,6 +400,7 @@ export type Database = {
           attempts?: number;
           body?: string | null;
           conversation_id?: string;
+          conversation_version?: number | null;
           created_at?: string;
           direction?: string;
           error_code?: string | null;
@@ -843,6 +941,8 @@ export type Database = {
     };
     Functions: {
       accept_invitation: { Args: { p_token: string }; Returns: Json };
+      add_internal_note: { Args: { p_body: string; p_conversation: string }; Returns: string };
+      assign_conversation: { Args: { p_conversation: string; p_user: string }; Returns: undefined };
       begin_whatsapp_connection: {
         Args: {
           p_business_id: string;
@@ -865,10 +965,21 @@ export type Database = {
       create_tenant: { Args: { p_name: string; p_slug: string }; Returns: Json };
       disconnect_whatsapp: { Args: { p_tenant: string }; Returns: string };
       get_invitation: { Args: { p_token: string }; Returns: Json };
+      mark_conversation_read: { Args: { p_conversation: string }; Returns: undefined };
       remove_member: { Args: { p_tenant: string; p_user: string }; Returns: undefined };
+      resume_ai: { Args: { p_conversation: string }; Returns: number };
       revoke_invitation: { Args: { p_invitation: string }; Returns: undefined };
+      search_conversations: {
+        Args: { p_limit?: number; p_query: string; p_tenant: string };
+        Returns: string[];
+      };
       send_text_message: { Args: { p_body: string; p_conversation: string }; Returns: string };
+      set_conversation_status: {
+        Args: { p_conversation: string; p_status: string };
+        Returns: undefined;
+      };
       start_whatsapp_signup: { Args: { p_tenant: string }; Returns: string };
+      take_over_conversation: { Args: { p_conversation: string }; Returns: number };
       transfer_ownership: { Args: { p_new_owner: string; p_tenant: string }; Returns: undefined };
       update_member_role: {
         Args: {

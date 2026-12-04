@@ -21,6 +21,11 @@ export const ACTION_LABELS: Record<string, string> = {
   "whatsapp.connected": "WhatsApp connected",
   "whatsapp.status_changed": "WhatsApp status changed",
   "whatsapp.disconnected": "WhatsApp disconnected",
+  "conversation.assigned": "Conversation assigned",
+  "conversation.status_changed": "Conversation status changed",
+  "conversation.taken_over": "Conversation taken over from the AI",
+  "conversation.ai_resumed": "Conversation handed back to the AI",
+  "conversation.note_added": "Internal note added",
 };
 
 export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, string> = {
@@ -30,6 +35,7 @@ export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, strin
   member: "Members",
   ownership: "Ownership",
   whatsapp: "WhatsApp",
+  conversation: "Conversations",
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -51,7 +57,15 @@ function formatValue(field: string, value: unknown): string {
 export function referencedUserIds(metadata: unknown): string[] {
   if (!metadata || typeof metadata !== "object") return [];
   const m = metadata as Record<string, unknown>;
-  return [m.from_user, m.to_user].filter((v): v is string => typeof v === "string");
+  return [
+    ...[m.from_user, m.to_user].filter((v): v is string => typeof v === "string"),
+    ...[m.from, m.to].filter(isUuid),
+  ];
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function isUuid(v: unknown): v is string {
+  return typeof v === "string" && UUID_RE.test(v);
 }
 
 /** A short, human-readable summary of an audit entry's metadata. Never prints raw JSON. */
@@ -73,6 +87,12 @@ export function describeAuditEntry(
   }
   if (typeof m.from_user === "string" && typeof m.to_user === "string") {
     return `${nameOf(m.from_user)} → ${nameOf(m.to_user)}`;
+  }
+
+  // Assignment: from/to are member ids (or null for "unassigned").
+  if ((isUuid(m.from) || m.from === null) && (isUuid(m.to) || m.to === null) && "to" in m) {
+    const who = (v: unknown) => (isUuid(v) ? nameOf(v) : "unassigned");
+    return `${who(m.from)} → ${who(m.to)}`;
   }
 
   const parts: string[] = [];

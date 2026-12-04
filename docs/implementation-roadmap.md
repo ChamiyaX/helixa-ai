@@ -1,6 +1,6 @@
 # Helixa AI — Implementation Roadmap
 
-_Last updated: 2026-12-04 (Phase 3)_
+_Last updated: 2026-12-04 (Phase 4)_
 
 ## Status
 | Phase | Name | Status |
@@ -9,7 +9,7 @@ _Last updated: 2026-12-04 (Phase 3)_
 | 1 | Project foundation (milestone 1) | ✅ Done (2026-12-04). CI passed on GitHub |
 | 2 | Tenant dashboard | ✅ Done (2026-12-04) |
 | 3 | WhatsApp Coexistence | 🟡 **Complete except live verification** (2026-12-04). Works only against the labelled local mock until B3–B5 and B7 are done |
-| 4 | Conversation inbox | Not started |
+| 4 | Conversation inbox | ✅ Done locally (2026-12-04), against the local WhatsApp mock. CI runs on next push |
 | 5 | Knowledge base | Not started |
 | 6 | AI engine | Not started |
 | 7 | Automation | Not started |
@@ -155,6 +155,35 @@ Settings, team management UI, audit log filters, full navigation with clearly la
 ## Phase 4 — Conversation inbox
 List, filter and search; thread with history and echoes; assignment; agent replies with 24-hour window enforcement; internal notes; take over and resume AI with confirmation; realtime.
 **AC:** race test (AI job vs takeover never both send); handover audit trail.
+
+**Status: done locally (2026-12-04).** Like Phase 3, it runs against the labelled local WhatsApp mock until live Meta access exists.
+
+**Delivered**
+- Migration `20261205100000_phase4_inbox.sql`: `conversation_events` (handover, assignment and status trail), `internal_notes`, `unread_count` and `resolved_at` on conversations, trigram indexes for search, and Realtime publication for the inbox tables.
+- Audited RPCs: `assign_conversation` (supervisors and up assign anyone who can reply; agents may only claim an unassigned conversation or release their own), `set_conversation_status`, `take_over_conversation`, `resume_ai` (supervisors and up, confirmed in the UI), `add_internal_note` (the note text is not copied into the audit log) and `mark_conversation_read`. `send_text_message` now also records the handover, claims unassigned conversations and clears unread. `search_conversations` is `SECURITY INVOKER`, so RLS limits it to the caller's workspaces.
+- **AI vs human race safety:** `app.ai_begin_reply()` (for the Phase 6 AI engine) creates an AI message only if the conversation is still under AI control at the version the reply was generated for, inside the 24-hour window, under the same row lock that every human control change takes. The send worker re-checks under a share lock and marks a superseded AI reply `SUPERSEDED` instead of sending it.
+- Worker: inbound messages raise `unread_count` and reopen resolved conversations; Business App echoes record a `handover_business_app` event.
+- **Inbox list:** Open / Mine / Unassigned / Human handling / Resolved / All views, search over names, numbers and message text, unread badges, assignee, keyset paging.
+- **Conversation page:** one timeline of messages, internal notes and handover events; "show earlier" paging; customer panel (number or "privacy ID only", opt-out); assignment, status, take over, resume AI (with a confirmation tick-box) and notes. The page says plainly that the AI assistant itself is not switched on yet.
+- **Realtime:** Supabase Realtime `postgres_changes` (RLS-filtered) triggers a server re-render; a "Live" indicator shows the socket state, with 15-second polling only while disconnected.
+- Audit log: a "Conversations" category with readable descriptions (assignee names instead of ids).
+
+**Result (2026-12-04, local Windows + Docker Desktop)**
+| Check | Result |
+|---|---|
+| Prettier, ESLint, TypeScript (all workspaces) | ✅ clean |
+| Unit tests (core 38, config 9, crypto 8, meta 38, web 30, worker 4) | ✅ 127 passed |
+| pgTAP (`npm run db:test`) | ✅ 179 assertions passed (51 new: roles, cross-tenant denials, search isolation, version guard, audit trail) |
+| Integration (`npm run test:integration`: web 22 + worker 22) | ✅ 44 passed, including the **race tests**: a take-over before the send, a stale reply, and a take-over holding the lock while the AI reply or the send waits on it; plus a concurrent loop that never sends a superseded reply |
+| Playwright e2e | ✅ 12 passed (owner workflow, live update over Realtime, agent and viewer limits) |
+| Builds (`next build`, worker bundle) | ✅ |
+
+**Deliberate Phase 4 scope decisions**
+- Unread is per conversation, not per team member.
+- Search uses `ILIKE` with trigram indexes (good for names, numbers and Sinhala/Singlish text fragments); ranking and full-text search can come later.
+- Notes cannot be edited or deleted (they are part of the trail).
+- An AI reply that was already being sent when a take-over happens can still arrive; anything not yet claimed by the sender is stopped.
+- Media messages still show as a typed placeholder; templates for the closed 24-hour window remain out of scope.
 
 ## Phase 5 — Knowledge base
 Uploads to private storage; ClamAV; PDF/DOCX/TXT/CSV parsers; SSRF-safe crawler; FAQ editor; chunking; embeddings; HNSW; re-index and delete cascade; status UI.

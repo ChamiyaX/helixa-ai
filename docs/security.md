@@ -75,5 +75,13 @@ Supabase Auth with HTTP-only cookies via `@supabase/ssr`. Email verification is 
 - **Mock safety:** `META_USE_MOCK=true` is rejected by env validation in staging and production; mock connections are flagged and labelled in the UI, and are ignored by a non-mock worker.
 - **CSP/COOP:** the Facebook SDK origins and `same-origin-allow-popups` apply only on the WhatsApp page; everything else keeps `frame-src 'none'` and `same-origin`.
 
+## 8c. Controls added in Phase 4 (inbox)
+- Every inbox action goes through an audited `SECURITY DEFINER` RPC that locks the conversation, re-checks the caller's role in that conversation's workspace and refuses inactive workspaces (`HX011`). Users still have SELECT only on inbox tables; notes and the trail cannot be written directly (tested).
+- Agents can only claim unassigned conversations or release their own; only supervisors and up can resume the AI, and the UI requires a confirmation tick-box.
+- Internal note text never enters the audit log; only the note id is recorded.
+- Search runs as the caller (`SECURITY INVOKER`) so RLS applies; LIKE wildcards in the query are escaped and queries are length-limited.
+- Realtime subscriptions are authorised by RLS; the browser only receives a change signal and the data is re-read on the server.
+- AI replies cannot be sent after a human takes over (version guard plus row locks), covered by deterministic lock tests and a concurrent loop.
+
 ## 9. Incident response (outline, completed in Phase 9)
 Detect (alerts) → contain (suspend tenant, revoke tokens, rotate secrets) → assess → notify affected tenants → post-mortem.

@@ -202,7 +202,9 @@ export async function applyEvent(tx: Tx, route: Route, event: NormalizedEvent): 
             last_message_at = greatest(coalesce(last_message_at, '-infinity'), ${event.timestamp}),
             last_message_preview = case when coalesce(last_message_at, '-infinity') <= ${event.timestamp}
               then ${preview(event.content.text, event.content.type)} else last_message_preview end,
-            status = case when status = 'resolved' then 'open' else status end
+            status = case when status = 'resolved' then 'open' else status end,
+            resolved_at = case when status = 'resolved' then null else resolved_at end,
+            unread_count = unread_count + 1
           where id = ${conversationId}
         `;
       }
@@ -235,6 +237,9 @@ export async function applyEvent(tx: Tx, route: Route, event: NormalizedEvent): 
       `;
       const handover = settings?.echo_handover_enabled ?? true;
       // The business replied from the WhatsApp Business App: hand over to a human.
+      const [before] = await tx<{ control_mode: string }[]>`
+        select control_mode from public.conversations where id = ${conversationId} for update
+      `;
       await tx`
         update public.conversations set
           last_message_at = greatest(coalesce(last_message_at, '-infinity'), ${event.timestamp}),
@@ -244,6 +249,12 @@ export async function applyEvent(tx: Tx, route: Route, event: NormalizedEvent): 
           version = version + case when ${handover} and control_mode <> 'human' then 1 else 0 end
         where id = ${conversationId}
       `;
+      if (handover && before?.control_mode === "ai") {
+        await tx`
+          insert into public.conversation_events (tenant_id, conversation_id, kind)
+          values (${tenantId}, ${conversationId}, 'handover_business_app')
+        `;
+      }
       return;
     }
     case "history_chunk": {

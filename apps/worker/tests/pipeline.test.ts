@@ -271,6 +271,8 @@ describe("webhook ingestion and processing", () => {
       .eq("tenant_id", tenantId)
       .eq("source", "business_app");
     expect(echo.data).toEqual([{ source: "business_app", direction: "outbound", status: "sent" }]);
+    const trail = await owner.from("conversation_events").select("kind").eq("tenant_id", tenantId);
+    expect(trail.data).toEqual([{ kind: "handover_business_app" }]);
   });
 
   it("syncs app contacts and history, and records a declined history share", async () => {
@@ -535,6 +537,142 @@ describe("outbound messages", () => {
     await sweep(deps);
     expect(queued).toContainEqual({ name: "message.send", data: { tenantId, messageId: id } });
     expect(await sendMessage(deps, { tenantId, messageId: id }, { final: false })).toBe("sent");
+  });
+});
+
+describe("AI vs human: a take-over always wins", () => {
+  // These tests drive the guard the Phase 6 AI engine will use: an AI reply is
+  // created by app.ai_begin_reply() and re-checked by the send claim, both under
+  // the same row lock as every human control change.
+  const raceCustomer = { waId: "94771230077", bsuid: `LK.race.${Date.now()}`, name: "Race Test" };
+  let conversationId: string;
+
+  const current = async () =>
+    (
+      await owner
+        .from("conversations")
+        .select("control_mode, version")
+        .eq("id", conversationId)
+        .single()
+    ).data!;
+
+  async function aiBeginReply(version: number, body: string): Promise<string | null> {
+    const [row] = await q(
+      tenantId,
+      (tx) =>
+        tx<
+          { id: string | null }[]
+        >`select app.ai_begin_reply(${conversationId}, ${version}, ${body}) as id`,
+    );
+    return row!.id;
+  }
+  async function resumeAi(): Promise<number> {
+    const { data, error } = await owner.rpc("resume_ai", { p_conversation: conversationId });
+    if (error) throw new Error(error.message);
+    return data as number;
+  }
+  /** Hold the conversation lock like a take-over in progress, then commit it. */
+  async function takeOverWhile<T>(during: () => Promise<T>): Promise<T> {
+    let result!: Promise<T>;
+    await withTenant(sql, tenantId, async (tx) => {
+      await tx`select id from public.conversations where id = ${conversationId} for update`;
+      result = during();
+      // Give the competing statement time to reach the lock and block on it.
+      await new Promise((r) => setTimeout(r, 300));
+      await tx`update public.conversations set control_mode = 'human', version = version + 1
+               where id = ${conversationId}`;
+      return [];
+    });
+    return result;
+  }
+
+  beforeAll(async () => {
+    await deliver(
+      mockInboundWebhook({
+        accountId: conn.accountId,
+        phoneNumberId: conn.phoneNumberId,
+        from: raceCustomer,
+        text: "Is the shop open on Poya day?",
+      }),
+    );
+    const convo = await owner
+      .from("conversations")
+      .select("id, control_mode, unread_count, contacts!inner(bsuid)")
+      .eq("tenant_id", tenantId)
+      .eq("contacts.bsuid", raceCustomer.bsuid)
+      .single();
+    conversationId = convo.data!.id;
+    expect(convo.data).toMatchObject({ control_mode: "ai", unread_count: 1 });
+  });
+
+  it("sends an AI reply when nobody took over", async () => {
+    const { version } = await current();
+    const id = await aiBeginReply(version, "Yes, we are open 9am–5pm.");
+    expect(id).not.toBeNull();
+    expect(await sendMessage(deps, { tenantId, messageId: id! }, { final: false })).toBe("sent");
+  });
+
+  it("discards a queued AI reply after a take-over", async () => {
+    const { version } = await current();
+    const id = await aiBeginReply(version, "AI reply that must not go out");
+    const { error } = await owner.rpc("take_over_conversation", { p_conversation: conversationId });
+    expect(error).toBeNull();
+    const before = sends.length;
+    expect(await sendMessage(deps, { tenantId, messageId: id! }, { final: false })).toBe(
+      "failed:SUPERSEDED",
+    );
+    expect(sends.length).toBe(before);
+    expect(sends.some((s) => s.body === "AI reply that must not go out")).toBe(false);
+  });
+
+  it("refuses an AI reply generated before a take-over", async () => {
+    const stale = (await current()).version;
+    await owner.rpc("take_over_conversation", { p_conversation: conversationId });
+    expect(await aiBeginReply(stale, "stale")).toBeNull();
+    const fresh = await resumeAi();
+    expect(await aiBeginReply(stale, "still stale")).toBeNull();
+    expect(await aiBeginReply(fresh, "fresh")).not.toBeNull();
+  });
+
+  it("creating an AI reply waits for a take-over in progress, then refuses", async () => {
+    await owner.rpc("take_over_conversation", { p_conversation: conversationId });
+    const version = await resumeAi();
+    const id = await takeOverWhile(() => aiBeginReply(version, "raced reply"));
+    expect(id).toBeNull();
+    expect((await current()).control_mode).toBe("human");
+  });
+
+  it("the send claim waits for a take-over in progress, then does not send", async () => {
+    const version = await resumeAi();
+    const id = await aiBeginReply(version, "raced send");
+    expect(id).not.toBeNull();
+    const before = sends.length;
+    const result = await takeOverWhile(() =>
+      sendMessage(deps, { tenantId, messageId: id! }, { final: false }),
+    );
+    expect(result).toBe("failed:SUPERSEDED");
+    expect(sends.length).toBe(before);
+  });
+
+  it("under concurrent take-overs and sends, a superseded reply is never sent", async () => {
+    for (let i = 0; i < 8; i++) {
+      const version = await resumeAi();
+      const body = `concurrent reply ${i}`;
+      const id = await aiBeginReply(version, body);
+      expect(id).not.toBeNull();
+      const [takeOver, result] = await Promise.all([
+        owner.rpc("take_over_conversation", { p_conversation: conversationId }),
+        sendMessage(deps, { tenantId, messageId: id! }, { final: false }),
+      ]);
+      expect(takeOver.error).toBeNull();
+      const sentCount = sends.filter((s) => s.body === body).length;
+      if (result === "sent") expect(sentCount).toBe(1);
+      else {
+        expect(result).toBe("failed:SUPERSEDED");
+        expect(sentCount).toBe(0);
+      }
+    }
+    expect((await current()).control_mode).toBe("human");
   });
 });
 

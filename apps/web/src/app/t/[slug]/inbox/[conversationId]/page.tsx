@@ -6,134 +6,413 @@ import { uuidSchema } from "@helixa/core/schemas";
 import { getTenantContext } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { cn, formatDateTime } from "@/lib/utils";
-import { AutoRefresh } from "@/components/auto-refresh";
+import { RealtimeRefresh } from "@/components/realtime-refresh";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, Badge } from "@/components/ui/feedback";
 import { ReplyForm } from "../reply-form";
-import { SOURCE_LABELS, STATUS_LABELS, contactLabel } from "../shared";
+import { AssignForm, NoteForm, ResumeAiForm, StatusForm, TakeOverForm } from "../thread-forms";
+import {
+  CONVERSATION_STATUS_LABELS,
+  EVENT_LABELS,
+  SOURCE_LABELS,
+  STATUS_BADGE,
+  STATUS_LABELS,
+  contactLabel,
+} from "../shared";
 
 export const metadata: Metadata = { title: "Conversation" };
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;
+const PAGE = 50;
+const ASSIGNABLE = new Set(["owner", "admin", "supervisor", "agent"]);
+
+type TimelineItem =
+  | { kind: "message"; at: string; id: string; m: MessageRow }
+  | { kind: "note"; at: string; id: string; body: string; author: string }
+  | { kind: "event"; at: string; id: string; text: string };
+type MessageRow = {
+  id: string;
+  direction: string;
+  source: string;
+  body: string | null;
+  type: string;
+  status: string;
+  error_title: string | null;
+  occurred_at: string;
+  sent_by_user_id: string | null;
+};
 
 export default async function ConversationPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string; conversationId: string }>;
+  searchParams: Promise<{ before?: string }>;
 }) {
   const { slug, conversationId } = await params;
   if (!uuidSchema.safeParse(conversationId).success) notFound();
-  const { tenant, role } = await getTenantContext(slug);
+  const { tenant, role, user } = await getTenantContext(slug);
+  const rawBefore = (await searchParams).before;
+  const before =
+    rawBefore && !Number.isNaN(Date.parse(rawBefore)) ? new Date(rawBefore).toISOString() : null;
   const supabase = await createClient();
 
   const { data: conv } = await supabase
     .from("conversations")
     .select(
-      "id, status, control_mode, last_inbound_at, connection_id, contacts (profile_name, app_contact_name, wa_id, username, opted_out_at), whatsapp_connections (status, is_mock)",
+      "id, status, control_mode, assigned_user_id, unread_count, last_inbound_at, contacts (profile_name, app_contact_name, wa_id, username, bsuid, opted_out_at, in_app_contacts), whatsapp_connections (status, is_mock)",
     )
     .eq("tenant_id", tenant.id)
     .eq("id", conversationId)
     .maybeSingle();
   if (!conv) notFound();
 
-  const { data: messages, error } = await supabase
-    .from("messages")
-    .select("id, direction, source, body, type, status, error_title, occurred_at")
-    .eq("tenant_id", tenant.id)
-    .eq("conversation_id", conv.id)
-    .order("occurred_at", { ascending: false })
-    .limit(100);
-  if (error) throw new Error("Failed to load messages.");
-  const thread = (messages ?? []).toReversed();
+  if (conv.unread_count > 0 && !before) {
+    // Idempotent; RLS-checked in the RPC. Failure only means the badge stays.
+    await supabase.rpc("mark_conversation_read", { p_conversation: conv.id });
+  }
 
+  let messagesQuery = supabase
+    .from("messages")
+    .select("id, direction, source, body, type, status, error_title, occurred_at, sent_by_user_id")
+    .eq("tenant_id", tenant.id)
+    .eq("conversation_id", conv.id);
+  if (before) messagesQuery = messagesQuery.lt("occurred_at", before);
+  const { data: messageRows, error } = await messagesQuery
+    .order("occurred_at", { ascending: false })
+    .limit(PAGE + 1);
+  if (error) throw new Error("Failed to load messages.");
+  const hasEarlier = (messageRows ?? []).length > PAGE;
+  const messages = (messageRows ?? []).slice(0, PAGE);
+  const oldest = hasEarlier ? messages.at(-1)?.occurred_at : undefined;
+
+  // Notes and handover events in the same window as the messages shown.
+  const windowed = <
+    T extends { gte: (c: string, v: string) => T; lt: (c: string, v: string) => T },
+  >(
+    q: T,
+  ) => {
+    let out = q;
+    if (oldest) out = out.gte("created_at", oldest);
+    if (before) out = out.lt("created_at", before);
+    return out;
+  };
+  const [{ data: notes }, { data: events }, { data: members }] = await Promise.all([
+    windowed(
+      supabase
+        .from("internal_notes")
+        .select("id, body, author_user_id, created_at")
+        .eq("tenant_id", tenant.id)
+        .eq("conversation_id", conv.id),
+    ).order("created_at"),
+    windowed(
+      supabase
+        .from("conversation_events")
+        .select("id, kind, actor_user_id, metadata, created_at")
+        .eq("tenant_id", tenant.id)
+        .eq("conversation_id", conv.id),
+    ).order("created_at"),
+    supabase
+      .from("tenant_memberships")
+      .select("user_id, role, profiles (display_name, email)")
+      .eq("tenant_id", tenant.id),
+  ]);
+
+  const names = new Map(
+    (members ?? []).map((m) => [
+      m.user_id,
+      m.profiles?.display_name || m.profiles?.email || "Team member",
+    ]),
+  );
+  const nameOf = (id: string | null | undefined) =>
+    id ? (names.get(id) ?? "Former member") : "System";
+  const assignable = (members ?? [])
+    .filter((m) => ASSIGNABLE.has(m.role))
+    .map((m) => ({ id: m.user_id, name: names.get(m.user_id) ?? "Team member" }));
+
+  const timeline: TimelineItem[] = [
+    ...messages.map((m) => ({ kind: "message" as const, at: m.occurred_at, id: m.id, m })),
+    ...(notes ?? []).map((n) => ({
+      kind: "note" as const,
+      at: n.created_at,
+      id: n.id,
+      body: n.body,
+      author: nameOf(n.author_user_id),
+    })),
+    ...(events ?? []).map((e) => ({
+      kind: "event" as const,
+      at: e.created_at,
+      id: e.id,
+      text: describeEvent(e.kind, nameOf(e.actor_user_id), e.metadata, nameOf),
+    })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+
+  const contact = conv.contacts;
   const connected = conv.whatsapp_connections?.status === "connected";
   // eslint-disable-next-line react-hooks/purity -- server component, rendered per request
   const now = Date.now();
   const inWindow =
     conv.last_inbound_at !== null && now - new Date(conv.last_inbound_at).getTime() < WINDOW_MS;
-  const optedOut = Boolean(conv.contacts?.opted_out_at);
   const canReply = can(role, "conversations.reply");
+  const ids = { slug: tenant.slug, conversationId: conv.id };
 
   let blocked: string | null = null;
   if (!connected) blocked = "WhatsApp is not connected, so replies cannot be sent.";
-  else if (optedOut) blocked = "This customer has opted out of messages.";
+  else if (contact?.opted_out_at) blocked = "This customer has opted out of messages.";
   else if (!inWindow)
     blocked =
       "More than 24 hours have passed since the customer's last message. WhatsApp only allows template messages now (coming later).";
 
   return (
     <>
-      <AutoRefresh seconds={4} />
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href={`/t/${tenant.slug}/inbox`}
           className="text-sm text-muted-foreground hover:underline"
         >
           ← Inbox
         </Link>
+        <RealtimeRefresh
+          tenantId={tenant.id}
+          conversationId={conv.id}
+          tables={["conversations", "messages", "conversation_events", "internal_notes"]}
+        />
       </div>
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center gap-2">
-            <CardTitle data-testid="conversation-title">{contactLabel(conv.contacts)}</CardTitle>
-            <Badge variant={conv.control_mode === "human" ? "warning" : "neutral"}>
-              {conv.control_mode === "human" ? "Human handling" : "AI handling"}
-            </Badge>
-            {conv.whatsapp_connections?.is_mock ? <Badge variant="warning">MOCK</Badge> : null}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <ol className="space-y-3" aria-label="Messages" data-testid="thread">
-            {thread.length === 0 ? (
-              <li className="text-sm text-muted-foreground">No messages yet.</li>
-            ) : null}
-            {thread.map((m) => {
-              const outbound = m.direction === "outbound";
-              return (
-                <li key={m.id} className={cn("flex", outbound ? "justify-end" : "justify-start")}>
-                  <div
-                    className={cn(
-                      "max-w-[80%] rounded-lg px-3 py-2 text-sm",
-                      outbound ? "bg-primary/10" : "bg-muted",
-                    )}
-                  >
-                    <p className="whitespace-pre-wrap break-words">
-                      {m.body ?? (
-                        <span className="italic text-muted-foreground">[{m.type} message]</span>
-                      )}
-                    </p>
-                    <p className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-muted-foreground">
-                      <span>{SOURCE_LABELS[m.source] ?? m.source}</span>
-                      <span>{formatDateTime(m.occurred_at)}</span>
-                      {outbound ? (
-                        <span data-testid="message-status">
-                          {STATUS_LABELS[m.status] ?? m.status}
-                        </span>
-                      ) : null}
-                    </p>
-                    {m.status === "failed" && m.error_title ? (
-                      <p className="mt-1 text-xs text-destructive">{m.error_title}</p>
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-          {canReply ? (
-            blocked ? (
-              <Alert variant="info">{blocked}</Alert>
-            ) : (
-              <div className="border-t border-border pt-4">
-                <ReplyForm slug={tenant.slug} conversationId={conv.id} />
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
+        <Card className="min-w-0">
+          <CardHeader>
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle data-testid="conversation-title">{contactLabel(contact)}</CardTitle>
+              <Badge
+                variant={conv.control_mode === "human" ? "warning" : "neutral"}
+                data-testid="control-mode"
+              >
+                {conv.control_mode === "human" ? "Human handling" : "AI handling"}
+              </Badge>
+              <Badge
+                variant={STATUS_BADGE[conv.status] ?? "neutral"}
+                data-testid="conversation-status"
+              >
+                {CONVERSATION_STATUS_LABELS[conv.status] ?? conv.status}
+              </Badge>
+              {conv.whatsapp_connections?.is_mock ? <Badge variant="warning">MOCK</Badge> : null}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {hasEarlier && oldest ? (
+              <div className="text-center">
+                <Link
+                  href={`/t/${tenant.slug}/inbox/${conv.id}?before=${encodeURIComponent(oldest)}`}
+                  className="text-sm text-primary hover:underline"
+                >
+                  Show earlier messages
+                </Link>
               </div>
-            )
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Your role can read conversations but not reply.
-            </p>
-          )}
-        </CardContent>
-      </Card>
+            ) : null}
+            {before ? (
+              <div className="text-center">
+                <Link
+                  href={`/t/${tenant.slug}/inbox/${conv.id}`}
+                  className="text-sm text-primary hover:underline"
+                >
+                  Back to latest
+                </Link>
+              </div>
+            ) : null}
+            <ol className="space-y-3" aria-label="Conversation" data-testid="thread">
+              {timeline.length === 0 ? (
+                <li className="text-sm text-muted-foreground">No messages yet.</li>
+              ) : null}
+              {timeline.map((item) => {
+                if (item.kind === "event") {
+                  return (
+                    <li
+                      key={item.id}
+                      className="text-center text-xs text-muted-foreground"
+                      data-testid="thread-event"
+                    >
+                      {item.text} · {formatDateTime(item.at)}
+                    </li>
+                  );
+                }
+                if (item.kind === "note") {
+                  return (
+                    <li key={item.id} className="flex justify-center" data-testid="thread-note">
+                      <div className="w-full max-w-[90%] rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+                        <p className="text-[11px] font-medium uppercase text-muted-foreground">
+                          Internal note · {item.author} · not sent to the customer
+                        </p>
+                        <p className="whitespace-pre-wrap break-words">{item.body}</p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {formatDateTime(item.at)}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                }
+                const m = item.m;
+                const outbound = m.direction === "outbound";
+                return (
+                  <li
+                    key={item.id}
+                    className={cn("flex", outbound ? "justify-end" : "justify-start")}
+                  >
+                    <div
+                      className={cn(
+                        "max-w-[80%] rounded-lg px-3 py-2 text-sm",
+                        outbound ? "bg-primary/10" : "bg-muted",
+                      )}
+                    >
+                      <p className="whitespace-pre-wrap break-words">
+                        {m.body ?? (
+                          <span className="italic text-muted-foreground">[{m.type} message]</span>
+                        )}
+                      </p>
+                      <p className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-muted-foreground">
+                        <span>
+                          {m.source === "agent" && m.sent_by_user_id
+                            ? nameOf(m.sent_by_user_id)
+                            : (SOURCE_LABELS[m.source] ?? m.source)}
+                        </span>
+                        <span>{formatDateTime(m.occurred_at)}</span>
+                        {outbound ? (
+                          <span data-testid="message-status">
+                            {STATUS_LABELS[m.status] ?? m.status}
+                          </span>
+                        ) : null}
+                      </p>
+                      {m.status === "failed" && m.error_title ? (
+                        <p className="mt-1 text-xs text-destructive">{m.error_title}</p>
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+            {canReply ? (
+              blocked ? (
+                <Alert variant="info">{blocked}</Alert>
+              ) : (
+                <div className="border-t border-border pt-4">
+                  <ReplyForm {...ids} />
+                </div>
+              )
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Your role can read conversations but not reply.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
+        <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Customer</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <dl className="space-y-2 text-sm">
+                <div>
+                  <dt className="text-muted-foreground">WhatsApp number</dt>
+                  <dd>{contact?.wa_id ? `+${contact.wa_id}` : "Hidden (privacy ID only)"}</dd>
+                </div>
+                {contact?.profile_name ? (
+                  <div>
+                    <dt className="text-muted-foreground">Profile name</dt>
+                    <dd>{contact.profile_name}</dd>
+                  </div>
+                ) : null}
+                <div>
+                  <dt className="text-muted-foreground">In your app contacts</dt>
+                  <dd>{contact?.in_app_contacts ? "Yes" : "No"}</dd>
+                </div>
+                {contact?.opted_out_at ? (
+                  <div>
+                    <dt className="text-muted-foreground">Opted out</dt>
+                    <dd>{formatDateTime(contact.opted_out_at)}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Handling</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm">
+              <div className="space-y-2">
+                <p>
+                  <span className="text-muted-foreground">Assigned to: </span>
+                  <span data-testid="assignee">
+                    {conv.assigned_user_id ? nameOf(conv.assigned_user_id) : "Nobody"}
+                  </span>
+                </p>
+                {canReply ? (
+                  <AssignForm
+                    {...ids}
+                    assigneeId={conv.assigned_user_id}
+                    meId={user.id}
+                    canAssignOthers={can(role, "conversations.assign")}
+                    members={assignable}
+                  />
+                ) : null}
+              </div>
+
+              {canReply ? (
+                <div className="space-y-2 border-t border-border pt-4">
+                  <StatusForm {...ids} status={conv.status} />
+                </div>
+              ) : null}
+
+              <div className="space-y-2 border-t border-border pt-4">
+                {conv.control_mode === "ai" ? (
+                  <>
+                    <p className="text-muted-foreground">
+                      The AI assistant is responsible for this customer. The assistant itself is not
+                      switched on yet, so new messages wait here for your team.
+                    </p>
+                    {canReply ? <TakeOverForm {...ids} /> : null}
+                  </>
+                ) : (
+                  <>
+                    <p className="text-muted-foreground">
+                      A person is handling this customer, so the AI will not reply.
+                    </p>
+                    {can(role, "conversations.resume_ai") ? <ResumeAiForm {...ids} /> : null}
+                  </>
+                )}
+              </div>
+
+              {canReply ? (
+                <div className="border-t border-border pt-4">
+                  <NoteForm {...ids} />
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </>
   );
+}
+
+function describeEvent(
+  kind: string,
+  actor: string,
+  metadata: unknown,
+  nameOf: (id: string | null | undefined) => string,
+): string {
+  const meta = (metadata ?? {}) as Record<string, unknown>;
+  switch (kind) {
+    case "assigned":
+      return `${actor} assigned this to ${nameOf(typeof meta.to === "string" ? meta.to : null)}`;
+    case "unassigned":
+      return `${actor} unassigned this conversation`;
+    case "status_changed":
+      return `${actor} marked this ${(CONVERSATION_STATUS_LABELS[String(meta.to)] ?? "updated").toLowerCase()}`;
+    default:
+      return `${EVENT_LABELS[kind] ?? kind}${kind === "handover_business_app" ? "" : ` by ${actor}`}`;
+  }
 }

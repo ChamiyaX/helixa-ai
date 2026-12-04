@@ -331,3 +331,48 @@ describe("WhatsApp data and RPC authorization", () => {
     expect(error?.code).toBe("HX003");
   });
 });
+
+describe("inbox RPC authorization", () => {
+  const foreign = "00000000-0000-4000-8000-000000000000";
+  let beta: SupabaseClient<Database>;
+
+  beforeAll(async () => {
+    beta = await signedIn("owner@beta.test");
+  });
+
+  it("every conversation RPC refuses a conversation the caller cannot see", async () => {
+    const calls = [
+      beta.rpc("take_over_conversation", { p_conversation: foreign }),
+      beta.rpc("resume_ai", { p_conversation: foreign }),
+      beta.rpc("add_internal_note", { p_conversation: foreign, p_body: "x" }),
+      beta.rpc("set_conversation_status", { p_conversation: foreign, p_status: "resolved" }),
+      beta.rpc("assign_conversation", { p_conversation: foreign, p_user: SEED.acmeOwnerId }),
+      beta.rpc("mark_conversation_read", { p_conversation: foreign }),
+    ];
+    for (const { error } of await Promise.all(calls)) expect(error?.code).toBe("HX003");
+  });
+
+  it("search never returns another tenant's conversations", async () => {
+    const { data, error } = await beta.rpc("search_conversations", {
+      p_tenant: SEED.acmeTenantId,
+      p_query: "hello",
+      p_limit: 50,
+    });
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+  });
+
+  it("notes and the handover trail are read-only and tenant-scoped", async () => {
+    const notes = await beta.from("internal_notes").select("id").eq("tenant_id", SEED.acmeTenantId);
+    expect(notes.data).toEqual([]);
+    const events = await beta
+      .from("conversation_events")
+      .select("id")
+      .eq("tenant_id", SEED.acmeTenantId);
+    expect(events.data).toEqual([]);
+    const insert = await beta
+      .from("internal_notes")
+      .insert({ tenant_id: SEED.acmeTenantId, conversation_id: foreign, body: "x" });
+    expect(insert.error?.code).toBe("42501");
+  });
+});

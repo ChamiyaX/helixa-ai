@@ -18,6 +18,10 @@ type SendRow = {
   id: string;
   status: string;
   body: string | null;
+  source: string;
+  conversation_version: number | null;
+  control_mode: string;
+  current_version: number;
   conversation_id: string;
   connection_id: string;
   connection_status: string;
@@ -47,7 +51,8 @@ export async function sendMessage(
   // Claim the message.
   const row = await withTenant(sql, job.tenantId, async (tx) => {
     const [r] = await tx<SendRow[]>`
-      select m.id, m.status, m.body, m.conversation_id, c.connection_id,
+      select m.id, m.status, m.body, m.source, m.conversation_version, m.conversation_id, c.connection_id,
+             c.control_mode, c.version as current_version,
              w.status as connection_status, w.is_mock, w.phone_number_id,
              ct.wa_id, ct.opted_out_at,
              (select k.ciphertext from public.encrypted_credentials k
@@ -58,13 +63,25 @@ export async function sendMessage(
       join public.whatsapp_connections w on w.id = c.connection_id
       join public.contacts ct on ct.id = c.contact_id
       where m.id = ${job.messageId} and m.direction = 'outbound'
-      for update of m
+      for update of m for share of c
     `;
     if (!r || r.status !== "pending") return null;
+    // An AI reply goes out only if no human took over since it was generated.
+    // The share lock serialises this check with take-over/resume (which lock the
+    // conversation for update), so a take-over that commits first always wins.
+    if (
+      r.source === "ai" &&
+      (r.control_mode !== "ai" || r.current_version !== r.conversation_version)
+    ) {
+      await tx`update public.messages set status = 'failed', error_code = 'SUPERSEDED',
+               error_title = 'Not sent: a team member took over this conversation.' where id = ${r.id}`;
+      return "superseded" as const;
+    }
     await tx`update public.messages set status = 'sending', attempts = attempts + 1 where id = ${r.id}`;
     return r;
   });
   if (!row) return "skipped";
+  if (row === "superseded") return "failed:SUPERSEDED";
 
   if (row.connection_status !== "connected")
     return fail("NOT_CONNECTED", "WhatsApp is not connected.");

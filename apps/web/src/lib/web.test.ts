@@ -87,6 +87,10 @@ describe("audit helpers", () => {
 
   it("keeps phase 1 descriptions and ignores junk", () => {
     expect(describeAuditEntry({ email: "a@b.test", role: "agent" })).toBe("a@b.test · agent");
+    const a = "11111111-1111-4111-8111-111111111111";
+    expect(referencedUserIds({ from: null, to: a })).toEqual([a]);
+    expect(describeAuditEntry({ from: null, to: a }, () => "Nimal")).toBe("unassigned → Nimal");
+    expect(describeAuditEntry({ from: "open", to: "resolved" })).toBe("open → resolved");
     expect(describeAuditEntry(null)).toBe("");
     expect(describeAuditEntry("x")).toBe("");
   });
