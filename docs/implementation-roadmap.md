@@ -5,8 +5,8 @@ _Last updated: 2026-12-04_
 ## Status
 | Phase | Name | Status |
 |---|---|---|
-| 0 | Discovery & architecture | ✅ Docs written; awaiting your review |
-| 1 | Project foundation (milestone 1) | ⏳ Not started; needs Docker Desktop |
+| 0 | Discovery & architecture | ✅ Done |
+| 1 | Project foundation (milestone 1) | ✅ Done locally (2026-12-04). CI workflow written but not yet run on GitHub |
 | 2 | Tenant dashboard | Not started |
 | 3 | WhatsApp Coexistence | Not started; live testing **blocked on Meta setup** |
 | 4 | Conversation inbox | Not started |
@@ -19,8 +19,8 @@ _Last updated: 2026-12-04_
 ## Blockers & open items (visible list — keep current)
 | # | Item | Owner | Blocks |
 |---|---|---|---|
-| B1 | Install Docker Desktop | You | Phase 1 |
-| B2 | `git init` the repository (blocked in the agent session's permissions) | You | Phase 1 CI |
+| ~~B1~~ | ~~Install Docker Desktop~~ (done) | — | — |
+| B2 | Create a GitHub repository and push, so the CI workflow (`.github/workflows/ci.yml`) actually runs | You | CI evidence for Phase 1 |
 | B3 | Meta Business portfolio + **Business Verification** | You | Phase 3 live |
 | B4 | Meta developer app, **Tech Provider** enrolment, Login for Business config | You | Phase 3 live |
 | B5 | **App Review** (Advanced Access) + Access Verification | You | Real customer onboarding |
@@ -55,6 +55,24 @@ Format → lint → typecheck → tests → review the diff → fix failures →
 - Next.js app: landing page (placeholder copy), sign-up/in/out, email verification, password reset, workspace creation (owner membership created atomically), invitations (hashed tokens, expiry), member role management.
 - Dashboard shell at `/t/[slug]`: navigation, onboarding checklist, empty/loading/error states, audit log list.
 - GitHub Actions CI: lint, typecheck, Vitest, pgTAP, Playwright smoke.
+
+**Result (2026-12-04, local Windows + Docker Desktop)**
+| Check | Result |
+|---|---|
+| Prettier, ESLint, TypeScript (all workspaces) | ✅ clean |
+| Unit tests (Vitest: core 34, config 5, web 18) | ✅ 57 passed |
+| pgTAP (`npm run db:test`) | ✅ 67 assertions passed |
+| API isolation tests (`npm run test:integration`) | ✅ 7 passed |
+| Playwright e2e (`npm run test:e2e`) | ✅ 4 passed (sign-up → email confirm → workspace → invite → accept; cross-tenant 404; agent restrictions) |
+| Production build (`next build`) | ✅ |
+| GitHub Actions CI | ⏳ not yet run (no remote) |
+
+**Deliberate Phase 1 scope decisions (visible, not hidden TODOs)**
+- **Invitation emails are not sent yet.** The inviter gets a single-use link to share. Transactional email arrives with the production email provider (B-list, staging).
+- **Rate limiting** relies on Supabase Auth's built-in limits for now; Redis-based limits for app endpoints arrive with Redis in Phase 3.
+- `apps/worker` and the `db/crypto/meta/ai/ingest/ui` packages are **not created yet**. Each is created in the phase that first needs it. UI components live in `apps/web/src/components/ui` until a second app needs them.
+- Settings are read-only in Phase 1; editing is Phase 2.
+- ESLint stays on v9 because Next.js's lint plugins do not support ESLint 10 yet.
 
 **Acceptance criteria**
 1. From a clean clone with Docker running, `npm install && npm run setup && npm run dev` works.

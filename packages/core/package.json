@@ -1,0 +1,20 @@
+{
+  "name": "@helixa/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./rbac": "./src/rbac.ts",
+    "./schemas": "./src/schemas.ts",
+    "./redirect": "./src/redirect.ts",
+    "./errors": "./src/errors.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

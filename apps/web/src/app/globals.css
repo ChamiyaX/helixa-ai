@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+/* Helixa AI design tokens. Calm, trustworthy B2B palette; no decorative gradients. */
+@theme {
+  --color-background: oklch(0.99 0.002 240);
+  --color-foreground: oklch(0.22 0.02 255);
+  --color-card: oklch(1 0 0);
+  --color-card-foreground: oklch(0.22 0.02 255);
+  --color-muted: oklch(0.96 0.005 250);
+  --color-muted-foreground: oklch(0.5 0.02 255);
+  --color-border: oklch(0.91 0.008 250);
+  --color-primary: oklch(0.5 0.11 195);
+  --color-primary-foreground: oklch(0.99 0 0);
+  --color-success: oklch(0.55 0.13 155);
+  --color-warning: oklch(0.75 0.15 75);
+  --color-warning-foreground: oklch(0.42 0.09 65);
+  --color-destructive: oklch(0.55 0.2 27);
+
+  --font-sans:
+    ui-sans-serif, system-ui, "Segoe UI", "Noto Sans Sinhala", "Iskoola Pota", sans-serif;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  :focus-visible {
+    outline-color: var(--color-primary);
+  }
+}

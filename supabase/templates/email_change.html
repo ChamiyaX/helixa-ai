@@ -1,0 +1,8 @@
+<h2>Confirm your new email address</h2>
+<p>Confirm the change of your Helixa AI email address from {{ .Email }} to {{ .NewEmail }}:</p>
+<p>
+  <a
+    href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email_change&next={{ .RedirectTo }}"
+    >Confirm email change</a
+  >
+</p>

@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import { assignableRoles, can, isTenantRole, PERMISSIONS, TENANT_ROLES } from "./rbac";
+import { createWorkspaceSchema, passwordSchema, slugSchema, suggestSlug } from "./schemas";
+import { safeRedirectPath } from "./redirect";
+import { safeErrorMessage } from "./errors";
+
+describe("rbac", () => {
+  it("owner has every permission", () => {
+    for (const p of PERMISSIONS) expect(can("owner", p)).toBe(true);
+  });
+
+  it("only owner can manage billing or delete the tenant", () => {
+    for (const role of TENANT_ROLES) {
+      expect(can(role, "tenant.billing")).toBe(role === "owner");
+      expect(can(role, "tenant.delete")).toBe(role === "owner");
+    }
+  });
+
+  it("only owner and admin can manage members and invitations (mirrors SQL)", () => {
+    for (const role of TENANT_ROLES) {
+      const expected = role === "owner" || role === "admin";
+      expect(can(role, "members.manage")).toBe(expected);
+      expect(can(role, "invitations.manage")).toBe(expected);
+      expect(can(role, "audit.read")).toBe(expected);
+    }
+  });
+
+  it("agents can reply but not assign or resume AI; viewers cannot reply", () => {
+    expect(can("agent", "conversations.reply")).toBe(true);
+    expect(can("agent", "conversations.assign")).toBe(false);
+    expect(can("agent", "conversations.resume_ai")).toBe(false);
+    expect(can("viewer", "conversations.reply")).toBe(false);
+    expect(can("viewer", "conversations.read")).toBe(true);
+  });
+
+  it("no role means no permission", () => {
+    expect(can(null, "tenant.read")).toBe(false);
+    expect(can(undefined, "tenant.read")).toBe(false);
+  });
+
+  it("only owners may assign the owner role", () => {
+    expect(assignableRoles("owner")).toContain("owner");
+    expect(assignableRoles("admin")).not.toContain("owner");
+    expect(assignableRoles("supervisor")).toHaveLength(0);
+    expect(assignableRoles("agent")).toHaveLength(0);
+  });
+
+  it("validates role strings", () => {
+    expect(isTenantRole("agent")).toBe(true);
+    expect(isTenantRole("superuser")).toBe(false);
+    expect(isTenantRole(1)).toBe(false);
+  });
+});
+
+describe("slug and workspace schemas", () => {
+  it.each(["acme", "acme-lanka", "a1b", "x".repeat(40)])("accepts %s", (s) => {
+    expect(slugSchema.safeParse(s).success).toBe(true);
+  });
+
+  it.each(["ab", "-acme", "acme-", "Acme Lanka", "acme_lanka", "x".repeat(41), "admin", "api"])(
+    "rejects %s",
+    (s) => {
+      expect(slugSchema.safeParse(s).success).toBe(false);
+    },
+  );
+
+  it("lowercases and trims slugs", () => {
+    expect(slugSchema.parse("  ACME  ")).toBe("acme");
+  });
+
+  it("validates workspace creation input", () => {
+    expect(createWorkspaceSchema.safeParse({ name: "Acme", slug: "acme" }).success).toBe(true);
+    expect(createWorkspaceSchema.safeParse({ name: "A", slug: "acme" }).success).toBe(false);
+  });
+
+  it("suggests slugs from names", () => {
+    expect(suggestSlug("Acme Lanka (Pvt) Ltd")).toBe("acme-lanka-pvt-ltd");
+    expect(suggestSlug("Café Ōsaka")).toBe("cafe-osaka");
+    expect(suggestSlug("!!")).toBe("");
+  });
+
+  it("enforces password policy", () => {
+    expect(passwordSchema.safeParse("Short1A").success).toBe(false);
+    expect(passwordSchema.safeParse("alllowercase123").success).toBe(false);
+    expect(passwordSchema.safeParse("GoodPassword123").success).toBe(true);
+  });
+});
+
+describe("safeRedirectPath", () => {
+  it.each([
+    ["/t/acme", "/t/acme"],
+    ["/t/acme?tab=1#x", "/t/acme?tab=1#x"],
+    ["//evil.com", "/workspaces"],
+    ["/\\evil.com", "/workspaces"],
+    ["https://evil.com", "/workspaces"],
+    ["javascript:alert(1)", "/workspaces"],
+    ["/ok\\..\\evil", "/workspaces"],
+    ["/line\nbreak", "/workspaces"],
+    ["", "/workspaces"],
+    [null, "/workspaces"],
+  ])("%s -> %s", (input, expected) => {
+    expect(safeRedirectPath(input)).toBe(expected);
+  });
+});
+
+describe("safeErrorMessage", () => {
+  it("maps known codes and hides unknown ones", () => {
+    expect(safeErrorMessage("HX003")).toMatch(/permission/);
+    expect(safeErrorMessage("XX999")).toBe("Something went wrong. Please try again.");
+    expect(safeErrorMessage(undefined)).toBe("Something went wrong. Please try again.");
+  });
+});

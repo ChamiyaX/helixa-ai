@@ -104,6 +104,25 @@ Meta charges are **not** stored as Helixa revenue. `tenant_settings.meta_billing
 ### 4.6 Automation (Phase 7)
 `automation_rules` (type, enabled, config jsonb), `scheduled_jobs` (rule, contact, run_at, status, dedupe_key), `lead_fields`, `leads`, `notifications`.
 
+## 4.7 Implemented in Phase 1
+Migrations: `supabase/migrations/20261204100000_foundation_schema.sql` (tables, helpers, RLS, grants) and `20261204100100_tenancy_rpcs.sql` (RPCs).
+
+**Grant model:** with `auto_expose_new_tables = false`, nothing is reachable through the Data API unless granted. `anon` has no table privileges. `authenticated` has only SELECT (plus `UPDATE (display_name, locale)` on its own profile). All tenancy writes go through these `SECURITY DEFINER` RPCs, each of which authorizes and writes an audit entry in the same transaction:
+
+| RPC | Who | Notes |
+|---|---|---|
+| `create_tenant(name, slug)` | any verified user | creates tenant, owner membership, settings, onboarding rows; max 10 owned workspaces |
+| `create_invitation(tenant, email, role)` | owner, admin | returns a one-time 256-bit token; only its SHA-256 is stored; cannot grant `owner`; 7-day expiry; max 50 pending |
+| `revoke_invitation(id)` | owner, admin | |
+| `get_invitation(token)` | signed-in token holder | returns workspace name, role, status |
+| `accept_invitation(token)` | the invited email only | single use |
+| `update_member_role(tenant, user, role)` | owner; admin for non-owner roles | cannot change your own role |
+| `remove_member(tenant, user)` | owner/admin, or self (leave) | last owner is protected by trigger |
+
+**Error codes** raised by RPCs (mapped to user-safe text in `packages/core/src/errors.ts`): `HX001` email not verified · `HX002` slug unavailable · `HX003` not allowed · `HX004` invalid/expired invitation · `HX005` invitation for another email · `HX006` last owner · `HX007` member not found · `HX008` own role · `HX009` already a member · `HX010` too many pending invitations.
+
+**Known limitation:** an account that is the last owner of a workspace cannot be deleted until ownership is transferred (the owner-protection trigger blocks the cascade). Ownership transfer arrives in Phase 2.
+
 ## 5. Data lifecycle & retention (defaults, configurable per plan)
 | Data | Retention | Deletion |
 |---|---|---|

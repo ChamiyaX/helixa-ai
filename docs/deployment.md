@@ -22,6 +22,15 @@ Each environment has its own secrets, Meta webhook verify token and encryption K
 
 Public webhook testing in development needs an HTTPS tunnel (for example Cloudflare Tunnel) pointed at `/api/webhooks/meta`. Use a dev Meta app only.
 
+### Hosted Supabase project checklist (staging/production)
+- Apply migrations: `npx supabase link --project-ref <ref>` then `npx supabase db push`.
+- **Auth → URL configuration:** Site URL = the app URL; Redirect URLs = `https://<app-domain>/**`.
+- **Auth → Email templates:** copy `supabase/templates/confirmation.html`, `recovery.html` and `email_change.html` into the project. The app relies on their `/auth/confirm?token_hash=…` links.
+- **Auth settings:** confirm email = on; minimum password length 10 with lower/upper/digits; secure password change = on; TOTP MFA enabled; custom SMTP configured.
+- **Data API:** expose only the `public` schema; keep "auto-expose new tables" off.
+- **Worker login** (Phase 3+): `create role helixa_worker_login login password '<secret>' in role helixa_worker;`. Workers connect with this role and must `SET LOCAL app.tenant_id` per job.
+- Never run `supabase/seed.sql` against a hosted project.
+
 ## 3. Production topology (VPS)
 ```
 Internet ──► Caddy (TLS, HTTP/2, rate limits)

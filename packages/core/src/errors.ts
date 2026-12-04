@@ -1,0 +1,30 @@
+/** Result type returned by server actions to forms. Never carries stack traces or SQL. */
+export type ActionResult<T = undefined> =
+  | { ok: true; data?: T; message?: string }
+  | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
+
+/**
+ * Map Postgres / RPC error codes raised by our SQL functions to safe,
+ * user-facing messages. Unknown errors become a generic message.
+ */
+const SAFE_MESSAGES: Record<string, string> = {
+  "23505": "That value is already in use.",
+  "42501": "You do not have permission to do that.",
+  P0001: "The request could not be completed.",
+  HX001: "Please verify your email address first.",
+  HX002: "That workspace address is not available.",
+  HX003: "You do not have permission to do that.",
+  HX004: "This invitation is invalid or has expired.",
+  HX005: "This invitation was sent to a different email address.",
+  HX006: "A workspace must keep at least one owner.",
+  HX007: "That member was not found.",
+  HX008: "You cannot change your own role.",
+  HX009: "That person is already a member of this workspace.",
+  HX010: "Too many pending invitations. Revoke some before inviting more.",
+  "22023": "Please check the details you entered.",
+};
+
+export function safeErrorMessage(code: string | undefined | null): string {
+  if (code && SAFE_MESSAGES[code]) return SAFE_MESSAGES[code];
+  return "Something went wrong. Please try again.";
+}

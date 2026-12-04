@@ -10,6 +10,7 @@ dist/
 build/
 .turbo/
 *.tsbuildinfo
+next-env.d.ts
 
 # Env & secrets — never commit
 .env

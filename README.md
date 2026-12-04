@@ -2,7 +2,7 @@
 
 **Helixa AI** is a multi-tenant SaaS platform for AI-powered WhatsApp customer support. A business connects its **existing WhatsApp Business App number** through Meta's official **WhatsApp Business App Coexistence** onboarding. It then configures an assistant on its own knowledge (Sinhala, English and Singlish), and hands conversations to human agents when needed.
 
-> **Status:** Phase 0 (architecture and documentation) is complete. No application code exists yet. See [docs/implementation-roadmap.md](docs/implementation-roadmap.md) for progress, blockers and the open items list.
+> **Status:** Phase 1 (foundation) is complete locally: auth, workspaces, memberships and roles, invitations, RLS, the dashboard shell, the audit log and tests. WhatsApp, AI and knowledge features are not built yet. See [docs/implementation-roadmap.md](docs/implementation-roadmap.md) for progress, blockers and open items.
 
 ## Documentation
 | Doc | Contents |
@@ -17,16 +17,42 @@
 ## Technology baseline
 Next.js (App Router, TypeScript) · Tailwind + shadcn/ui · Supabase (Postgres, Auth, Storage, Realtime) with RLS · pgvector · Redis + BullMQ · OpenAI through a provider abstraction · official Meta WhatsApp Business Platform APIs · Docker.
 
-## Local development (from Phase 1)
-Prerequisites: Node 24+, npm 11+, **Docker Desktop** (for the Supabase local stack and Redis), git.
+## Local development
+Prerequisites: Node 24+, npm 11+, **Docker Desktop** running, git.
 
 ```bash
-cp .env.example .env.local     # fill in values printed by `npx supabase start`
 npm install
-npm run setup                  # starts Supabase locally, applies migrations, seeds demo tenants
-npm run dev
+npm run setup     # starts the local Supabase stack (migrations + seed) and writes apps/web/.env.local
+npm run dev       # http://localhost:3000
 ```
-These scripts are created in Phase 1.
+
+| What | Where |
+|---|---|
+| App | http://localhost:3000 |
+| Local email inbox (confirmations, resets) | http://127.0.0.1:54324 |
+| Supabase Studio | http://127.0.0.1:54323 |
+| Seeded logins (local only) | `owner@acme.test`, `admin@acme.test`, `supervisor@acme.test`, `agent@acme.test`, `viewer@acme.test`, `owner@beta.test`, password `HelixaDev2026!` |
+
+### Commands
+| Command | Purpose |
+|---|---|
+| `npm run lint` / `npm run typecheck` / `npm test` | Static checks and unit tests (all workspaces) |
+| `npm run db:test` | pgTAP database tests (RLS, isolation, RPC authorization) |
+| `npm run test:integration` | API-level tenant isolation tests against local Supabase |
+| `npm run test:e2e` | Playwright end-to-end tests (starts the dev server) |
+| `npm run db:reset` | Recreate the local database from migrations + seed |
+| `npm run db:types` | Regenerate `apps/web/src/lib/database.types.ts` after a migration |
+| `npm run format` | Prettier |
+
+### Repository layout
+```
+apps/web            Next.js app (App Router)
+packages/config     brand config + env validation
+packages/core       RBAC matrix, Zod schemas, safe redirects, error mapping
+supabase/           config, migrations, seed, pgTAP tests, email templates
+scripts/setup.mjs   local setup
+docs/               architecture, schema, security, Meta research, deployment, roadmap
+```
 
 ## Ground rules
 - Never commit `.env` files, tokens or real customer data.
@@ -34,4 +60,4 @@ These scripts are created in Phase 1.
 - A feature is done only when it meets the Definition of Done in the roadmap.
 
 ## Branding
-Product name, logo, favicon and support contacts are configured in one place, `packages/config/brand.ts` (Phase 1). Until approved brand assets exist, the logo is a text wordmark.
+Product name, logo, favicon and support contacts are configured in one place, [packages/config/src/brand.ts](packages/config/src/brand.ts). Until approved brand assets exist, the logo is a text wordmark.

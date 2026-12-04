@@ -29,6 +29,10 @@ supabase/     config.toml, migrations/, seed.sql, tests/ (pgTAP)
 docs/
 ```
 
+> **As built after Phase 1:** only `apps/web`, `packages/config` and `packages/core` exist. The other packages and `apps/worker` are created in the phase that first needs them (see the roadmap). UI components live in `apps/web/src/components/ui` for now.
+
+Next.js 16 conventions in use: `src/proxy.ts` (formerly middleware) refreshes the Supabase session, enforces sign-in on `/t/*`, `/workspaces` and `/reset-password`, and sets the per-request CSP nonce. Every page is dynamically rendered so the nonce applies.
+
 Dependency rule: `apps/*` may depend on any package. Packages depend only on `config`, `core` and `crypto`, never on apps. `meta`, `ai` and `ingest` do not depend on each other.
 
 ## 3. Runtime components
