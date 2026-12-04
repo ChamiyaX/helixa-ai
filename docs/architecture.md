@@ -1,0 +1,112 @@
+# Helixa AI — Architecture
+
+_Last updated: 2026-12-04 (Phase 0)_
+
+## 1. Goals and constraints
+- Strict multi-tenant isolation at every layer: database, API, worker, cache, storage and search.
+- Reliable, idempotent message processing for Meta webhooks, which may be duplicated or arrive out of order.
+- **Coexistence-only** WhatsApp onboarding of an existing WhatsApp Business App number.
+- AI answers grounded in tenant knowledge only, in Sinhala, English or Singlish.
+- Operationally simple: one web app plus one worker, no premature microservices.
+
+## 2. System shape
+A **modular monolith** in an npm-workspaces monorepo (Turborepo for task orchestration).
+
+```
+apps/
+  web/        Next.js App Router — UI, route handlers, server actions, webhook ingress
+  worker/     Node process running BullMQ workers
+packages/
+  config/     brand config + Zod-validated environment
+  db/         migration helpers, generated DB types, tenant-scoped data access (withTenant)
+  core/       domain types, Zod schemas, RBAC matrix, audit helpers, error types
+  crypto/     envelope encryption (AES-256-GCM), key versioning, log redaction
+  meta/       WhatsApp Cloud API + Embedded Signup client, webhook verify/parse, error mapping
+  ai/         LLM/embedding provider interfaces, OpenAI adapter, RAG, language detection, guards
+  ingest/     PDF/DOCX/TXT/CSV parsers, SSRF-safe crawler, chunker
+  ui/         shadcn/ui-based design system
+supabase/     config.toml, migrations/, seed.sql, tests/ (pgTAP)
+docs/
+```
+
+Dependency rule: `apps/*` may depend on any package. Packages depend only on `config`, `core` and `crypto`, never on apps. `meta`, `ai` and `ingest` do not depend on each other.
+
+## 3. Runtime components
+| Component | Technology | Notes |
+|---|---|---|
+| Web | Next.js (latest stable), Tailwind, shadcn/ui | `@supabase/ssr` cookie sessions; strict CSP |
+| Database | Supabase Postgres + pgvector | RLS on every tenant table |
+| Auth | Supabase Auth | Email/password, verification, reset, invites; TOTP MFA (AAL2) required for platform admins |
+| Queue | Redis + BullMQ | Idempotent job IDs, retries with backoff, dead-letter queues, per-tenant concurrency caps |
+| Storage | Supabase Storage (private buckets) | Paths `tenant/<tenant_id>/…`, storage RLS, short-lived signed URLs |
+| Realtime | Supabase Realtime `postgres_changes` | Respects RLS; powers the inbox |
+| AI | Provider abstraction, OpenAI first | Model configurable per task and per tenant |
+| Malware scanning | ClamAV container | Scans every upload before parsing |
+| Reverse proxy | Caddy | Automatic TLS |
+| Observability | pino JSON logs, health endpoints, optional Sentry/OpenTelemetry | Redaction of tokens, phone numbers and message bodies |
+
+## 4. Queues
+| Queue | Producer | Purpose |
+|---|---|---|
+| `webhook.process` | webhook route | Parse a stored `webhook_events` row and apply it |
+| `whatsapp.sync` | onboarding | Contacts and history sync calls (24-hour deadline) and processing of history chunks |
+| `ai.reply` | message processor | Generate and send, or escalate |
+| `whatsapp.send` | AI / agent / automation | Outbound sends with rate limiting (20 msg/s per coexistence number) |
+| `knowledge.ingest` | uploads / URLs / FAQs | Scan → parse → chunk → embed |
+| `automation.schedule` | automation rules | Follow-ups, out-of-hours replies |
+| `maintenance` | cron | Token health checks, retention purges, usage rollups |
+
+Each job carries `tenantId`. Workers run tenant work inside `withTenant(tenantId, fn)`, which opens a transaction as the `helixa_worker` role and runs `SET LOCAL app.tenant_id`, so RLS applies to workers too.
+
+## 5. Key flows
+
+### 5.1 Inbound webhook
+1. Meta sends `POST /api/webhooks/meta`.
+2. The route reads the **raw body** and verifies `X-Hub-Signature-256` (HMAC-SHA256 with the app secret, timing-safe compare). On failure it returns 401 and logs a redacted entry.
+3. It inserts into `webhook_events` with a dedupe key; a duplicate is a no-op.
+4. It responds 200 at once, then enqueues `webhook.process`.
+5. The worker routes by `phone_number_id`/`waba_id` to a tenant and connection. Unknown IDs are stored and flagged, never guessed.
+6. It upserts the contact (by BSUID, phone optional), conversation and message (unique `(tenant_id, wa_message_id)`).
+7. A status event only moves a message's status forward.
+8. If the conversation is in `ai` control mode, the worker enqueues `ai.reply` with `jobId = ai:<message_id>`.
+
+### 5.2 AI reply (race-safe)
+1. Open a transaction and `SELECT … FOR UPDATE` the conversation.
+2. Abort if `control_mode <> 'ai'`, if the conversation `version` changed since enqueue (a new customer, agent or echo message), if the tenant is suspended, or if AI is over quota.
+3. Detect language → retrieve tenant-scoped chunks → generate → grounding check.
+4. If grounded, enqueue `whatsapp.send`; otherwise ask a clarifying question or escalate, according to tenant policy.
+5. Record `ai_usage_records`: model, tokens, latency, cost estimate and retrieval references.
+
+### 5.3 Human handover
+- An agent's "Take over" sets `control_mode='human'`, bumps `version`, and writes a `conversation_events` and audit row. In-flight AI jobs then abort.
+- **Coexistence:** an `smb_message_echoes` event (the business owner replied from the WhatsApp Business App) switches the conversation to human control by default. Tenants can configure this.
+- "Resume AI" is explicit, confirmed in the UI and audited.
+
+### 5.4 Coexistence onboarding
+See [meta-coexistence-research.md](meta-coexistence-research.md). In short:
+1. Create a server-side signup session with a `state` nonce.
+2. Launch Embedded Signup v5.
+3. Receive `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING`.
+4. Exchange the code on the server (it expires in 5 minutes).
+5. Encrypt and store the token.
+6. `POST /<WABA_ID>/subscribed_apps`.
+7. Confirm `is_on_biz_app`.
+8. Run the contacts sync, then the history sync, both within 24 hours.
+9. Mark the connection `connected` only after Meta confirms each step.
+
+## 6. Connection state machine
+```
+not_connected → onboarding → action_required → connected
+connected → disconnected       (account_update PARTNER_REMOVED / ACCOUNT_OFFBOARDED)
+connected → permission_issue   (token invalid/revoked, subscription lost)
+onboarding → unsupported       (Meta rejects number/country/eligibility)
+disconnected → onboarding      (re-onboard; ACCOUNT_RECONNECTED)
+```
+
+## 7. Multi-environment
+`development` (local Supabase via Docker, Meta mock allowed), `staging`, and `production` each have their own Supabase project, Meta app/configuration, Redis, KEK and webhook verify token. Mocks are refused at startup when `APP_ENV != development`, except in tests.
+
+## 8. Extensibility
+- Payment providers sit behind a `PaymentProvider` interface (manual provider first).
+- LLM and embedding providers sit behind interfaces.
+- Meta account-model changes (Messaging accounts and WAAC IDs, 2027–2028) are isolated in `packages/meta`, and the schema has nullable columns ready for them.

@@ -1,0 +1,52 @@
+# Helixa AI — Security & Privacy
+
+_Last updated: 2026-12-04 (Phase 0). This document describes design intent; it is **not** a claim of legal or regulatory compliance. No compliance review has been performed._
+
+## 1. Assets
+Tenant conversation data and customer personal data · Meta business tokens · tenant knowledge files · AI provider keys · platform admin access · audit logs.
+
+## 2. Trust boundaries
+Browser ↔ web app · Meta ↔ webhook endpoint · web/worker ↔ Postgres/Redis/Storage · worker ↔ OpenAI · worker ↔ arbitrary websites (crawler) · uploaded files ↔ parsers · customer messages ↔ LLM.
+
+## 3. Threat model (STRIDE)
+| # | Threat | Mitigation | Verified by |
+|---|---|---|---|
+| T1 | Cross-tenant access (IDOR, forged tenant id/slug) | Composite FKs; RLS on every tenant table; server-side `requireTenantRole`; worker RLS role with `SET LOCAL app.tenant_id` | pgTAP isolation suite; API tests with two tenants |
+| T2 | Webhook forgery | HMAC-SHA256 over the raw body with the app secret (`X-Hub-Signature-256`), timing-safe compare; reject on mismatch | Unit tests: valid, invalid, missing, altered body |
+| T3 | Webhook replay / duplicates | Dedupe key per event; idempotent upserts; monotonic status | Duplicate and out-of-order tests |
+| T4 | Embedded Signup tampering / CSRF | Server-issued single-use `state` bound to user and tenant (10-minute expiry); IDs from the browser verified against Graph API with the exchanged token | Integration tests with mock Meta |
+| T5 | Token theft | Envelope encryption (AES-256-GCM per-record DEK, KEK from env/KMS, `key_version`, rotation script); no `authenticated` access; tokens never sent to the client; log redaction | Unit tests; log-scan test |
+| T6 | Prompt injection (messages, files, websites) | Fixed platform system prompt that tenant instructions cannot override; retrieved text passed as quoted, delimited data; no side-effect tools except structured `escalate`/`capture_lead`; output checks | Injection corpus tests |
+| T7 | Hallucinated business facts | Answer only from retrieved context; grounding threshold; clarify or escalate; citations stored | Evaluation set |
+| T8 | SSRF via crawler | http/https only; DNS resolve and block private, loopback, link-local, CGNAT and cloud-metadata ranges (IPv4 + IPv6); re-validate every redirect; port allowlist (80/443); size, time and page caps; robots.txt honoured | SSRF test suite including DNS rebinding |
+| T9 | Malicious uploads | Extension + magic-byte allowlist; size and quota caps; ClamAV scan before parse; parsing in worker with timeouts and memory limits | Upload tests (EICAR test file) |
+| T10 | XSS | React escaping; no raw HTML for message/knowledge content; strict CSP with nonces; sanitised previews | Lint rule + tests |
+| T11 | CSRF | SameSite=Lax cookies; Next.js server action origin checks; CSRF token for non-action POSTs | Tests |
+| T12 | SQL injection | Parameterised queries / Supabase client only; Zod validation at every boundary | Code review |
+| T13 | Brute force / abuse | Redis rate limits (auth, invites, webhooks, AI, uploads); Supabase Auth limits; optional CAPTCHA on signup | Tests |
+| T14 | Privileged admin misuse | Platform area requires MFA (AAL2); content access only through time-boxed `support_access_grants`; every admin action audited | Tests |
+| T15 | AI and human double replies | Conversation row lock + `version` check + `control_mode`; echo-triggered handover | Race test |
+| T16 | Unsolicited messaging | Opt-in/opt-out state; STOP keyword handling; templates outside the 24-hour window; follow-ups require consent | Tests |
+| T17 | Data loss | Managed backups with PITR; restore drill (Phase 9) | Drill record |
+| T18 | Dependency compromise | Lockfile, `npm audit` in CI, Dependabot, minimal dependencies | CI |
+
+## 4. Secrets management
+- Secrets live only in environment variables or a secret manager. `.env*` is gitignored and `.env.example` holds names only.
+- Separate secrets per environment (dev/staging/prod): Meta app secret, verify token, KEK, Supabase keys.
+- The service-role key is used only in server-side modules that list their purpose; it is never imported into client bundles (build-time check).
+- KEK rotation: add a new version, re-wrap DEKs with a script, retire the old version.
+
+## 5. Logging & redaction
+pino with redaction paths for `authorization`, `access_token`, `*.token`, `appsecret_proof`, phone numbers (masked to the last 3 digits), message bodies and email addresses. Correlation IDs connect web requests and worker jobs. Logs never include raw webhook bodies; the raw body is stored only in `webhook_events`, which only the service role can read.
+
+## 6. Authentication & sessions
+Supabase Auth with HTTP-only cookies via `@supabase/ssr`. Email verification is required before creating a workspace. Password reset tokens are single-use. MFA (TOTP) is required for platform admins and available to tenant owners.
+
+## 7. Privacy assumptions (to be reviewed)
+- Tenants are data controllers for their customers' data; Helixa AI acts as processor. **Needs legal review**, including Sri Lanka's Personal Data Protection Act No. 9 of 2022.
+- Customer message content is sent to the AI provider for generation. Tenants must be told this, and the provider's data-retention settings must be documented.
+- Opt-in and opt-out records are kept per contact.
+- Data export and deletion workflows are designed in [database-schema.md](database-schema.md) §5.
+
+## 8. Incident response (outline, completed in Phase 9)
+Detect (alerts) → contain (suspend tenant, revoke tokens, rotate secrets) → assess → notify affected tenants → post-mortem.

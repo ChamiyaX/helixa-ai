@@ -1,0 +1,122 @@
+# Helixa AI — Database Schema & Tenant Isolation
+
+_Last updated: 2026-12-04 (Phase 0 design; tables are created by migrations in the phase noted)_
+
+## 1. Conventions
+- PostgreSQL (Supabase). Migrations live in `supabase/migrations/` and are applied with the Supabase CLI.
+- Primary keys are `uuid` (v7 where generated in app code, `gen_random_uuid()` in SQL).
+- Every table has `created_at timestamptz not null default now()`. Mutable tables also have `updated_at`, maintained by a trigger.
+- **Every tenant-owned table has `tenant_id uuid not null`**, a foreign key to `tenants(id)`, and `unique (tenant_id, id)`.
+- **Composite foreign keys** `(tenant_id, parent_id) → parent(tenant_id, id)` make cross-tenant references impossible at the database level.
+- Every list query is backed by an index starting with `tenant_id`.
+- Enums are Postgres enums or check constraints, mirrored in `packages/core`.
+- Soft delete (`deleted_at`) is used only where retention or audit requires it.
+
+## 2. Isolation model
+| Layer | Mechanism |
+|---|---|
+| Database (user requests) | RLS on every tenant table via helper functions; the `authenticated` role only sees member tenants |
+| Database (workers) | Dedicated `helixa_worker` role; policies check `current_setting('app.tenant_id', true)::uuid`, set per job with `SET LOCAL` |
+| Service role | Only for cross-tenant routing lookups (webhook → tenant), platform reports and credential decryption, in small audited modules |
+| API | `/t/[slug]` resolved server-side; `requireTenantRole(slug, permission)` on every handler/action; client tenant IDs ignored |
+| Storage | Object paths `tenant/<tenant_id>/…`; storage RLS checks membership of the path's tenant |
+| Cache / queue | Redis keys `t:<tenant_id>:…`; job payloads carry `tenantId`, re-validated in the worker |
+| Vector search | Query function requires `p_tenant_id` and filters `tenant_id`, plus permitted `source_id`s |
+
+### Helper functions (schema `app`, `SECURITY DEFINER`, `STABLE`, `search_path = ''`)
+- `app.current_user_id()`: `auth.uid()`.
+- `app.is_member(tid uuid) → bool`
+- `app.has_role(tid uuid, roles app.tenant_role[]) → bool`
+- `app.is_platform_admin() → bool`: requires a `platform_admins` row **and** `aal2` in the JWT.
+- `app.has_support_grant(tid uuid) → bool`: active, unexpired `support_access_grants` row.
+- `app.worker_tenant() → uuid`: `current_setting('app.tenant_id', true)::uuid`.
+
+Typical policy:
+```sql
+create policy conversations_select on conversations for select to authenticated
+  using (app.is_member(tenant_id) or app.has_support_grant(tenant_id));
+create policy conversations_worker on conversations for all to helixa_worker
+  using (tenant_id = app.worker_tenant()) with check (tenant_id = app.worker_tenant());
+```
+
+## 3. Roles
+- **Platform:** `platform_admin`, `platform_support`.
+- **Tenant** (`app.tenant_role`): `owner`, `admin`, `supervisor`, `agent`, `viewer`.
+
+| Capability | owner | admin | supervisor | agent | viewer |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Billing, delete tenant, transfer ownership | ✓ | | | | |
+| Manage members, WhatsApp connection, assistant config | ✓ | ✓ | | | |
+| Knowledge base, automation | ✓ | ✓ | ✓ | | |
+| Assign conversations, resume AI | ✓ | ✓ | ✓ | | |
+| Reply, take over, internal notes | ✓ | ✓ | ✓ | ✓ | |
+| Read dashboards and conversations | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+The matrix is defined once in `packages/core/rbac.ts`, enforced again in SQL policies, and tests keep the two in sync.
+
+## 4. Tables
+
+### 4.1 Identity & tenancy (Phase 1)
+| Table | Key columns | Notes |
+|---|---|---|
+| `profiles` | `id` (= auth.users.id), `display_name`, `locale` | Created by trigger on signup |
+| `tenants` | `slug` unique, `name`, `status` (active/suspended/deleting), `data_region` | |
+| `tenant_memberships` | `tenant_id`, `user_id`, `role`, unique(tenant_id,user_id) | At least one owner per tenant (trigger) |
+| `tenant_invitations` | `tenant_id`, `email`, `role`, `token_hash`, `expires_at`, `accepted_at` | Token stored hashed only |
+| `tenant_settings` | `tenant_id` PK, `timezone`, `default_language`, `echo_handover_enabled`, `meta_billing_mode` | |
+| `onboarding_progress` | `tenant_id`, `step`, `completed_at` | |
+| `platform_admins` | `user_id`, `role` | No tenant_id; writable only by migration/service |
+| `support_access_grants` | `tenant_id`, `admin_user_id`, `reason`, `expires_at`, `revoked_at` | Content access for support |
+| `audit_logs` | `tenant_id` (nullable for platform), `actor_user_id`, `actor_type`, `action`, `target_type`, `target_id`, `metadata` jsonb, `ip_hash` | Append-only: no UPDATE/DELETE grants |
+
+### 4.2 Plans, billing, usage (Phase 8; `ai_usage_records` in Phase 6)
+`plans`, `plan_features` (limits jsonb: seats, conversations, AI tokens, storage MB, sources), `subscriptions` (status trial/active/past_due/canceled, period dates, provider ref), `billing_invoices`, `payment_events` (raw, verified flag, provider signature status), `usage_events` (type, quantity, occurred_at), `usage_counters` (tenant, period, metric, value), `ai_usage_records` (conversation, message, provider, model, input/output tokens, latency_ms, est_cost_usd, retrieval_refs jsonb).
+
+Meta charges are **not** stored as Helixa revenue. `tenant_settings.meta_billing_mode` defaults to `tenant_direct`.
+
+### 4.3 WhatsApp (Phase 3)
+| Table | Key columns |
+|---|---|
+| `whatsapp_connections` | `tenant_id`, `status` enum, `business_portfolio_id`, `waba_id` (Messaging account ID), `waac_id` (nullable, future), `phone_number_id` unique, `display_phone_number`, `is_on_biz_app`, `platform_type`, `subscribed_at`, `contacts_sync_status`, `history_sync_status`, `sync_deadline_at`, `last_error_code`, `last_error_message`, `disconnected_reason` |
+| `meta_signup_sessions` | `tenant_id`, `user_id`, `state_hash`, `expires_at`, `consumed_at` |
+| `encrypted_credentials` | `tenant_id`, `connection_id`, `kind`, `ciphertext`, `iv`, `auth_tag`, `wrapped_dek`, `key_version`, `expires_at`, `revoked_at`. RLS enabled with **no** `authenticated` policies |
+| `webhook_events` | `tenant_id` (nullable until routed), `dedupe_key` unique, `field`, `payload` jsonb, `signature_valid`, `status` (received/processed/failed/ignored), `attempts`, `error` |
+| `message_status_events` | `tenant_id`, `message_id`, `status`, `occurred_at`, `error` jsonb |
+
+### 4.4 Messaging (Phases 3–4)
+| Table | Key columns |
+|---|---|
+| `contacts` | `tenant_id`, `bsuid`, `wa_id`/`phone_e164` (nullable), `display_name`, `opt_in_status`, `opted_out_at`, `language_pref`; unique(tenant_id,bsuid) |
+| `conversations` | `tenant_id`, `contact_id`, `connection_id`, `status` (open/pending/resolved), `control_mode` (ai/human), `assigned_user_id`, `version` int, `last_inbound_at` (24-hour window), `last_message_at`, `unread_count` |
+| `messages` | `tenant_id`, `conversation_id`, `direction`, `source` (customer/ai/agent/business_app_echo/history_sync/automation), `wa_message_id`, `type`, `content` jsonb, `status`, `sent_by_user_id`, `ai_usage_id`; unique(tenant_id, wa_message_id) |
+| `conversation_assignments` | history of assignments |
+| `conversation_events` | handover, resume, status changes, with actor |
+| `internal_notes` | `conversation_id`, `author_user_id`, `body` |
+
+### 4.5 AI & knowledge (Phases 5–6)
+| Table | Key columns |
+|---|---|
+| `assistant_configurations` | `tenant_id`, `display_name`, `tone`, `languages`, `business_hours` jsonb, `escalation_rules` jsonb, `tenant_instructions` text, `chat_model`, `grounding_threshold` |
+| `knowledge_sources` | `tenant_id`, `type` (file/url/faq), `title`, `storage_path`/`url`, `status` (pending/scanning/processing/ready/failed), `error`, `checksum`, `last_indexed_at` |
+| `knowledge_documents` | `source_id`, `title`, `page`, `section`, `text_length` |
+| `knowledge_chunks` | `document_id`, `source_id`, `content`, `tsv` tsvector ('simple' config), `embedding vector(N)`, `metadata`. HNSW index on embedding; `ON DELETE CASCADE` from sources |
+
+### 4.6 Automation (Phase 7)
+`automation_rules` (type, enabled, config jsonb), `scheduled_jobs` (rule, contact, run_at, status, dedupe_key), `lead_fields`, `leads`, `notifications`.
+
+## 5. Data lifecycle & retention (defaults, configurable per plan)
+| Data | Retention | Deletion |
+|---|---|---|
+| Messages, conversations | While the tenant is active; tenant-configurable purge (for example 24 months) | Purge job; tenant deletion cascades |
+| `webhook_events` raw payloads | 30 days, then payload nulled | Maintenance job |
+| `audit_logs` | 2 years | Kept after tenant deletion with personal data minimised |
+| Knowledge files and chunks | Until the source is deleted | Storage object + chunks deleted together |
+| Credentials | Until disconnect or revoke | Hard delete on disconnect |
+| AI usage records | 2 years (billing) | Aggregated, then purged |
+
+Tenant deletion is a 2-step flow: a request with a 14-day grace period, then an irreversible purge job. Data export produces a tenant JSON/CSV bundle (Phase 9).
+
+## 6. Personal data minimisation
+- Store a customer's phone number only when Meta provides it and it is needed; prefer the BSUID.
+- Never store message bodies in logs or `audit_logs`.
+- Hash IPs in audit logs with a rotating salt.

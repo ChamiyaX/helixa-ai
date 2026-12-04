@@ -1,0 +1,103 @@
+# Helixa AI — Implementation Roadmap
+
+_Last updated: 2026-12-04_
+
+## Status
+| Phase | Name | Status |
+|---|---|---|
+| 0 | Discovery & architecture | ✅ Docs written; awaiting your review |
+| 1 | Project foundation (milestone 1) | ⏳ Not started; needs Docker Desktop |
+| 2 | Tenant dashboard | Not started |
+| 3 | WhatsApp Coexistence | Not started; live testing **blocked on Meta setup** |
+| 4 | Conversation inbox | Not started |
+| 5 | Knowledge base | Not started |
+| 6 | AI engine | Not started |
+| 7 | Automation | Not started |
+| 8 | SaaS plans & admin | Not started |
+| 9 | Production hardening | Not started |
+
+## Blockers & open items (visible list — keep current)
+| # | Item | Owner | Blocks |
+|---|---|---|---|
+| B1 | Install Docker Desktop | You | Phase 1 |
+| B2 | `git init` the repository (blocked in the agent session's permissions) | You | Phase 1 CI |
+| B3 | Meta Business portfolio + **Business Verification** | You | Phase 3 live |
+| B4 | Meta developer app, **Tech Provider** enrolment, Login for Business config | You | Phase 3 live |
+| B5 | **App Review** (Advanced Access) + Access Verification | You | Real customer onboarding |
+| B6 | Confirm **Sri Lanka (+94)** coexistence eligibility (research Q1) | You + Meta support | Go-to-market |
+| B7 | Public domain + VPS for the HTTPS webhook URL | You | Phase 3 live |
+| B8 | OpenAI API account | You | Phases 5–6 |
+| B9 | Payment gateway choice | You | Phase 8 real payments (the manual provider works until then) |
+| B10 | Legal/privacy review (Sri Lanka PDPA, terms, privacy policy) | You | Launch |
+
+## Definition of Done (every feature)
+- DB migrations implemented
+- Server-side authorization and tenant isolation tested
+- Validation and error states exist
+- Automated tests pass
+- Logs and audit events appropriate
+- Docs updated
+- No secrets exposed
+- Works in a reproducible local environment
+
+## Per-phase gate
+Format → lint → typecheck → tests → review the diff → fix failures → update docs and this roadmap.
+
+---
+
+## Phase 1 — Foundation (milestone 1)
+**Scope**
+- Monorepo (npm workspaces + Turborepo), TypeScript strict, ESLint, Prettier.
+- `packages/config`: Zod env validation and central brand config.
+- `packages/core`: RBAC matrix and error types.
+- Supabase local stack. Migrations for `profiles`, `tenants`, `tenant_memberships`, `tenant_invitations`, `tenant_settings`, `onboarding_progress`, `platform_admins`, `support_access_grants` and `audit_logs`, plus `app.*` helper functions, RLS policies and the `helixa_worker` role.
+- Seed data: 2 demo tenants with users in each role.
+- Next.js app: landing page (placeholder copy), sign-up/in/out, email verification, password reset, workspace creation (owner membership created atomically), invitations (hashed tokens, expiry), member role management.
+- Dashboard shell at `/t/[slug]`: navigation, onboarding checklist, empty/loading/error states, audit log list.
+- GitHub Actions CI: lint, typecheck, Vitest, pgTAP, Playwright smoke.
+
+**Acceptance criteria**
+1. From a clean clone with Docker running, `npm install && npm run setup && npm run dev` works.
+2. A new user can sign up, verify email (local mail catcher), create a workspace, and invite a second user who accepts and sees the workspace.
+3. pgTAP: for every Phase 1 table, a member of tenant A cannot select, insert, update or delete tenant B rows. An `agent` cannot change memberships. `audit_logs` cannot be updated or deleted.
+4. API tests: a forged slug, foreign tenant ID or non-member request returns 403/404 with no data leak.
+5. Lint, typecheck and all tests pass locally and in CI. No secrets in the repo.
+
+## Phase 2 — Tenant dashboard
+Settings, team management UI, audit log filters, full navigation with clearly labelled "coming soon" areas, responsive layout.
+**AC:** role-gated pages and actions are tested; every settings or team change writes an audit event.
+
+## Phase 3 — WhatsApp Coexistence
+`packages/meta`; signup sessions + `state`; Embedded Signup v5 launcher; server code exchange; envelope-encrypted token storage; `subscribed_apps`; `is_on_biz_app` check; contacts and history sync jobs with 24-hour deadline monitoring; webhook GET verify and POST ingest (signature, dedupe, queue); inbound/outbound text; status sync; echoes; `account_update` handling; connection state machine; redacted operator diagnostics; a clearly labelled mock Meta server for dev/tests.
+**AC:** signature tests (valid, invalid, missing, altered); duplicate and out-of-order tests; a test for each state transition; a test proving no token in logs. A live end-to-end test with a real number once B3–B5 are done; until then the phase is marked **"complete except live verification"**.
+
+## Phase 4 — Conversation inbox
+List, filter and search; thread with history and echoes; assignment; agent replies with 24-hour window enforcement; internal notes; take over and resume AI with confirmation; realtime.
+**AC:** race test (AI job vs takeover never both send); handover audit trail.
+
+## Phase 5 — Knowledge base
+Uploads to private storage; ClamAV; PDF/DOCX/TXT/CSV parsers; SSRF-safe crawler; FAQ editor; chunking; embeddings; HNSW; re-index and delete cascade; status UI.
+**AC:** SSRF suite (private ranges, redirects, DNS rebinding); EICAR upload rejected; tenant-filtered retrieval tests; deleting a source removes its chunks and objects.
+
+## Phase 6 — AI engine
+Provider abstraction; language detection (Sinhala script range U+0D80–U+0DFF; Singlish heuristics + LLM fallback); same-language replies; RAG with citations; grounding check; escalation; injection defences; usage metering and quotas.
+**AC:** Sinhala, English and Singlish evaluation set meets thresholds; injection corpus passes; no reply sent when grounding fails; usage recorded per response.
+
+## Phase 7 — Automation
+Business hours; out-of-hours replies; welcome messages; keyword triggers; lead capture; consented follow-ups; opt-out (STOP); templates; retries and dedupe.
+**AC:** never messages an opted-out contact; scheduling is idempotent.
+
+## Phase 8 — Plans & admin
+Plans and limits enforced server-side; subscription lifecycle; `PaymentProvider` + manual provider; usage reports (AI, WhatsApp and storage separate); Meta billing explanation per tenant; platform admin area (MFA, tenants, suspend/reactivate, health, queues, webhook inspector, support grants).
+**AC:** limit enforcement tests; no payment marked paid without a verified provider event; all admin actions audited.
+
+## Phase 9 — Production hardening
+Security review; load tests (webhook burst, 20 msg/s per number, AI queue); backup/restore drill; dashboards and alerts; VPS deployment; rollback runbook; tenant data export and deletion.
+**AC:** drill documented; runbooks complete; load test results recorded.
+
+## Risks
+1. Meta verification and review lead time (weeks): start B3–B5 now.
+2. Sri Lanka coexistence eligibility unconfirmed (B6).
+3. Meta account-model changes in 2027–2028 (mitigated by isolating `packages/meta`).
+4. Sinhala/Singlish answer quality depends on the model (evaluation set and per-tenant model choice).
+5. Onboarding cap of 10 per week until verification.
