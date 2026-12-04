@@ -1,13 +1,13 @@
 # Helixa AI — Implementation Roadmap
 
-_Last updated: 2026-12-04_
+_Last updated: 2026-12-04 (Phase 2)_
 
 ## Status
 | Phase | Name | Status |
 |---|---|---|
 | 0 | Discovery & architecture | ✅ Done |
-| 1 | Project foundation (milestone 1) | ✅ Done locally (2026-12-04). CI workflow written but not yet run on GitHub |
-| 2 | Tenant dashboard | Not started |
+| 1 | Project foundation (milestone 1) | ✅ Done (2026-12-04). CI passed on GitHub |
+| 2 | Tenant dashboard | ✅ Done locally (2026-12-04). CI runs on next push |
 | 3 | WhatsApp Coexistence | Not started; live testing **blocked on Meta setup** |
 | 4 | Conversation inbox | Not started |
 | 5 | Knowledge base | Not started |
@@ -20,7 +20,7 @@ _Last updated: 2026-12-04_
 | # | Item | Owner | Blocks |
 |---|---|---|---|
 | ~~B1~~ | ~~Install Docker Desktop~~ (done) | — | — |
-| B2 | Create a GitHub repository and push, so the CI workflow (`.github/workflows/ci.yml`) actually runs | You | CI evidence for Phase 1 |
+| ~~B2~~ | ~~Create a GitHub repository and push~~ (done: private repo, CI green) | — | — |
 | B3 | Meta Business portfolio + **Business Verification** | You | Phase 3 live |
 | B4 | Meta developer app, **Tech Provider** enrolment, Login for Business config | You | Phase 3 live |
 | B5 | **App Review** (Advanced Access) + Access Verification | You | Real customer onboarding |
@@ -65,13 +65,13 @@ Format → lint → typecheck → tests → review the diff → fix failures →
 | API isolation tests (`npm run test:integration`) | ✅ 7 passed |
 | Playwright e2e (`npm run test:e2e`) | ✅ 4 passed (sign-up → email confirm → workspace → invite → accept; cross-tenant 404; agent restrictions) |
 | Production build (`next build`) | ✅ |
-| GitHub Actions CI | ⏳ not yet run (no remote) |
+| GitHub Actions CI | ✅ passed (run 47361154562) |
 
 **Deliberate Phase 1 scope decisions (visible, not hidden TODOs)**
 - **Invitation emails are not sent yet.** The inviter gets a single-use link to share. Transactional email arrives with the production email provider (B-list, staging).
 - **Rate limiting** relies on Supabase Auth's built-in limits for now; Redis-based limits for app endpoints arrive with Redis in Phase 3.
 - `apps/worker` and the `db/crypto/meta/ai/ingest/ui` packages are **not created yet**. Each is created in the phase that first needs it. UI components live in `apps/web/src/components/ui` until a second app needs them.
-- Settings are read-only in Phase 1; editing is Phase 2.
+- Settings were read-only in Phase 1; editing shipped in Phase 2.
 - ESLint stays on v9 because Next.js's lint plugins do not support ESLint 10 yet.
 
 **Acceptance criteria**
@@ -84,6 +84,31 @@ Format → lint → typecheck → tests → review the diff → fix failures →
 ## Phase 2 — Tenant dashboard
 Settings, team management UI, audit log filters, full navigation with clearly labelled "coming soon" areas, responsive layout.
 **AC:** role-gated pages and actions are tested; every settings or team change writes an audit event.
+
+**Delivered**
+- Migration `20261204200000_phase2_settings_ownership.sql`: `update_tenant_settings` (owner/admin; validates the name, the IANA time zone against `pg_timezone_names`, and the language; audits a per-field `{from,to}` diff; a no-op save writes nothing) and `transfer_ownership` (owner only; target must be a member; the previous owner becomes admin; audited). Both refuse changes in a non-active workspace (`HX011`). New index for category-filtered audit queries.
+- **Settings page**: editable name, time zone, default customer language (English / Sinhala / Singlish) and "pause AI when we reply from the WhatsApp Business App" for owners and admins; read-only for other roles. Meta billing mode stays read-only with a plain explanation. Owners get a **Transfer ownership** section that requires typing the workspace address.
+- **Account page** (`/account`): display name and interface language. Personal, so not tenant-audited; RLS and column grants restrict edits to your own name and locale.
+- **Audit log**: filters for event type, person and date range (Sri Lanka time), keyset pagination (50 per page, `created_at` + `id` cursor), readable descriptions of settings diffs and ownership transfers.
+- **Responsive navigation**: on small screens a top bar with a menu that closes on navigation or Escape; the sidebar shows from `md` up. Account link in the sidebar and the workspaces header.
+- CI actions bumped to `checkout@v7`, `setup-node@v7`, `upload-artifact@v7` (Node 20 deprecation).
+
+**Result (2026-12-04, local Windows + Docker Desktop)**
+| Check | Result |
+|---|---|
+| Prettier, ESLint, TypeScript (all workspaces) | ✅ clean |
+| Unit tests (Vitest: core 38, config 5, web 25) | ✅ 68 passed |
+| pgTAP (`npm run db:test`) | ✅ 86 assertions passed |
+| API tests (`npm run test:integration`) | ✅ 13 passed (incl. cross-tenant and role denials for the new RPCs, profile edit limits, audit cursor paging) |
+| Playwright e2e (`npm run test:e2e`) | ✅ 7 passed (settings edit → audit filter, account update, ownership transfer, agent read-only, admin cannot transfer, mobile menu) |
+| Production build (`next build`) | ✅ |
+| GitHub Actions CI | ⏳ runs on next push |
+
+**Deliberate Phase 2 scope decisions**
+- Audit dates and timestamps are shown in Sri Lanka time (Asia/Colombo); per-workspace display time zones come later.
+- The Sinhala interface (`locale = si`) is stored now; translated UI strings arrive incrementally.
+- Password change uses the existing email reset flow instead of an in-app form.
+- The integration test for audit paging creates a throwaway workspace (`itest-audit-*`) in the local database; `npm run db:reset` clears it.
 
 ## Phase 3 — WhatsApp Coexistence
 `packages/meta`; signup sessions + `state`; Embedded Signup v5 launcher; server code exchange; envelope-encrypted token storage; `subscribed_apps`; `is_on_biz_app` check; contacts and history sync jobs with 24-hour deadline monitoring; webhook GET verify and POST ingest (signature, dedupe, queue); inbound/outbound text; status sync; echoes; `account_update` handling; connection state machine; redacted operator diagnostics; a clearly labelled mock Meta server for dev/tests.

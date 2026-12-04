@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCsp, generateNonce } from "./csp";
 import { isProtectedPath } from "./routes";
+import { auditHref, dateBounds, describeAuditEntry, referencedUserIds } from "./audit";
 
 describe("buildCsp", () => {
   const supabaseUrl = "https://abc.supabase.co";
@@ -37,6 +38,7 @@ describe("isProtectedPath", () => {
     "/t/acme/members",
     "/workspaces",
     "/workspaces/new",
+    "/account",
     "/reset-password",
   ])("protects %s", (p) => expect(isProtectedPath(p)).toBe(true));
 
@@ -48,6 +50,53 @@ describe("isProtectedPath", () => {
     "/auth/confirm",
     "/tenant",
     "/workspaces-evil",
+    "/accounts",
     "/terms",
   ])("leaves %s public", (p) => expect(isProtectedPath(p)).toBe(false));
+});
+
+describe("audit helpers", () => {
+  it("describes settings diffs field by field", () => {
+    const text = describeAuditEntry({
+      changes: {
+        name: { from: "Acme", to: "Acme Lanka" },
+        default_language: { from: "en", to: "si" },
+        echo_handover_enabled: { from: true, to: false },
+      },
+    });
+    expect(text).toBe(
+      "Name: Acme → Acme Lanka · Language: English → Sinhala (සිංහල) · Pause AI on app replies: on → off",
+    );
+  });
+
+  it("describes ownership transfers with names, not ids", () => {
+    const meta = { from_user: "u1", to_user: "u2", previous_role: "admin" };
+    expect(referencedUserIds(meta)).toEqual(["u1", "u2"]);
+    const names: Record<string, string> = { u1: "Nimal", u2: "Amaya" };
+    expect(describeAuditEntry(meta, (id) => names[id] ?? "?")).toBe("Nimal → Amaya");
+  });
+
+  it("keeps phase 1 descriptions and ignores junk", () => {
+    expect(describeAuditEntry({ email: "a@b.test", role: "agent" })).toBe("a@b.test · agent");
+    expect(describeAuditEntry(null)).toBe("");
+    expect(describeAuditEntry("x")).toBe("");
+  });
+
+  it("turns an inclusive date range into half-open Sri Lanka bounds", () => {
+    expect(dateBounds({ from: "2026-12-01", to: "2026-12-31" })).toEqual({
+      gte: "2026-12-01T00:00:00+05:30",
+      lt: "2027-01-01T00:00:00+05:30",
+    });
+    expect(dateBounds({})).toEqual({ gte: undefined, lt: undefined });
+  });
+
+  it("builds filter links without empty values", () => {
+    expect(auditHref("acme", {})).toBe("/t/acme/audit");
+    expect(auditHref("acme", { category: "member", from: undefined })).toBe(
+      "/t/acme/audit?category=member",
+    );
+    expect(auditHref("acme", { before: "2026-12-04T10:00:00.1+00:00", beforeId: "abc" })).toBe(
+      "/t/acme/audit?before=2026-12-04T10%3A00%3A00.1%2B00%3A00&beforeId=abc",
+    );
+  });
 });

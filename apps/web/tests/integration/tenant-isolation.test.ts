@@ -117,3 +117,145 @@ describe("tenant isolation over the Data API", () => {
     expect(error?.code).toBe("42501");
   });
 });
+
+/** Phase 2 RPCs. These tests never change seeded data (denials and no-op updates only). */
+describe("settings and ownership RPC authorization", () => {
+  let beta: SupabaseClient<Database>;
+  let acmeAgent: SupabaseClient<Database>;
+  let acmeAdmin: SupabaseClient<Database>;
+  let acmeOwner: SupabaseClient<Database>;
+
+  beforeAll(async () => {
+    [beta, acmeAgent, acmeAdmin, acmeOwner] = await Promise.all([
+      signedIn("owner@beta.test"),
+      signedIn("agent@acme.test"),
+      signedIn("admin@acme.test"),
+      signedIn("owner@acme.test"),
+    ]);
+  });
+
+  const settingsArgs = {
+    p_tenant: SEED.acmeTenantId,
+    p_name: "Pwned",
+    p_timezone: "UTC",
+    p_default_language: "en",
+    p_echo_handover: false,
+  };
+
+  it("other tenants cannot change settings or ownership", async () => {
+    const settings = await beta.rpc("update_tenant_settings", settingsArgs);
+    expect(settings.error?.code).toBe("HX003");
+    const transfer = await beta.rpc("transfer_ownership", {
+      p_tenant: SEED.acmeTenantId,
+      p_new_owner: SEED.betaOwnerId,
+    });
+    expect(transfer.error?.code).toBe("HX003");
+  });
+
+  it("agents cannot change settings; admins cannot transfer ownership", async () => {
+    const settings = await acmeAgent.rpc("update_tenant_settings", settingsArgs);
+    expect(settings.error?.code).toBe("HX003");
+    const transfer = await acmeAdmin.rpc("transfer_ownership", {
+      p_tenant: SEED.acmeTenantId,
+      p_new_owner: SEED.acmeAdminId,
+    });
+    expect(transfer.error?.code).toBe("HX003");
+  });
+
+  it("admins may save settings (no-op save leaves no audit entry)", async () => {
+    const { data: tenant } = await acmeAdmin
+      .from("tenants")
+      .select("name")
+      .eq("id", SEED.acmeTenantId)
+      .single();
+    const { data: s } = await acmeAdmin
+      .from("tenant_settings")
+      .select("timezone, default_language, echo_handover_enabled")
+      .eq("tenant_id", SEED.acmeTenantId)
+      .single();
+    const { data, error } = await acmeAdmin.rpc("update_tenant_settings", {
+      p_tenant: SEED.acmeTenantId,
+      p_name: tenant!.name,
+      p_timezone: s!.timezone,
+      p_default_language: s!.default_language,
+      p_echo_handover: s!.echo_handover_enabled,
+    });
+    expect(error).toBeNull();
+    expect(data).toEqual({ changed: false });
+  });
+
+  it("owners cannot transfer to non-members or to themselves", async () => {
+    const outsider = await acmeOwner.rpc("transfer_ownership", {
+      p_tenant: SEED.acmeTenantId,
+      p_new_owner: SEED.betaOwnerId,
+    });
+    expect(outsider.error?.code).toBe("HX007");
+    const self = await acmeOwner.rpc("transfer_ownership", {
+      p_tenant: SEED.acmeTenantId,
+      p_new_owner: SEED.acmeOwnerId,
+    });
+    expect(self.error?.code).toBe("HX008");
+  });
+
+  it("users can only edit their own profile name and locale", async () => {
+    const other = await acmeAgent
+      .from("profiles")
+      .update({ display_name: "Pwned" })
+      .eq("id", SEED.acmeOwnerId)
+      .select("id");
+    expect(other.data ?? []).toEqual([]);
+    const email = await acmeAgent
+      .from("profiles")
+      .update({ email: "x@evil.test" })
+      .eq("id", SEED.acmeOwnerId);
+    expect(email.error?.code).toBe("42501");
+  });
+});
+
+describe("audit log keyset pagination", () => {
+  it("the cursor filter used by the audit page pages without overlap", async () => {
+    // A throwaway workspace so seeded tenants are never modified.
+    const owner = await signedIn("owner@acme.test");
+    const created = await owner.rpc("create_tenant", {
+      p_name: "Integration Audit",
+      p_slug: `itest-audit-${Date.now()}`,
+    });
+    expect(created.error).toBeNull();
+    const tenantId = (created.data as { id: string }).id;
+    for (const n of [1, 2, 3]) {
+      const invite = await owner.rpc("create_invitation", {
+        p_tenant: tenantId,
+        p_email: `pager-${n}@example.test`,
+        p_role: "viewer",
+      });
+      expect(invite.error).toBeNull();
+    }
+
+    const base = () =>
+      owner
+        .from("audit_logs")
+        .select("id, created_at")
+        .eq("tenant_id", tenantId)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false });
+    const { data: all, error } = await base();
+    expect(error).toBeNull();
+    expect(all).toHaveLength(4);
+
+    // Walk the log one row at a time using the same cursor filter as the audit page.
+    const seen: string[] = [all![0]!.id];
+    let cursor = all![0]!;
+    for (;;) {
+      const { data: page, error: pageError } = await base()
+        .or(
+          `created_at.lt."${cursor.created_at}",and(created_at.eq."${cursor.created_at}",id.lt.${cursor.id})`,
+        )
+        .limit(1);
+      expect(pageError).toBeNull();
+      if (!page || page.length === 0) break;
+      seen.push(page[0]!.id);
+      cursor = page[0]!;
+    }
+    expect(seen).toEqual(all!.map((r) => r.id));
+  });
+});

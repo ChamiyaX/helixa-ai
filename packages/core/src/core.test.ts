@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { assignableRoles, can, isTenantRole, PERMISSIONS, TENANT_ROLES } from "./rbac";
-import { createWorkspaceSchema, passwordSchema, slugSchema, suggestSlug } from "./schemas";
+import {
+  auditFilterSchema,
+  createWorkspaceSchema,
+  passwordSchema,
+  profileSchema,
+  slugSchema,
+  suggestSlug,
+  workspaceSettingsSchema,
+} from "./schemas";
 import { safeRedirectPath } from "./redirect";
 import { safeErrorMessage } from "./errors";
 
@@ -108,5 +116,62 @@ describe("safeErrorMessage", () => {
     expect(safeErrorMessage("HX003")).toMatch(/permission/);
     expect(safeErrorMessage("XX999")).toBe("Something went wrong. Please try again.");
     expect(safeErrorMessage(undefined)).toBe("Something went wrong. Please try again.");
+  });
+});
+
+describe("phase 2 schemas", () => {
+  it("validates workspace settings", () => {
+    const ok = workspaceSettingsSchema.safeParse({
+      name: "Acme",
+      timezone: "Asia/Colombo",
+      defaultLanguage: "si",
+      echoHandover: true,
+    });
+    expect(ok.success).toBe(true);
+    expect(
+      workspaceSettingsSchema.safeParse({
+        name: "Acme",
+        timezone: "Asia/Colombo; drop table",
+        defaultLanguage: "en",
+        echoHandover: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      workspaceSettingsSchema.safeParse({
+        name: "Acme",
+        timezone: "UTC",
+        defaultLanguage: "fr",
+        echoHandover: false,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates profiles", () => {
+    expect(profileSchema.safeParse({ displayName: "Amaya", locale: "si" }).success).toBe(true);
+    expect(profileSchema.safeParse({ displayName: " ", locale: "en" }).success).toBe(false);
+  });
+
+  it("drops invalid audit filters instead of failing", () => {
+    const parsed = auditFilterSchema.parse({
+      category: "member",
+      actor: "not-a-uuid",
+      from: "2026-12-01",
+      to: "garbage",
+      before: "2026-12-04T10:00:00.123456+00:00",
+      beforeId: "x",
+    });
+    expect(parsed).toEqual({
+      category: "member",
+      actor: undefined,
+      from: "2026-12-01",
+      to: undefined,
+      before: "2026-12-04T10:00:00.123456+00:00",
+      beforeId: undefined,
+    });
+    expect(auditFilterSchema.parse({ category: "drop" }).category).toBeUndefined();
+  });
+
+  it("maps the inactive-workspace error", () => {
+    expect(safeErrorMessage("HX011")).toMatch(/not active/);
   });
 });

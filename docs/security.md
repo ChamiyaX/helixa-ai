@@ -57,5 +57,12 @@ Supabase Auth with HTTP-only cookies via `@supabase/ssr`. Email verification is 
 - Invitation tokens: 256-bit random, stored as SHA-256 only, single-use, 7-day expiry, bound to the invited email. The invite page sends `no-referrer`.
 - The service-role key is **not used anywhere** in the web app.
 
+## 8a. Controls added in Phase 2
+- Settings and ownership changes go only through audited `SECURITY DEFINER` RPCs with role checks in SQL (the UI checks are convenience only). 86 pgTAP assertions and 13 API tests cover them, including cross-tenant and wrong-role denials.
+- Ownership transfer requires the owner role, an existing member as target, and typing the workspace address. It is a single transaction, so the workspace never has zero owners.
+- Suspended or inactive workspaces reject settings and ownership changes in the database (`HX011`), not just in the UI.
+- Audit filter inputs are schema-validated; invalid values are dropped, and only validated timestamps and UUIDs are placed in the cursor filter.
+- Profile edits are limited by RLS and column grants to your own `display_name` and `locale`; the email column cannot be changed through the Data API.
+
 ## 9. Incident response (outline, completed in Phase 9)
 Detect (alerts) → contain (suspend tenant, revoke tokens, rotate secrets) → assess → notify affected tenants → post-mortem.

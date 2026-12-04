@@ -119,9 +119,19 @@ Migrations: `supabase/migrations/20261204100000_foundation_schema.sql` (tables, 
 | `update_member_role(tenant, user, role)` | owner; admin for non-owner roles | cannot change your own role |
 | `remove_member(tenant, user)` | owner/admin, or self (leave) | last owner is protected by trigger |
 
-**Error codes** raised by RPCs (mapped to user-safe text in `packages/core/src/errors.ts`): `HX001` email not verified · `HX002` slug unavailable · `HX003` not allowed · `HX004` invalid/expired invitation · `HX005` invitation for another email · `HX006` last owner · `HX007` member not found · `HX008` own role · `HX009` already a member · `HX010` too many pending invitations.
+**Error codes** raised by RPCs (mapped to user-safe text in `packages/core/src/errors.ts`): `HX001` email not verified · `HX002` slug unavailable · `HX003` not allowed · `HX004` invalid/expired invitation · `HX005` invitation for another email · `HX006` last owner · `HX007` member not found · `HX008` own role · `HX009` already a member · `HX010` too many pending invitations · `HX011` workspace not active.
 
-**Known limitation:** an account that is the last owner of a workspace cannot be deleted until ownership is transferred (the owner-protection trigger blocks the cascade). Ownership transfer arrives in Phase 2.
+**Known limitation:** an account that is the last owner of a workspace cannot be deleted until ownership is transferred (the owner-protection trigger blocks the cascade). Ownership transfer is available from Phase 2.
+
+## 4.8 Added in Phase 2
+Migration `20261204200000_phase2_settings_ownership.sql`:
+
+| RPC | Who | Notes |
+|---|---|---|
+| `update_tenant_settings(tenant, name, timezone, default_language, echo_handover)` | owner, admin | validates input (`22023` on bad values); audits `settings.updated` with a per-field `{from,to}` diff; returns `{changed:false}` and writes nothing on a no-op |
+| `transfer_ownership(tenant, new_owner)` | owner | target must be a member (`HX007`), not yourself (`HX008`); promotes the target, then demotes the caller to admin; audits `ownership.transferred` |
+
+Both raise `HX011` when the workspace is not active. `app.is_tenant_active(uuid)` is internal (not granted to clients). Index `audit_logs_tenant_action_created_idx (tenant_id, action, created_at desc)` supports category filters; the audit page pages with a `(created_at, id)` keyset cursor.
 
 ## 5. Data lifecycle & retention (defaults, configurable per plan)
 | Data | Retention | Deletion |

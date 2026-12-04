@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, UserRound } from "lucide-react";
 import { ROLE_LABELS, isTenantRole } from "@helixa/core/rbac";
 import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Wordmark } from "@/components/wordmark";
+import { buttonVariants } from "@/components/ui/button";
 import { SignOutButton } from "@/components/user-menu";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/feedback";
@@ -33,6 +34,10 @@ export default async function WorkspacesPage() {
           <Wordmark href="/workspaces" />
           <div className="flex items-center gap-3">
             <span className="hidden text-sm text-muted-foreground sm:inline">{user.email}</span>
+            <Link href="/account" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+              <UserRound className="size-4" aria-hidden />
+              Account
+            </Link>
             <SignOutButton />
           </div>
         </div>

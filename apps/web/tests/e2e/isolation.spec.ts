@@ -42,3 +42,32 @@ test("agents cannot see the audit log or invite members", async ({ page }) => {
   await page.goto("/t/acme-lanka/audit");
   await expect(page.getByText("You do not have access to this page")).toBeVisible();
 });
+
+test("agents see settings read-only", async ({ page }) => {
+  await signIn(page, "agent@acme.test", "/t/acme-lanka/settings");
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  await expect(page.getByText("Only owners and admins can change these settings.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save settings" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Transfer ownership" })).toHaveCount(0);
+});
+
+test("admins can edit settings but cannot transfer ownership", async ({ page }) => {
+  await signIn(page, "admin@acme.test", "/t/acme-lanka/settings");
+  await expect(page.getByRole("button", { name: "Save settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Transfer ownership" })).toHaveCount(0);
+});
+
+test("the mobile menu opens, navigates and closes", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, "viewer@acme.test", "/t/acme-lanka");
+  // The desktop sidebar is hidden, so no navigation landmark until the menu opens.
+  await expect(page.getByRole("navigation", { name: "Workspace" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page
+    .getByRole("navigation", { name: "Workspace" })
+    .getByRole("link", { name: "Team" })
+    .click();
+  await expect(page).toHaveURL(path("/t/acme-lanka/members"));
+  await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Workspace" })).toHaveCount(0);
+});

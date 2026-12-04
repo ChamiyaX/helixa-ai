@@ -1,0 +1,105 @@
+import { LANGUAGE_LABELS, type AuditFilter } from "@helixa/core/schemas";
+
+export const AUDIT_PAGE_SIZE = 50;
+
+/** Dates in filters are interpreted in Sri Lanka time, matching how timestamps are displayed. */
+const DISPLAY_OFFSET = "+05:30";
+
+export const ACTION_LABELS: Record<string, string> = {
+  "tenant.created": "Workspace created",
+  "tenant.seeded": "Workspace seeded (development)",
+  "settings.updated": "Settings changed",
+  "ownership.transferred": "Ownership transferred",
+  "invitation.created": "Invitation created",
+  "invitation.revoked": "Invitation revoked",
+  "invitation.accepted": "Invitation accepted",
+  "member.role_changed": "Member role changed",
+  "member.removed": "Member removed",
+  "member.left": "Member left",
+};
+
+export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, string> = {
+  tenant: "Workspace",
+  settings: "Settings",
+  invitation: "Invitations",
+  member: "Members",
+  ownership: "Ownership",
+};
+
+const FIELD_LABELS: Record<string, string> = {
+  name: "Name",
+  timezone: "Time zone",
+  default_language: "Language",
+  echo_handover_enabled: "Pause AI on app replies",
+};
+
+function formatValue(field: string, value: unknown): string {
+  if (typeof value === "boolean") return value ? "on" : "off";
+  if (field === "default_language" && typeof value === "string") {
+    return LANGUAGE_LABELS[value as keyof typeof LANGUAGE_LABELS] ?? value;
+  }
+  return typeof value === "string" || typeof value === "number" ? String(value) : "—";
+}
+
+/** User ids referenced in an entry's metadata, so their names can be looked up. */
+export function referencedUserIds(metadata: unknown): string[] {
+  if (!metadata || typeof metadata !== "object") return [];
+  const m = metadata as Record<string, unknown>;
+  return [m.from_user, m.to_user].filter((v): v is string => typeof v === "string");
+}
+
+/** A short, human-readable summary of an audit entry's metadata. Never prints raw JSON. */
+export function describeAuditEntry(
+  metadata: unknown,
+  nameOf: (userId: string) => string = () => "a member",
+): string {
+  if (!metadata || typeof metadata !== "object") return "";
+  const m = metadata as Record<string, unknown>;
+
+  if (m.changes && typeof m.changes === "object") {
+    return Object.entries(m.changes as Record<string, unknown>)
+      .map(([field, diff]) => {
+        const d = (diff ?? {}) as { from?: unknown; to?: unknown };
+        const label = FIELD_LABELS[field] ?? field;
+        return `${label}: ${formatValue(field, d.from)} → ${formatValue(field, d.to)}`;
+      })
+      .join(" · ");
+  }
+  if (typeof m.from_user === "string" && typeof m.to_user === "string") {
+    return `${nameOf(m.from_user)} → ${nameOf(m.to_user)}`;
+  }
+
+  const parts: string[] = [];
+  if (typeof m.email === "string") parts.push(m.email);
+  if (typeof m.from === "string" && typeof m.to === "string") parts.push(`${m.from} → ${m.to}`);
+  else if (typeof m.role === "string") parts.push(m.role);
+  if (typeof m.slug === "string") parts.push(`/t/${m.slug}`);
+  return parts.join(" · ");
+}
+
+function nextDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Inclusive date range → half-open timestamp bounds (gte, lt). */
+export function dateBounds(filter: Pick<AuditFilter, "from" | "to">): {
+  gte?: string;
+  lt?: string;
+} {
+  return {
+    gte: filter.from ? `${filter.from}T00:00:00${DISPLAY_OFFSET}` : undefined,
+    lt: filter.to ? `${nextDay(filter.to)}T00:00:00${DISPLAY_OFFSET}` : undefined,
+  };
+}
+
+/** Link to the audit page with the given filters (empty values are dropped). */
+export function auditHref(slug: string, filter: AuditFilter): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) {
+    if (typeof value === "string" && value) params.set(key, value);
+  }
+  const qs = params.toString();
+  return `/t/${slug}/audit${qs ? `?${qs}` : ""}`;
+}

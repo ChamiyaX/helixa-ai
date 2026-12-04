@@ -63,4 +63,41 @@ test("sign up, verify, create a workspace, invite and accept", async ({ page, br
   await expect(page.getByText(inviteeEmail)).toBeVisible();
   await sidebar.getByRole("link", { name: "Audit log" }).click();
   await expect(page.getByText("Invitation accepted")).toBeVisible();
+
+  // Phase 2: edit workspace settings
+  await sidebar.getByRole("link", { name: "Settings" }).click();
+  await page.getByLabel("Workspace name").fill(`E2E Renamed ${run}`);
+  await page.getByLabel("Default customer language").selectOption("si");
+  await page.getByLabel(/Pause the AI when we reply/).uncheck();
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Settings saved.")).toBeVisible();
+  await expect(page.getByRole("complementary").getByText(`E2E Renamed ${run}`)).toBeVisible();
+
+  // The change is audited and the log can be filtered by event type
+  await sidebar.getByRole("link", { name: "Audit log" }).click();
+  await page.getByLabel("Event type").selectOption("settings");
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("category") === "settings");
+  await expect(page.getByRole("cell", { name: "Settings changed" })).toBeVisible();
+  await expect(page.getByText("Language: English → Sinhala (සිංහල)")).toBeVisible();
+  await expect(page.getByText("Invitation accepted")).toHaveCount(0);
+
+  // Account page: update the display name
+  await page.getByRole("complementary").getByRole("link", { name: "Account" }).click();
+  await expect(page).toHaveURL(path("/account"));
+  await page.getByLabel("Display name").fill("E2E Owner Renamed");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(page.getByText("Profile saved.")).toBeVisible();
+
+  // Transfer ownership to the invitee; the previous owner becomes an admin
+  await page.goto(`/t/${slug}/settings`);
+  await page.getByLabel("New owner").selectOption({ label: `E2E Invitee (${inviteeEmail})` });
+  await page.getByLabel(`Type ${slug} to confirm`).fill(slug);
+  await page.getByRole("button", { name: "Transfer ownership" }).click();
+  await expect(page).toHaveURL(path(`/t/${slug}/members`));
+  await expect(page.getByRole("complementary").getByText("Admin", { exact: true })).toBeVisible();
+  await page.goto(`/t/${slug}/settings`);
+  await expect(page.getByRole("heading", { name: "Transfer ownership" })).toHaveCount(0);
+  await page.goto(`/t/${slug}/audit?category=ownership`);
+  await expect(page.getByText(`E2E Owner Renamed → E2E Invitee`)).toBeVisible();
 });

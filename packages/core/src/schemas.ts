@@ -75,6 +75,54 @@ export const inviteSchema = z.object({
 
 export const uuidSchema = z.uuid();
 
+export const LANGUAGES = ["en", "si", "singlish"] as const;
+export type Language = (typeof LANGUAGES)[number];
+export const LANGUAGE_LABELS: Record<Language, string> = {
+  en: "English",
+  si: "Sinhala (සිංහල)",
+  singlish: "Singlish",
+};
+
+/** IANA time zone name; the database re-validates against pg_timezone_names. */
+export const timezoneSchema = z
+  .string()
+  .trim()
+  .min(1, "Choose a time zone.")
+  .max(64)
+  .regex(/^[A-Za-z0-9_+\-/]+$/, "Choose a valid time zone.");
+
+/** Mirrors public.update_tenant_settings. Checkbox values arrive as "on" or are absent. */
+export const workspaceSettingsSchema = z.object({
+  name: workspaceNameSchema,
+  timezone: timezoneSchema,
+  defaultLanguage: z.enum(LANGUAGES, "Choose a language."),
+  echoHandover: z.boolean(),
+});
+
+export const profileSchema = z.object({
+  displayName: z.string().trim().min(1, "Enter your name.").max(80, "Name is too long."),
+  locale: z.enum(["en", "si"], "Choose a language."),
+});
+
+/** Audit log filter query (all optional). */
+export const AUDIT_CATEGORIES = [
+  "tenant",
+  "settings",
+  "invitation",
+  "member",
+  "ownership",
+] as const;
+export const auditFilterSchema = z.object({
+  category: z.enum(AUDIT_CATEGORIES).optional().catch(undefined),
+  actor: z.uuid().optional().catch(undefined),
+  from: z.iso.date().optional().catch(undefined),
+  to: z.iso.date().optional().catch(undefined),
+  /** Keyset cursor: created_at plus id as a tie-breaker for rows written in one transaction. */
+  before: z.iso.datetime({ offset: true }).optional().catch(undefined),
+  beforeId: z.uuid().optional().catch(undefined),
+});
+export type AuditFilter = z.infer<typeof auditFilterSchema>;
+
 /** Suggest a slug from a workspace name (user can edit it). */
 export function suggestSlug(name: string): string {
   const base = name

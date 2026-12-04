@@ -362,6 +362,7 @@ export type Database = {
       get_invitation: { Args: { p_token: string }; Returns: Json };
       remove_member: { Args: { p_tenant: string; p_user: string }; Returns: undefined };
       revoke_invitation: { Args: { p_invitation: string }; Returns: undefined };
+      transfer_ownership: { Args: { p_new_owner: string; p_tenant: string }; Returns: undefined };
       update_member_role: {
         Args: {
           p_role: Database["public"]["Enums"]["tenant_role"];
@@ -369,6 +370,16 @@ export type Database = {
           p_user: string;
         };
         Returns: undefined;
+      };
+      update_tenant_settings: {
+        Args: {
+          p_default_language: string;
+          p_echo_handover: boolean;
+          p_name: string;
+          p_tenant: string;
+          p_timezone: string;
+        };
+        Returns: Json;
       };
     };
     Enums: {

@@ -21,6 +21,7 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX008: "You cannot change your own role.",
   HX009: "That person is already a member of this workspace.",
   HX010: "Too many pending invitations. Revoke some before inviting more.",
+  HX011: "This workspace is not active, so changes are disabled.",
   "22023": "Please check the details you entered.",
 };
 
