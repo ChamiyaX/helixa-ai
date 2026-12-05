@@ -26,6 +26,9 @@ export function localEnv() {
     anonKey,
     /** LOCAL service role key (worker storage access); written by `npm run setup`. */
     serviceRoleKey: get("SUPABASE_SERVICE_ROLE_KEY"),
+    /** LOCAL superuser (well-known local default), for test setup that users cannot do. */
+    adminDatabaseUrl:
+      get("ADMIN_DATABASE_URL") ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
     // Local-only login created by supabase/seed.sql.
     workerDatabaseUrl:
       get("WORKER_DATABASE_URL") ??

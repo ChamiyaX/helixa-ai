@@ -17,6 +17,7 @@ import {
   mockVector,
   type EmbeddingProvider,
 } from "@helixa/ai/embeddings";
+import { MockChat } from "@helixa/ai/chat";
 import { clamdPing, clamdScan } from "@helixa/ingest/clamav";
 import { isPublicAddress } from "@helixa/ingest/safe-fetch";
 import type { Enqueuer } from "@helixa/jobs";
@@ -60,6 +61,7 @@ function depsWith(k: Partial<KnowledgeDeps> = {}): Deps {
     log: createLogger("silent"),
     mock: true,
     knowledge: { embeddings: new MockEmbeddings(), storage, scan: null, crawl: crawl(), ...k },
+    ai: { chat: new MockChat(), embeddings: new MockEmbeddings(), minSimilarity: 0.05, topK: 6 },
   };
 }
 

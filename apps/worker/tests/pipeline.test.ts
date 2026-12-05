@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createKeyring, generateKey } from "@helixa/crypto";
 import { MockEmbeddings } from "@helixa/ai/embeddings";
+import { MockChat } from "@helixa/ai/chat";
 import type { Enqueuer, JobMap, JobName } from "@helixa/jobs";
 import { GraphClient } from "@helixa/meta/graph";
 import {
@@ -70,6 +71,7 @@ const deps: Deps = {
     storage: { download: () => Promise.reject(new Error("unused")), remove: async () => {} },
     scan: null,
   },
+  ai: { chat: new MockChat(), embeddings: new MockEmbeddings(), minSimilarity: 0.05, topK: 6 },
 };
 
 let owner: SupabaseClient;

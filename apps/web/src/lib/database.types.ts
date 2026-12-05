@@ -3,6 +3,166 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type Database = {
   public: {
     Tables: {
+      ai_usage_records: {
+        Row: {
+          actor_user_id: string | null;
+          cached_tokens: number;
+          conversation_id: string | null;
+          cost_usd: number | null;
+          created_at: string;
+          embedding_model: string | null;
+          embedding_tokens: number;
+          error_code: string | null;
+          flags: string[];
+          id: string;
+          input_tokens: number;
+          kind: string;
+          language: string | null;
+          latency_ms: number | null;
+          mock: boolean;
+          model: string;
+          outcome: string;
+          output_tokens: number;
+          provider: string;
+          reply_message_id: string | null;
+          retrieval: NonNullable<Json>;
+          tenant_id: string;
+          trigger_message_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor_user_id?: string | null;
+          cached_tokens?: number;
+          conversation_id?: string | null;
+          cost_usd?: number | null;
+          created_at?: string;
+          embedding_model?: string | null;
+          embedding_tokens?: number;
+          error_code?: string | null;
+          flags?: string[];
+          id?: string;
+          input_tokens?: number;
+          kind: string;
+          language?: string | null;
+          latency_ms?: number | null;
+          mock: boolean;
+          model: string;
+          outcome: string;
+          output_tokens?: number;
+          provider: string;
+          reply_message_id?: string | null;
+          retrieval?: NonNullable<Json>;
+          tenant_id: string;
+          trigger_message_id?: string | null;
+        };
+        Update: {
+          actor_user_id?: string | null;
+          cached_tokens?: number;
+          conversation_id?: string | null;
+          cost_usd?: number | null;
+          created_at?: string;
+          embedding_model?: string | null;
+          embedding_tokens?: number;
+          error_code?: string | null;
+          flags?: string[];
+          id?: string;
+          input_tokens?: number;
+          kind?: string;
+          language?: string | null;
+          latency_ms?: number | null;
+          mock?: boolean;
+          model?: string;
+          outcome?: string;
+          output_tokens?: number;
+          provider?: string;
+          reply_message_id?: string | null;
+          retrieval?: NonNullable<Json>;
+          tenant_id?: string;
+          trigger_message_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ai_usage_records_tenant_id_conversation_id_fkey";
+            columns: ["tenant_id", "conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "conversations";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "ai_usage_records_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      assistant_configurations: {
+        Row: {
+          business_description: string;
+          created_at: string;
+          display_name: string;
+          enabled: boolean;
+          fixed_language: string;
+          handover_message: string | null;
+          monthly_reply_limit: number;
+          monthly_token_limit: number;
+          reply_language_mode: string;
+          send_handover_message: boolean;
+          tenant_id: string;
+          tenant_instructions: string;
+          tone: string;
+          updated_at: string;
+          updated_by: string | null;
+          weak_context_action: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          business_description?: string;
+          created_at?: string;
+          display_name?: string;
+          enabled?: boolean;
+          fixed_language?: string;
+          handover_message?: string | null;
+          monthly_reply_limit?: number;
+          monthly_token_limit?: number;
+          reply_language_mode?: string;
+          send_handover_message?: boolean;
+          tenant_id: string;
+          tenant_instructions?: string;
+          tone?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          weak_context_action?: string;
+        };
+        Update: {
+          business_description?: string;
+          created_at?: string;
+          display_name?: string;
+          enabled?: boolean;
+          fixed_language?: string;
+          handover_message?: string | null;
+          monthly_reply_limit?: number;
+          monthly_token_limit?: number;
+          reply_language_mode?: string;
+          send_handover_message?: boolean;
+          tenant_id?: string;
+          tenant_instructions?: string;
+          tone?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          weak_context_action?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "assistant_configurations_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: true;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       audit_logs: {
         Row: {
           action: string;
@@ -1192,6 +1352,16 @@ export type Database = {
     Functions: {
       accept_invitation: { Args: { p_token: string }; Returns: Json };
       add_internal_note: { Args: { p_body: string; p_conversation: string }; Returns: string };
+      ai_usage_summary: {
+        Args: { p_tenant: string };
+        Returns: {
+          cost_usd: number;
+          outcomes: Json;
+          period_start: string;
+          replies: number;
+          tokens: number;
+        }[];
+      };
       assign_conversation: { Args: { p_conversation: string; p_user: string }; Returns: undefined };
       begin_whatsapp_connection: {
         Args: {
@@ -1257,6 +1427,22 @@ export type Database = {
       start_whatsapp_signup: { Args: { p_tenant: string }; Returns: string };
       take_over_conversation: { Args: { p_conversation: string }; Returns: number };
       transfer_ownership: { Args: { p_new_owner: string; p_tenant: string }; Returns: undefined };
+      update_assistant_configuration: {
+        Args: {
+          p_business_description: string;
+          p_display_name: string;
+          p_enabled: boolean;
+          p_fixed_language: string;
+          p_handover_message: string;
+          p_reply_language_mode: string;
+          p_send_handover_message: boolean;
+          p_tenant: string;
+          p_tenant_instructions: string;
+          p_tone: string;
+          p_weak_context_action: string;
+        };
+        Returns: undefined;
+      };
       update_faq_source: {
         Args: { p_answer: string; p_question: string; p_source: string };
         Returns: string;

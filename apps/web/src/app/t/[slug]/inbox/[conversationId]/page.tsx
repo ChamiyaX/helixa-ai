@@ -13,6 +13,7 @@ import { ReplyForm } from "../reply-form";
 import { AssignForm, NoteForm, ResumeAiForm, StatusForm, TakeOverForm } from "../thread-forms";
 import {
   CONVERSATION_STATUS_LABELS,
+  AI_HANDOVER_REASONS,
   EVENT_LABELS,
   SOURCE_LABELS,
   STATUS_BADGE,
@@ -412,6 +413,8 @@ function describeEvent(
       return `${actor} unassigned this conversation`;
     case "status_changed":
       return `${actor} marked this ${(CONVERSATION_STATUS_LABELS[String(meta.to)] ?? "updated").toLowerCase()}`;
+    case "ai_handover":
+      return `${EVENT_LABELS.ai_handover}: ${AI_HANDOVER_REASONS[String(meta.reason)] ?? "it needs a person"}`;
     default:
       return `${EVENT_LABELS[kind] ?? kind}${kind === "handover_business_app" ? "" : ` by ${actor}`}`;
   }

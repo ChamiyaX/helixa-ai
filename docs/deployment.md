@@ -39,6 +39,13 @@ WhatsApp in development uses the labelled **local mock**: connect a mock number 
 - **Storage:** the migration creates the private `knowledge` bucket and its policy. Keep the project's global upload limit ≥ 20 MB.
 - **Web:** server actions accept bodies up to 21 MB (`next.config.ts`); a reverse proxy in front must allow the same (Caddy: `request_body { max_size 21MB }`).
 
+## 2d. AI replies (Phase 6)
+- **Worker env:** `AI_CHAT_MODEL` (default `gpt-5.4-mini`), optional `AI_REASONING_EFFORT` (only if the chosen model supports it), optional `AI_MIN_SIMILARITY` (default 0.25 with real embeddings). `OPENAI_API_KEY` and `AI_USE_MOCK=false` as in 2c.
+- **Before turning the assistant on for a customer:** run `npm run eval -w @helixa/ai` with the production model and key; it must print "Thresholds met". Re-run after changing the model, prompts or guard.
+- **Prices** in `packages/ai/src/pricing.ts` were checked on 2026-12-05 against OpenAI's model pages; re-check before relying on cost estimates and update the table (unknown models record a null cost).
+- **OpenAI project:** set a monthly spend limit. A quota error makes every AI reply hand over to humans (no customer is left unanswered silently) — watch for `AI_QUOTA` in the assistant's recent decisions.
+- The `ai` queue runs at most 4 jobs at once per worker; scale workers for more throughput.
+
 ### Hosted Supabase project checklist (staging/production)
 - Apply migrations: `npx supabase link --project-ref <ref>` then `npx supabase db push`.
 - **Auth → URL configuration:** Site URL = the app URL; Redirect URLs = `https://<app-domain>/**`.

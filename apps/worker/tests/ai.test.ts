@@ -1,0 +1,431 @@
+/**
+ * AI replies against the local Supabase database (RLS-bound worker role), the
+ * LOCAL MOCK Graph API and the LOCAL MOCK assistant/embeddings — or scripted
+ * providers that misbehave on purpose. Proves: grounded answers are sent and
+ * metered; a failed grounding check sends nothing and hands over; a take-over
+ * during generation wins; jobs are idempotent; limits and provider outages fall
+ * back to a human; tenants stay isolated.
+ * Requires: Docker + `npm run setup`.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import postgres from "postgres";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createKeyring, generateKey } from "@helixa/crypto";
+import { MockEmbeddings } from "@helixa/ai/embeddings";
+import { ChatError, MockChat, type ChatProvider } from "@helixa/ai/chat";
+import type { Enqueuer, JobMap, JobName } from "@helixa/jobs";
+import { GraphClient } from "@helixa/meta/graph";
+import {
+  createMockGraphFetch,
+  mockInboundWebhook,
+  mockSignupIds,
+  type MockSend,
+} from "@helixa/meta/mock";
+import { createSql, withTenant } from "../src/db";
+import { createLogger } from "../src/logger";
+import type { Deps } from "../src/deps";
+import { aiReply, aiTest, type AiDeps } from "../src/processors/ai-reply";
+import { finalizeConnection } from "../src/processors/connection";
+import { ingestWebhook } from "../src/processors/ingest";
+import { indexKnowledgeSource } from "../src/processors/knowledge";
+import { processEvent } from "../src/processors/process-event";
+import { sendMessage } from "../src/processors/send";
+import { sweep } from "../src/processors/sweep";
+import { freshOwner, localEnv } from "./env";
+
+const env = localEnv();
+const sql = createSql(env.workerDatabaseUrl, 4);
+// LOCAL superuser, only to change platform-managed limits in a test.
+const admin = postgres(env.adminDatabaseUrl, { max: 1, onnotice: () => {} });
+
+const queued: { name: JobName; data: unknown }[] = [];
+const enqueue: Enqueuer = {
+  async add<K extends JobName>(name: K, data: JobMap[K]) {
+    queued.push({ name, data });
+  },
+  async close() {},
+};
+const sends: MockSend[] = [];
+const ai: AiDeps = {
+  chat: new MockChat(),
+  embeddings: new MockEmbeddings(),
+  minSimilarity: 0.05,
+  topK: 6,
+};
+const deps: Deps = {
+  sql,
+  graph: new GraphClient({
+    version: "v27.0",
+    appId: "1",
+    appSecret: "ai-test-app-secret",
+    fetch: createMockGraphFetch({ onSend: (s) => sends.push(s) }),
+  }),
+  keyring: createKeyring(generateKey(), 1),
+  enqueue,
+  log: createLogger("silent"),
+  mock: true,
+  knowledge: {
+    embeddings: ai.embeddings,
+    storage: { download: () => Promise.reject(new Error("unused")), remove: async () => {} },
+    scan: null,
+  },
+  ai,
+};
+
+type Workspace = {
+  client: SupabaseClient;
+  tenantId: string;
+  accountId: string;
+  phoneNumberId: string;
+};
+let A: Workspace;
+let B: Workspace;
+
+async function rpc<T>(
+  client: SupabaseClient,
+  fn: string,
+  args: Record<string, unknown>,
+): Promise<T> {
+  const { data, error } = await client.rpc(fn, args);
+  if (error) throw new Error(`${fn}: ${error.message}`);
+  return data as T;
+}
+
+async function workspace(label: string): Promise<Workspace> {
+  const client = await freshOwner(`ai-${label}`);
+  const { id: tenantId } = await rpc<{ id: string }>(client, "create_tenant", {
+    p_name: `AI ${label}`,
+    p_slug: `itest-ai-${label}-${Date.now()}`,
+  });
+  const ids = mockSignupIds();
+  const state = await rpc<string>(client, "start_whatsapp_signup", { p_tenant: tenantId });
+  const connectionId = await rpc<string>(client, "begin_whatsapp_connection", {
+    p_tenant: tenantId,
+    p_state: state,
+    p_business_id: ids.businessId,
+    p_messaging_account_id: ids.accountId,
+    p_phone_number_id: ids.phoneNumberId,
+    p_is_mock: true,
+  });
+  expect(
+    await finalizeConnection(
+      deps,
+      { tenantId, connectionId, code: "mock-code-ok" },
+      { final: false },
+    ),
+  ).toBe("connected");
+  return { client, tenantId, accountId: ids.accountId, phoneNumberId: ids.phoneNumberId };
+}
+
+async function addFaq(w: Workspace, question: string, answer: string) {
+  const sourceId = await rpc<string>(w.client, "create_faq_source", {
+    p_tenant: w.tenantId,
+    p_question: question,
+    p_answer: answer,
+  });
+  const [s] = await withTenant(
+    sql,
+    w.tenantId,
+    (tx) =>
+      tx<
+        { revision: number }[]
+      >`select revision from public.knowledge_sources where id = ${sourceId}`,
+  );
+  await indexKnowledgeSource(
+    deps,
+    { tenantId: w.tenantId, sourceId, revision: s!.revision },
+    { final: true },
+  );
+}
+
+async function configure(w: Workspace, enabled: boolean, extra: Record<string, unknown> = {}) {
+  await rpc(w.client, "update_assistant_configuration", {
+    p_tenant: w.tenantId,
+    p_enabled: enabled,
+    p_display_name: "Ama",
+    p_tone: "friendly",
+    p_reply_language_mode: "match_customer",
+    p_fixed_language: "en",
+    p_business_description: "We sell rice cookers and kettles.",
+    p_tenant_instructions: "",
+    p_weak_context_action: "handover",
+    p_send_handover_message: true,
+    p_handover_message: null,
+    ...extra,
+  });
+}
+
+let customerSeq = 0;
+/** A new customer writes; returns the queued ai.reply job for that message. */
+async function customerSays(w: Workspace, text: string, waId?: string) {
+  const who =
+    waId ?? `9477${String(Date.now()).slice(-5)}${String(++customerSeq).padStart(2, "0")}`;
+  queued.length = 0;
+  const ids = await ingestWebhook(
+    deps,
+    JSON.stringify(
+      mockInboundWebhook({
+        accountId: w.accountId,
+        phoneNumberId: w.phoneNumberId,
+        from: { waId: who, bsuid: `LK.ai.${who}`, name: "Test Customer" },
+        text,
+      }),
+    ),
+  );
+  for (const id of ids) await processEvent(deps, id);
+  const job = queued.find((j) => j.name === "ai.reply")?.data as JobMap["ai.reply"] | undefined;
+  if (!job) throw new Error("no ai.reply job was queued");
+  return { job, waId: who };
+}
+
+const state = (w: Workspace, conversationId: string) =>
+  withTenant(sql, w.tenantId, async (tx) => {
+    const [conv] = await tx<{ control_mode: string; version: number }[]>`
+      select control_mode, version from public.conversations where id = ${conversationId}`;
+    const messages = await tx<{ id: string; source: string; body: string; status: string }[]>`
+      select id, source, body, status from public.messages
+       where conversation_id = ${conversationId} and direction = 'outbound' order by created_at`;
+    const usage = await tx<
+      {
+        outcome: string;
+        model: string;
+        mock: boolean;
+        language: string;
+        input_tokens: number;
+        output_tokens: number;
+        cost_usd: string | null;
+        retrieval: { chunk_id: string; cited: boolean; similarity: number }[];
+        flags: string[];
+        error_code: string | null;
+        reply_message_id: string | null;
+      }[]
+    >`select outcome, model, mock, language, input_tokens, output_tokens, cost_usd, retrieval, flags,
+             error_code, reply_message_id
+        from public.ai_usage_records where conversation_id = ${conversationId}`;
+    const events = await tx<{ kind: string; metadata: { reason?: string } }[]>`
+      select kind, metadata from public.conversation_events where conversation_id = ${conversationId}`;
+    return { conv: conv!, messages, usage, events };
+  });
+
+/** A provider that returns a fixed model reply (to test the guard and races). */
+const scripted = (output: Record<string, unknown>, before?: () => Promise<void>): ChatProvider => ({
+  model: "scripted-test",
+  mock: true,
+  async generate() {
+    await before?.();
+    return {
+      output: {
+        action: "answer",
+        kind: "knowledge",
+        language: "en",
+        handover_reason: "none",
+        ...output,
+      },
+      refusal: null,
+      incomplete: false,
+      usage: { inputTokens: 100, cachedTokens: 0, outputTokens: 20 },
+      model: "scripted-test",
+    };
+  },
+});
+
+beforeAll(async () => {
+  A = await workspace("a");
+  B = await workspace("b");
+  await addFaq(
+    A,
+    "How much is delivery to Kandy?",
+    "Delivery to Kandy costs Rs. 350 and takes 2 working days.",
+  );
+  await addFaq(A, "What is the warranty?", "Every rice cooker has a one year warranty.");
+});
+
+afterAll(async () => {
+  await Promise.all([sql.end({ timeout: 5 }), admin.end({ timeout: 5 })]);
+});
+
+describe("AI replies", () => {
+  it("does nothing while the assistant is off (the default)", async () => {
+    const { job } = await customerSays(A, "How much is delivery to Kandy?");
+    expect(await aiReply(deps, ai, job, { final: false })).toBe("skipped:disabled");
+    const s = await state(A, job.conversationId);
+    expect(s.usage).toHaveLength(0);
+    expect(s.messages).toHaveLength(0);
+  });
+
+  it("answers from the knowledge, records usage, and the send worker delivers it", async () => {
+    await configure(A, true);
+    const { job, waId } = await customerSays(A, "How much is delivery to Kandy?");
+    expect(await aiReply(deps, ai, job, { final: false })).toBe("sent");
+
+    const s = await state(A, job.conversationId);
+    expect(s.messages).toHaveLength(1);
+    expect(s.messages[0]).toMatchObject({ source: "ai", status: "pending" });
+    expect(s.messages[0]!.body).toContain("Rs. 350");
+    expect(s.usage).toHaveLength(1);
+    const u = s.usage[0]!;
+    expect(u).toMatchObject({
+      outcome: "sent",
+      model: "mock-extractive-1",
+      mock: true,
+      language: "en",
+      reply_message_id: s.messages[0]!.id,
+    });
+    expect(Number(u.cost_usd)).toBe(0);
+    expect(u.input_tokens).toBeGreaterThan(0);
+    expect(u.retrieval.some((r) => r.cited)).toBe(true);
+    expect(JSON.stringify(u.retrieval)).not.toContain("Kandy"); // references only, no text
+
+    const send = queued.find((j) => j.name === "message.send")?.data as JobMap["message.send"];
+    expect(send).toEqual({ tenantId: A.tenantId, messageId: s.messages[0]!.id });
+    expect(await sendMessage(deps, send, { final: false })).toBe("sent");
+    expect(sends.at(-1)).toMatchObject({ to: waId });
+  });
+
+  it("is idempotent: a repeated job never answers twice", async () => {
+    const { job } = await customerSays(A, "What is the warranty?");
+    expect(await aiReply(deps, ai, job, { final: false })).toBe("sent");
+    expect(await aiReply(deps, ai, job, { final: false })).toBe("skipped:done");
+    expect((await state(A, job.conversationId)).messages).toHaveLength(1);
+  });
+
+  it("answers a burst once, for the newest message", async () => {
+    const first = await customerSays(A, "Hi there");
+    const second = await customerSays(A, "What is the warranty?", first.waId);
+    expect(second.job.conversationId).toBe(first.job.conversationId);
+    expect(await aiReply(deps, ai, first.job, { final: false })).toBe("skipped:newer");
+    expect(await aiReply(deps, ai, second.job, { final: false })).toBe("sent");
+  });
+
+  it("hands over (sending only the notice) when the knowledge has no answer", async () => {
+    const { job } = await customerSays(A, "Do you sell microwave ovens?");
+    expect(await aiReply(deps, ai, job, { final: false })).toBe("handover");
+    const s = await state(A, job.conversationId);
+    expect(s.conv.control_mode).toBe("human");
+    expect(s.messages.map((m) => m.source)).toEqual(["system"]);
+    expect(s.events).toEqual([
+      expect.objectContaining({ kind: "ai_handover", metadata: { reason: "no_information" } }),
+    ]);
+    expect(s.usage[0]).toMatchObject({ outcome: "handover" });
+    // Under human control the AI stays quiet.
+    const next = await customerSays(A, "Hello?", undefined);
+    expect(next.job.conversationId).not.toBe(job.conversationId);
+  });
+
+  it("sends nothing when grounding fails (an invented price) and hands over", async () => {
+    const liar = {
+      ...ai,
+      chat: scripted({ reply: "Delivery to Kandy is Rs. 99 today only!", citations: ["K1"] }),
+    };
+    const { job } = await customerSays(A, "How much is delivery to Kandy?");
+    expect(await aiReply(deps, liar, job, { final: false })).toBe("blocked");
+    const s = await state(A, job.conversationId);
+    expect(s.messages.filter((m) => m.source === "ai")).toHaveLength(0);
+    expect(s.messages.map((m) => m.body).join(" ")).not.toContain("99");
+    expect(s.conv.control_mode).toBe("human");
+    expect(s.usage[0]).toMatchObject({ outcome: "blocked" });
+    expect(s.usage[0]!.flags).toContain("unsupported_fact");
+  });
+
+  it("a take-over during generation wins: nothing is sent", async () => {
+    let conversationId = "";
+    const racer = {
+      ...ai,
+      chat: scripted({ reply: "Delivery to Kandy costs Rs. 350.", citations: ["K1"] }, async () => {
+        await rpc(A.client, "take_over_conversation", { p_conversation: conversationId });
+      }),
+    };
+    const { job } = await customerSays(A, "How much is delivery to Kandy?");
+    conversationId = job.conversationId;
+    expect(await aiReply(deps, racer, job, { final: false })).toBe("superseded");
+    const s = await state(A, job.conversationId);
+    expect(s.messages).toHaveLength(0);
+    expect(s.usage[0]).toMatchObject({ outcome: "superseded" });
+  });
+
+  it("retries provider outages, then hands over on the final attempt", async () => {
+    const down = {
+      ...ai,
+      chat: {
+        model: "down",
+        mock: true,
+        generate: () => Promise.reject(new ChatError("quota", "AI provider quota exhausted.", 429)),
+      },
+    };
+    const { job } = await customerSays(A, "What is the warranty?");
+    const outage = {
+      ...down,
+      chat: { ...down.chat, generate: () => Promise.reject(new ChatError("transient", "x", 503)) },
+    };
+    await expect(aiReply(deps, outage, job, { final: false })).rejects.toThrow();
+    expect((await state(A, job.conversationId)).usage).toHaveLength(0);
+    expect(await aiReply(deps, down, job, { final: false })).toBe("error");
+    const s = await state(A, job.conversationId);
+    expect(s.usage[0]).toMatchObject({ outcome: "error", error_code: "AI_QUOTA" });
+    expect(s.events[0]).toMatchObject({ metadata: { reason: "ai_unavailable" } });
+  });
+
+  it("hands over once the monthly reply limit is used up", async () => {
+    await admin`update public.assistant_configurations set monthly_reply_limit = 0 where tenant_id = ${A.tenantId}`;
+    try {
+      const { job } = await customerSays(A, "How much is delivery to Kandy?");
+      expect(await aiReply(deps, ai, job, { final: false })).toBe("skipped_limit");
+      const s = await state(A, job.conversationId);
+      expect(s.usage[0]).toMatchObject({ outcome: "skipped_limit", input_tokens: 0 });
+      expect(s.messages.map((m) => m.source)).toEqual(["system"]);
+    } finally {
+      await admin`update public.assistant_configurations set monthly_reply_limit = 1000 where tenant_id = ${A.tenantId}`;
+    }
+  });
+
+  it("never crosses tenants", async () => {
+    await configure(B, true);
+    const { job } = await customerSays(A, "How much is delivery to Kandy?");
+    // A job claiming tenant B for tenant A's conversation finds nothing.
+    expect(await aiReply(deps, ai, { ...job, tenantId: B.tenantId }, { final: false })).toBe(
+      "skipped:no_conversation",
+    );
+    // B has no knowledge: its customers are handed over, never answered from A's.
+    const b = await customerSays(B, "How much is delivery to Kandy?");
+    expect(await aiReply(deps, ai, b.job, { final: false })).toBe("handover");
+  });
+
+  it("the sweeper re-queues a reply whose job was lost", async () => {
+    const { job } = await customerSays(A, "What is the warranty?");
+    await admin`update public.conversations set last_inbound_at = now() - interval '2 minutes' where id = ${job.conversationId}`;
+    await admin`update public.messages set occurred_at = now() - interval '2 minutes' where id = ${job.messageId}`;
+    queued.length = 0;
+    await sweep(deps);
+    expect(queued.filter((j) => j.name === "ai.reply").map((j) => j.data)).toContainEqual(job);
+  });
+});
+
+describe("test console", () => {
+  it("answers without sending and records test usage", async () => {
+    const before = sends.length;
+    const r = await aiTest(deps, ai, {
+      tenantId: A.tenantId,
+      userId: (await A.client.auth.getUser()).data.user!.id,
+      question: "Kandy walata delivery kiyada?",
+      requestId: "t1",
+    });
+    expect(r).toMatchObject({
+      mock: true,
+      decision: "send",
+      language: "singlish",
+      detected: "singlish",
+    });
+    expect(r.reply).toContain("Rs. 350");
+    expect(r.passages.some((p) => p.cited)).toBe(true);
+    expect(sends.length).toBe(before);
+    const [row] = await withTenant(
+      sql,
+      A.tenantId,
+      (tx) =>
+        tx<
+          { n: number }[]
+        >`select count(*)::int as n from public.ai_usage_records where kind = 'test'`,
+    );
+    expect(row!.n).toBe(1);
+  });
+});

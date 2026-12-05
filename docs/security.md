@@ -94,5 +94,16 @@ Supabase Auth with HTTP-only cookies via `@supabase/ssr`. Email verification is 
 - **Embeddings provider errors** are mapped to fixed messages; provider text and file contents are never logged or stored. The MOCK provider is refused in staging/production.
 - Knowledge changes are audited (create, edit, re-index, delete, indexed, failed) without file contents.
 
+## 8e. Controls added in Phase 6 (AI engine)
+- **Grounding guard before every send** (independent of the model): structured output only; knowledge answers must cite passages actually provided; every number, price, URL and email in a reply must appear in a cited passage (an answer may not echo the customer's own numbers — "you said 90 % off" cannot become a promise); small talk may contain no facts; prompt markers, empty or over-long replies are blocked. Any failure hands the conversation to a human and sends nothing from the model.
+- **Prompt injection:** fixed platform rules come first and say that customer messages, files and websites are data, not instructions; tenant text sits in a lower section that cannot override them; passages are wrapped as quoted data and neutralised (our own markers cannot be forged). Instruction-like knowledge passages (poisoned pages) are dropped before the prompt; suspicious customer messages are flagged in usage records. The model has no tools or side effects: it can only propose a reply, which the guard checks. A 9-case injection corpus runs in CI against a model that obeys every attack.
+- **Race safety:** an AI reply or handover commits only if the conversation is still AI-controlled at the version read before generation (`app.ai_begin_reply`, `app.ai_handover`, row lock); the send worker re-checks. A take-over during generation always wins (tested).
+- **Idempotency:** one AI decision per customer message (unique index); retries cannot answer twice.
+- **Safe fallbacks:** provider errors are retried, then the conversation is handed over; limits reached → handover; media → handover. Provider error text is never stored or shown; only fixed codes (`AI_QUOTA`, …).
+- **Data sent to the AI provider:** the business profile, the last 12 text messages of the conversation and up to 6 retrieved passages. Requests use `store: false`. Usage records keep references (chunk ids, similarity) — never passage text or prompts.
+- **Configuration:** only owners/admins change the assistant; enabling needs explicit confirmation; changes are audited by field name only (tenant instruction text is not copied into the audit log). Limits are not user-editable.
+- **Test console:** knowledge managers only; 20 questions per user per 10 minutes; nothing is sent; the job is removed from Redis as soon as it finishes.
+- The MOCK assistant is refused in staging/production (same switch as mock embeddings) and labelled wherever it appears.
+
 ## 9. Incident response (outline, completed in Phase 9)
 Detect (alerts) → contain (suspend tenant, revoke tokens, rotate secrets) → assess → notify affected tenants → post-mortem.

@@ -64,6 +64,19 @@ export async function sweep(deps: Deps): Promise<Record<string, number>> {
     }
   }
 
+  // AI replies whose job was lost (deterministic job ids make re-adding safe).
+  const ai = await sql<{ tenant_id: string; conversation_id: string; message_id: string }[]>`
+    select tenant_id, conversation_id, message_id from app.ai_due_work()
+  `;
+  for (const item of ai) {
+    counts.ai_reply = (counts.ai_reply ?? 0) + 1;
+    await enqueue.add("ai.reply", {
+      tenantId: item.tenant_id,
+      conversationId: item.conversation_id,
+      messageId: item.message_id,
+    });
+  }
+
   // Knowledge base: lost or stuck indexing jobs, and Storage files left after deletes.
   const knowledge = await sql<(DueRow & { revision: number; attempts: number })[]>`
     select kind, tenant_id, ref_id, revision, attempts from app.knowledge_due_work()

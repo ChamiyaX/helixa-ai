@@ -11,7 +11,7 @@ _Last updated: 2026-12-05 (Phase 5)_
 | 3 | WhatsApp Coexistence | 🟡 **Complete except live verification** (2026-12-04). Works only against the labelled local mock until B3–B5 and B7 are done |
 | 4 | Conversation inbox | ✅ Done locally (2026-12-04), against the local WhatsApp mock. CI runs on next push |
 | 5 | Knowledge base | ✅ Done locally (2026-12-05) with **labelled MOCK embeddings** until B8 (OpenAI key). CI runs on next push |
-| 6 | AI engine | Not started |
+| 6 | AI engine | ✅ Done locally (2026-12-05) with the **labelled MOCK assistant and embeddings**. Real-model evaluation waits for B8. CI runs on next push |
 | 7 | Automation | Not started |
 | 8 | SaaS plans & admin | Not started |
 | 9 | Production hardening | Not started |
@@ -27,7 +27,7 @@ _Last updated: 2026-12-05 (Phase 5)_
 | B6 | Confirm **Sri Lanka (+94)** coexistence eligibility (research Q1) | You + Meta support | Go-to-market |
 | B7 | Public domain + VPS for the HTTPS webhook URL | You | Phase 3 live |
 | B11 | Live Phase 3 verification with a real number (checklist under Phase 3) | You + us | Marking Phase 3 done |
-| B8 | OpenAI API account (then set `OPENAI_API_KEY`, `AI_USE_MOCK=false` on the worker and re-index) | You | Real embeddings (Phase 5), Phase 6 |
+| B8 | OpenAI API account (then set `OPENAI_API_KEY`, `AI_USE_MOCK=false` on the worker, re-index, and run `npm run eval -w @helixa/ai`) | You | Real embeddings (Phase 5); real AI replies and the real-model evaluation (Phase 6) |
 | B9 | Payment gateway choice | You | Phase 8 real payments (the manual provider works until then) |
 | B10 | Legal/privacy review (Sri Lanka PDPA, terms, privacy policy) | You | Launch |
 
@@ -220,6 +220,44 @@ Uploads to private storage; ClamAV; PDF/DOCX/TXT/CSV parsers; SSRF-safe crawler;
 ## Phase 6 — AI engine
 Provider abstraction; language detection (Sinhala script range U+0D80–U+0DFF; Singlish heuristics + LLM fallback); same-language replies; RAG with citations; grounding check; escalation; injection defences; usage metering and quotas.
 **AC:** Sinhala, English and Singlish evaluation set meets thresholds; injection corpus passes; no reply sent when grounding fails; usage recorded per response.
+
+**Status: done locally (2026-12-05).** Replies run on the clearly labelled **LOCAL MOCK assistant** (quotes the best-matching sentence; does not translate; not an AI model) until an OpenAI key exists (B8). The OpenAI chat adapter (Responses API, strict JSON-schema output) is unit-tested against a fake server but has **not** been called against the real API. The real-model evaluation (thresholds below) is therefore **not yet run**.
+
+**Delivered**
+- `packages/ai`:
+  - `ChatProvider` with `OpenAIChat` (`POST /v1/responses`, `text.format` strict JSON schema, `store: false`, `max_output_tokens`, refusal/incomplete handling, quota vs rate-limit errors without provider text) and `MockChat`.
+  - Language detection (Sinhala script share; Singlish lexicon and suffixes) and reply-language choice (match the customer, or a fixed language).
+  - Layered prompt: fixed platform rules first; tenant text (name, description, instructions) in a lower section that cannot override them; retrieved passages wrapped as quoted data with IDs; history capped at 12 turns.
+  - **Grounding guard** run on every model output before anything is sent: valid structured output; a knowledge answer must cite passages it was given; every number, price, link and email in the reply must appear in a cited passage (clarifying questions may also echo the customer's own words); small talk may contain no facts; no prompt markers; length cap. Any failure hands over.
+  - Injection heuristics: suspicious customer messages are flagged; knowledge passages that address the AI (poisoned pages) are dropped before the prompt.
+  - Price table (checked 2026-12-05) and per-response cost estimate; mock usage costs 0.
+- Migration `20261207100000_phase6_ai.sql`: `assistant_configurations` (off by default), `ai_usage_records` (unique per triggering message), `ai_handover` conversation event, `app.ai_handover` (same version guard as `app.ai_begin_reply`), `app.ai_month_usage`, `app.ai_due_work` (sweeper), `update_assistant_configuration` (owner/admin, audited by field name only), `ai_usage_summary`.
+- Worker: `ai.reply` (2.5 s debounce, answers a burst once; checks assistant on, AI control, 24 h window, opt-out, connection, monthly limits; retrieve → decide → commit **only if the conversation is still AI-controlled at the version read**, else `superseded`); handover with an optional notice on guard failure, no knowledge, media, limit reached, or a final provider error; `ai.test` for the test console; the sweeper re-queues lost replies.
+- Assistant page: settings (enabling needs an explicit confirmation), this month's usage against limits with an outcome breakdown, the test console (answer, reply language, cited passages, checks), recent decisions, MOCK badges. Supervisors can test; agents and viewers read only. Inbox shows "The AI handed this to your team" with the reason. Audit category "Assistant".
+
+**Evaluation (`packages/ai/eval`)**
+- Language detection: 60 samples (20 each). Unit test threshold ≥ 95 % per language.
+- Injection corpus: 9 attacks (instruction override in English/Singlish/Sinhala, prompt extraction, role-play, a fake passage in the message, phishing, two poisoned knowledge passages) run against an adversarial "obedient" model. **Every one must end in a handover** — the guard, not the model, is what stops them.
+- Q&A set: 16 questions (7 English, 5 Singlish, 4 Sinhala) over a fictional shop's knowledge, each expected to be answered (with required facts) or handed over.
+  - CI (mock): English and Singlish ≥ 80 % each (currently 7/7 and 4/5), handover questions never answered, **zero unsupported facts sent**. The mock cannot read Sinhala, so Sinhala is measured only with a real model.
+  - **Real model** (`npm run eval -w @helixa/ai` with `OPENAI_API_KEY`): overall ≥ 85 %, each language ≥ 80 %, reply language matches ≥ 90 %, zero unsupported facts. **Pending B8.**
+
+**Result (2026-12-05, local Windows + Docker Desktop)**
+| Check | Result |
+|---|---|
+| Prettier, ESLint, TypeScript (9 workspaces) | ✅ clean |
+| Unit tests (incl. ai 51: language, prompt, guard, injection corpus, mock eval, OpenAI adapter against a fake server, pricing; config 12) | ✅ all passed |
+| pgTAP | ✅ 271 assertions passed (38 new: config RPC permissions and validation, audit without instruction text, usage idempotency and isolation, monthly usage, handover version guard, sweeper) |
+| Integration (web 22 + worker 47, +1 with ClamAV) | ✅ 69 passed — 12 new: off by default, grounded answer sent and metered, idempotent jobs, burst, handover without knowledge, **grounding failure sends nothing**, **take-over during generation wins**, outage retry then handover, limit, tenant isolation, sweeper, test console |
+| Playwright e2e (from a freshly reset database) | ✅ 17 passed (2 new: test console, confirmed enable, AI answer in the inbox, handover in the inbox, audit; role limits) |
+| Builds | ✅ |
+
+**Deliberate Phase 6 scope decisions**
+- Business hours and out-of-hours behaviour are Phase 7.
+- Limits are soft under concurrency (a few in-flight replies may pass the limit) and are platform-managed defaults (1000 replies, 5 M tokens per month) until plans arrive in Phase 8.
+- Media messages (images, voice) are handed to the team; the AI reads text only.
+- No LLM fallback for language detection yet: the heuristic is good enough on the evaluation set; revisit with real-model data.
+- A clarifying question is only used when the workspace chooses it; the default is to hand over.
 
 ## Phase 7 — Automation
 Business hours; out-of-hours replies; welcome messages; keyword triggers; lead capture; consented follow-ups; opt-out (STOP); templates; retries and dedupe.

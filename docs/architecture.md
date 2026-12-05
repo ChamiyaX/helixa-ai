@@ -54,7 +54,7 @@ Dependency rule: `apps/*` may depend on any package. Packages depend only on `co
 |---|---|---|
 | `webhook.process` | webhook route | Parse a stored `webhook_events` row and apply it |
 | `whatsapp.sync` | onboarding | Contacts and history sync calls (24-hour deadline) and processing of history chunks |
-| `ai.reply` | message processor | Generate and send, or escalate |
+| `ai` (`ai.reply`, `ai.test`) | webhook processor, sweeper, test console | Decide and send an AI reply, or hand over (see §12); test-console questions |
 | `whatsapp.send` | AI / agent / automation | Outbound sends with rate limiting (20 msg/s per coexistence number) |
 | `knowledge` (`knowledge.index`, `knowledge.cleanup`) | knowledge server actions, sweeper | Download → checksum → scan → parse or crawl → chunk → embed → replace chunks; remove deleted files from Storage |
 | `automation.schedule` | automation rules | Follow-ups, out-of-hours replies |
@@ -143,3 +143,14 @@ worker ◄───────────────────────�
 - **Embeddings:** `EmbeddingProvider` (`packages/ai`). OpenAI `text-embedding-3-small` at 1536 dimensions in production; the labelled `MockEmbeddings` (keyword hashing) locally and in CI. The column is fixed at `vector(1536)`, so changing models means re-indexing everything.
 - **Retrieval** for Phase 6: `app.match_knowledge_chunks` inside `withTenant`, returning content, title and location for citations. Keyword search over `content_tsv` is available for hybrid ranking.
 - **Recovery:** the per-minute sweeper re-queues sources queued > 2 min or processing > 15 min, and pending Storage deletes; job IDs include revision and attempt so a re-queue is never swallowed by an old job.
+
+## 12. As built in Phase 6 (AI engine)
+Section 5.2 was the plan; this is what runs.
+1. **Trigger:** a fresh inbound customer message (after its webhook transaction commits) enqueues `ai.reply` on the `ai` queue (job id `ai-<message id>`, 2.5 s delay so a burst is answered once). Lost enqueues are found by `app.ai_due_work` in the sweeper.
+2. **Read** (tenant-bound): assistant config, conversation (control mode, version, status, 24 h window, connection, opt-out), whether this message already has a decision, recent messages, last reply language. Skip unless the assistant is on, the AI is in control and this is the newest customer message.
+3. **Limits:** `app.ai_month_usage` against the platform limits → over the limit: hand over.
+4. **Decide** (`packages/ai` `decideReply`, shared by the worker, the test console and the evaluation harness): detect language → choose reply language → embed the burst → `app.match_knowledge_chunks` (top 6, minimum similarity 0.25 real / 0.05 mock) → drop instruction-like passages → layered prompt → model with a strict JSON schema (`action` answer/clarify/handover, `kind`, `reply`, `language`, `citations`, `handover_reason`) → **grounding guard**.
+5. **Commit** in one transaction: `app.ai_begin_reply` (send) or `app.ai_handover` (+ notice) at the version read in step 2, then the usage record (`on conflict do nothing`; a duplicate rolls everything back). After commit, `message.send` is enqueued; the send worker re-checks control and version.
+6. **Errors:** retryable provider errors are retried (3 attempts); the final attempt, or a non-retryable error (quota, auth), hands over with an `AI_*` code.
+
+The test console calls `ai.test` through `runJobAndWait` (BullMQ QueueEvents, 60 s timeout): the same decision path, nothing sent, usage recorded as `test`.

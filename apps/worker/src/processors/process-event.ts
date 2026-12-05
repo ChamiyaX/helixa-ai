@@ -1,7 +1,7 @@
 import { normalizeItem } from "@helixa/meta/webhook";
 import { withTenant } from "../db";
 import { safeError, type Deps } from "../deps";
-import { applyEvent } from "./handlers";
+import { applyEvent, type AiTrigger } from "./handlers";
 
 type EventRow = {
   id: string;
@@ -50,6 +50,7 @@ export async function processEvent(
     return ignore("CONNECTION_DISCONNECTED", route);
   }
 
+  const aiTriggers: AiTrigger[] = [];
   try {
     await withTenant(
       sql,
@@ -63,7 +64,7 @@ export async function processEvent(
               "unsupported webhook item",
             );
           }
-          await applyEvent(tx, r, event);
+          await applyEvent(tx, r, event, aiTriggers);
         }
         await tx`
           update public.whatsapp_connections set last_webhook_at = now() where id = ${route.connection_id}
@@ -88,5 +89,12 @@ export async function processEvent(
     throw e;
   }
 
+  // After commit. Whether the AI should answer is decided by the job itself; a
+  // lost enqueue is picked up by the sweeper (app.ai_due_work).
+  for (const t of aiTriggers) {
+    await deps.enqueue
+      .add("ai.reply", { tenantId: route.tenant_id, ...t })
+      .catch((e: unknown) => deps.log.warn({ err: safeError(e) }, "ai.reply enqueue failed"));
+  }
   return "processed";
 }

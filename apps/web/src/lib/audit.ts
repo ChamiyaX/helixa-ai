@@ -32,6 +32,9 @@ export const ACTION_LABELS: Record<string, string> = {
   "knowledge.source_deleted": "Knowledge source deleted",
   "knowledge.source_indexed": "Knowledge source indexed",
   "knowledge.index_failed": "Knowledge indexing failed",
+  "assistant.updated": "Assistant settings changed",
+  "assistant.enabled": "Assistant turned on",
+  "assistant.disabled": "Assistant turned off",
 };
 
 export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, string> = {
@@ -43,6 +46,7 @@ export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, strin
   whatsapp: "WhatsApp",
   conversation: "Conversations",
   knowledge: "Knowledge",
+  assistant: "Assistant",
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -50,6 +54,16 @@ const FIELD_LABELS: Record<string, string> = {
   timezone: "Time zone",
   default_language: "Language",
   echo_handover_enabled: "Pause AI on app replies",
+};
+
+const ASSISTANT_FIELD_LABELS: Record<string, string> = {
+  display_name: "Name",
+  tone: "Tone",
+  language: "Reply language",
+  business_description: "About the business",
+  instructions: "Instructions",
+  weak_context_action: "When unsure",
+  handover_message: "Handover message",
 };
 
 function formatValue(field: string, value: unknown): string {
@@ -91,6 +105,12 @@ export function describeAuditEntry(
         return `${label}: ${formatValue(field, d.from)} → ${formatValue(field, d.to)}`;
       })
       .join(" · ");
+  }
+  // Assistant settings: the names of the changed fields (never their text).
+  if (Array.isArray(m.fields)) {
+    const names = m.fields.filter((f): f is string => typeof f === "string");
+    if (names.includes("created")) return "First set up";
+    return names.map((f) => ASSISTANT_FIELD_LABELS[f] ?? f).join(", ");
   }
   if (typeof m.from_user === "string" && typeof m.to_user === "string") {
     return `${nameOf(m.from_user)} → ${nameOf(m.to_user)}`;

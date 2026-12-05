@@ -26,7 +26,7 @@ npm run setup     # starts Supabase + Redis and writes local-only apps/web/.env.
 npm run dev       # web on http://localhost:3000 + the background worker
 ```
 
-Locally, WhatsApp and embeddings run against clearly labelled **mocks** (`META_USE_MOCK=true`, `AI_USE_MOCK=true`), so nothing is sent to Meta or OpenAI.
+Locally, WhatsApp, embeddings and the AI assistant run against clearly labelled **mocks** (`META_USE_MOCK=true`, `AI_USE_MOCK=true`), so nothing is sent to Meta or OpenAI. The mock assistant quotes your knowledge; it is not an AI model and does not translate.
 
 | What | Where |
 |---|---|
@@ -45,16 +45,17 @@ Locally, WhatsApp and embeddings run against clearly labelled **mocks** (`META_U
 | `npm run db:reset` | Recreate the local database from migrations + seed |
 | `npm run db:types` | Regenerate `apps/web/src/lib/database.types.ts` after a migration |
 | `npm run setup -- --with-clamav` | Also start the local ClamAV malware scanner (optional) |
+| `npm run eval -w @helixa/ai` | AI evaluation set (Sinhala/English/Singlish Q&A); uses OpenAI when `OPENAI_API_KEY` is set, else the mock |
 | `npm run format` | Prettier |
 
 ### Repository layout
 ```
 apps/web            Next.js app (App Router), incl. the Meta webhook route
-apps/worker         BullMQ worker: webhooks, WhatsApp connect/sync/send (holds the KEK), knowledge indexing
+apps/worker         BullMQ worker: webhooks, WhatsApp connect/sync/send (holds the KEK), knowledge indexing, AI replies
 packages/config     brand config + env validation
 packages/core       RBAC matrix, Zod schemas, safe redirects, error mapping
 packages/crypto     envelope encryption, key rotation, log redaction
-packages/ai         embeddings (OpenAI adapter + LOCAL MOCK), Sinhala-aware text utils
+packages/ai         chat + embeddings (OpenAI adapters + LOCAL MOCKs), language detection, prompts, grounding guard, eval set
 packages/ingest     file detection, parsers, chunker, SSRF-safe crawler, ClamAV client
 packages/jobs       typed BullMQ queues and job IDs
 packages/meta       webhook verification/parsing, Graph client, state machine, LOCAL MOCK

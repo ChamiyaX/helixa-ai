@@ -133,6 +133,18 @@ export const workerEnvSchema = z
     AI_USE_MOCK: flag,
     OPENAI_API_KEY: z.string().optional(),
     AI_EMBEDDING_MODEL: z.string().min(1).default("text-embedding-3-small"),
+    // Phase 6: AI replies (the same AI_USE_MOCK switch selects the LOCAL MOCK assistant).
+    AI_CHAT_MODEL: z.string().min(1).default("gpt-5.4-mini"),
+    /** Optional reasoning effort sent to the model (support varies by model). */
+    AI_REASONING_EFFORT: z
+      .string()
+      .regex(/^[a-z]{1,16}$/)
+      .optional(),
+    /**
+     * Minimum cosine similarity for a passage to be used. Unset: 0.25 for real
+     * embeddings, 0.05 for the mock (keyword hashing scores lower).
+     */
+    AI_MIN_SIMILARITY: z.coerce.number().min(0).max(1).optional(),
     /** Supabase API URL; the worker downloads/deletes knowledge files with the service role. */
     SUPABASE_URL: z.url(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(20, "must be the service role key"),

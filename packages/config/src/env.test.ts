@@ -106,6 +106,20 @@ describe("Meta / worker env", () => {
     expect(ok.AI_EMBEDDING_MODEL).toBe("text-embedding-3-small");
   });
 
+  it("has safe AI reply defaults and validates the AI settings", () => {
+    const ok = parseWorkerEnv(workerBase);
+    expect(ok.AI_CHAT_MODEL).toBe("gpt-5.4-mini");
+    expect(ok.AI_REASONING_EFFORT).toBeUndefined();
+    expect(ok.AI_MIN_SIMILARITY).toBeUndefined();
+    expect(parseWorkerEnv({ ...workerBase, AI_MIN_SIMILARITY: "0.3" }).AI_MIN_SIMILARITY).toBe(0.3);
+    expect(() => parseWorkerEnv({ ...workerBase, AI_MIN_SIMILARITY: "2" })).toThrow(
+      /AI_MIN_SIMILARITY/,
+    );
+    expect(() => parseWorkerEnv({ ...workerBase, AI_REASONING_EFFORT: "low; drop" })).toThrow(
+      /AI_REASONING_EFFORT/,
+    );
+  });
+
   const workerBase = {
     ...base,
     META_USE_MOCK: "true",

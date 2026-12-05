@@ -203,6 +203,23 @@ Migration `20261206100000_phase5_knowledge.sql` (extension `vector` in schema `e
 
 Limits: 200 sources per workspace (`HX020`), 2000 chunks per source.
 
+## 4.12 Added in Phase 6
+Migration `20261207100000_phase6_ai.sql`.
+
+| Table | Notes |
+|---|---|
+| `assistant_configurations` | one row per workspace (created on first save): `enabled` (default off), display name, tone, reply language mode and fixed language, business description ≤1500, tenant instructions ≤2000, `weak_context_action` handover/clarify, handover notice on/off and text, platform-managed `monthly_reply_limit` / `monthly_token_limit`. Members read; writes only through the RPC |
+| `ai_usage_records` | one row per AI decision: `kind` reply/test, conversation, `trigger_message_id` (**unique for replies** — idempotency), reply message, provider/model/embedding model, `mock`, `outcome` (sent, clarify, handover, blocked, superseded, skipped_limit, error, test), language, input/cached/output/embedding tokens, latency, `cost_usd` (estimate; null if the price is unknown), `retrieval` (chunk ids, similarity, cited — no text), guard `flags`, `error_code`. Members read; the worker inserts |
+| `conversation_events.kind` | adds `ai_handover` (metadata: `reason`) |
+
+| Function | Who | Notes |
+|---|---|---|
+| `update_assistant_configuration(...)` | owner/admin | validated by table checks; audited (`assistant.updated` with changed field names, `assistant.enabled` / `assistant.disabled`); completes the onboarding step |
+| `ai_usage_summary(tenant)` | members (RLS) | this month's replies, tokens, estimated cost and outcome counts |
+| `app.ai_month_usage(tenant)` | members, worker (RLS) | month in the workspace time zone |
+| `app.ai_handover(conversation, version, reason, notice?)` | worker | same lock/version guard as `app.ai_begin_reply`; switches to human control, records the event, optionally queues a fixed `system` notice (24 h window only) |
+| `app.ai_due_work()` | worker | latest customer message (1–30 min old) of AI-controlled conversations with no AI decision |
+
 ## 5. Data lifecycle & retention (defaults, configurable per plan)
 | Data | Retention | Deletion |
 |---|---|---|

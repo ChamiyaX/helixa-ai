@@ -78,8 +78,8 @@ async function insertMessage(
     status: string;
     occurredAt: Date;
   },
-): Promise<boolean> {
-  const rows = await tx`
+): Promise<string | null> {
+  const rows = await tx<{ id: string }[]>`
     insert into public.messages
       (tenant_id, conversation_id, direction, source, wa_message_id, type, body, status, occurred_at)
     values (${tenantId}, ${m.conversationId}, ${m.direction}, ${m.source}, ${m.waMessageId.slice(0, 128)},
@@ -87,7 +87,7 @@ async function insertMessage(
     on conflict (tenant_id, wa_message_id) where wa_message_id is not null do nothing
     returning id
   `;
-  return rows.length > 0;
+  return rows[0]?.id ?? null;
 }
 
 /** Apply a status to our message if it moves forward (stored either way for late sends). */
@@ -179,7 +179,15 @@ export async function changeConnectionState(
   return next.state;
 }
 
-export async function applyEvent(tx: Tx, route: Route, event: NormalizedEvent): Promise<void> {
+/** A fresh customer message the AI may need to answer (enqueued after commit). */
+export type AiTrigger = { conversationId: string; messageId: string };
+
+export async function applyEvent(
+  tx: Tx,
+  route: Route,
+  event: NormalizedEvent,
+  aiTriggers: AiTrigger[] = [],
+): Promise<void> {
   const { tenantId } = route;
   switch (event.kind) {
     case "inbound_message": {
@@ -207,6 +215,7 @@ export async function applyEvent(tx: Tx, route: Route, event: NormalizedEvent): 
             unread_count = unread_count + 1
           where id = ${conversationId}
         `;
+        aiTriggers.push({ conversationId, messageId: fresh });
       }
       return;
     }

@@ -51,4 +51,17 @@ export const EVENT_LABELS: Record<string, string> = {
   ai_resumed: "Handed back to the AI",
   handover_agent_reply: "AI paused: a team member replied",
   handover_business_app: "AI paused: you replied from the WhatsApp Business App",
+  ai_handover: "The AI handed this to your team",
+};
+
+/** Why the AI handed over (conversation_events.metadata.reason). */
+export const AI_HANDOVER_REASONS: Record<string, string> = {
+  no_information: "the knowledge does not answer the question",
+  customer_request: "the customer asked for a person",
+  complaint: "it looks like a complaint",
+  sensitive: "a sensitive request",
+  other: "it needs a person",
+  guard_blocked: "its answer did not pass the grounding check",
+  limit_reached: "the monthly AI limit is reached",
+  ai_unavailable: "the AI service is unavailable",
 };

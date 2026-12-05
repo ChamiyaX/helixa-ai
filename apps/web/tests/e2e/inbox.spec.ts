@@ -17,9 +17,11 @@ async function signIn(page: Page, email: string, next: string) {
 /** Connect the mock number if needed, then simulate a customer message. */
 async function customerWrites(page: Page, slug: string, name: string, phone: string, text: string) {
   await page.goto(`/t/${slug}/whatsapp`);
-  const connect = page.getByRole("button", { name: "Connect mock WhatsApp number" });
-  if (await connect.isVisible()) {
-    await connect.click();
+  // Wait for the page before deciding whether the mock number still needs connecting.
+  const status = page.getByTestId("whatsapp-status");
+  await expect(status).toBeVisible();
+  if ((await status.textContent())?.trim() !== "Connected") {
+    await page.getByRole("button", { name: "Connect mock WhatsApp number" }).click();
     await expect(page.getByTestId("whatsapp-status")).toHaveText("Connected", { timeout: 30_000 });
   }
   await page.getByLabel("Customer name", { exact: true }).fill(name);

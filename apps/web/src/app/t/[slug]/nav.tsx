@@ -31,7 +31,7 @@ export function TenantNav({ slug, canReadAudit }: { slug: string; canReadAudit: 
     { label: "Overview", href: base, icon: LayoutDashboard },
     { label: "Inbox", href: `${base}/inbox`, icon: Inbox },
     { label: "WhatsApp", href: `${base}/whatsapp`, icon: MessageCircle },
-    { label: "Assistant", icon: Bot, soon: true },
+    { label: "Assistant", href: `${base}/assistant`, icon: Bot },
     { label: "Knowledge", href: `${base}/knowledge`, icon: BookOpen },
     { label: "Automation", icon: Workflow, soon: true },
     { label: "Team", href: `${base}/members`, icon: Users },
