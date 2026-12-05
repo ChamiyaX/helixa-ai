@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can } from "@helixa/core/rbac";
+import { localParts } from "@helixa/core/hours";
 import { uuidSchema } from "@helixa/core/schemas";
 import { getTenantContext } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -12,9 +13,17 @@ import { Alert, Badge } from "@/components/ui/feedback";
 import { ReplyForm } from "../reply-form";
 import { AssignForm, NoteForm, ResumeAiForm, StatusForm, TakeOverForm } from "../thread-forms";
 import {
+  CancelFollowUpForm,
+  ConsentForm,
+  FollowUpForm,
+  OptOutForm,
+  type TemplateOption,
+} from "../follow-up-forms";
+import {
   CONVERSATION_STATUS_LABELS,
   AI_HANDOVER_REASONS,
   EVENT_LABELS,
+  PURPOSE_LABELS,
   SOURCE_LABELS,
   STATUS_BADGE,
   STATUS_LABELS,
@@ -41,6 +50,27 @@ type MessageRow = {
   error_title: string | null;
   occurred_at: string;
   sent_by_user_id: string | null;
+  purpose: string | null;
+};
+
+const FOLLOW_UP_STATUS: Record<string, string> = {
+  scheduled: "Scheduled",
+  sent: "Sent",
+  cancelled: "Cancelled",
+  skipped: "Not sent",
+};
+const FOLLOW_UP_REASONS: Record<string, string> = {
+  CUSTOMER_REPLIED: "the customer replied",
+  OPTED_OUT: "the customer opted out",
+  WINDOW_CLOSED: "the 24-hour window had closed",
+  NO_CONSENT: "no follow-up consent",
+  CONSENT_WITHDRAWN: "consent was withdrawn",
+  MARKETING_OPTED_OUT: "the customer stopped marketing messages",
+  TEMPLATE_NOT_APPROVED: "the template is no longer approved",
+  TEMPLATE_DELETED: "the template was deleted",
+  DISABLED: "follow-ups were turned off",
+  STALE: "it was more than a day late",
+  CANCELLED_BY_TEAM: "cancelled by the team",
 };
 
 export default async function ConversationPage({
@@ -61,7 +91,7 @@ export default async function ConversationPage({
   const { data: conv } = await supabase
     .from("conversations")
     .select(
-      "id, status, control_mode, assigned_user_id, unread_count, last_inbound_at, contacts (profile_name, app_contact_name, wa_id, username, bsuid, opted_out_at, in_app_contacts), whatsapp_connections (status, is_mock)",
+      "id, status, control_mode, assigned_user_id, unread_count, last_inbound_at, contact_id, contacts (profile_name, app_contact_name, wa_id, username, bsuid, opted_out_at, in_app_contacts, follow_up_consent_at, marketing_opted_out_at), whatsapp_connections (status, is_mock)",
     )
     .eq("tenant_id", tenant.id)
     .eq("id", conversationId)
@@ -75,7 +105,9 @@ export default async function ConversationPage({
 
   let messagesQuery = supabase
     .from("messages")
-    .select("id, direction, source, body, type, status, error_title, occurred_at, sent_by_user_id")
+    .select(
+      "id, direction, source, body, type, status, error_title, occurred_at, sent_by_user_id, purpose",
+    )
     .eq("tenant_id", tenant.id)
     .eq("conversation_id", conv.id);
   if (before) messagesQuery = messagesQuery.lt("occurred_at", before);
@@ -98,7 +130,15 @@ export default async function ConversationPage({
     if (before) out = out.lt("created_at", before);
     return out;
   };
-  const [{ data: notes }, { data: events }, { data: members }] = await Promise.all([
+  const [
+    { data: notes },
+    { data: events },
+    { data: members },
+    { data: followUps },
+    { data: templateRows },
+    { data: automation },
+    { data: tzRow },
+  ] = await Promise.all([
     windowed(
       supabase
         .from("internal_notes")
@@ -117,6 +157,27 @@ export default async function ConversationPage({
       .from("tenant_memberships")
       .select("user_id, role, profiles (display_name, email)")
       .eq("tenant_id", tenant.id),
+    supabase
+      .from("scheduled_messages")
+      .select("id, kind, body, send_at, status, reason, created_by")
+      .eq("tenant_id", tenant.id)
+      .eq("conversation_id", conv.id)
+      .order("send_at", { ascending: false })
+      .limit(10),
+    supabase
+      .from("whatsapp_templates")
+      .select("id, name, language, category, body, param_count")
+      .eq("tenant_id", tenant.id)
+      .eq("status", "APPROVED")
+      .eq("supported", true)
+      .in("category", ["UTILITY", "MARKETING"])
+      .order("name"),
+    supabase
+      .from("automation_settings")
+      .select("enabled, followups_enabled")
+      .eq("tenant_id", tenant.id)
+      .maybeSingle(),
+    supabase.from("tenant_settings").select("timezone").eq("tenant_id", tenant.id).maybeSingle(),
   ]);
 
   const names = new Map(
@@ -156,13 +217,27 @@ export default async function ConversationPage({
     conv.last_inbound_at !== null && now - new Date(conv.last_inbound_at).getTime() < WINDOW_MS;
   const canReply = can(role, "conversations.reply");
   const ids = { slug: tenant.slug, conversationId: conv.id };
+  const followUpsOn = Boolean(automation?.enabled && automation.followups_enabled);
+  const templates: TemplateOption[] = (templateRows ?? [])
+    .filter((t) => t.category !== "MARKETING" || !contact?.marketing_opted_out_at)
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      language: t.language,
+      category: t.category,
+      body: t.body,
+      paramCount: t.param_count,
+    }));
+  const timezone = tzRow?.timezone ?? "Asia/Colombo";
+  const inAnHour = localParts(timezone, new Date(now + 60 * 60 * 1000));
+  const defaultAt = `${inAnHour.date}T${String(Math.floor(inAnHour.minutes / 60)).padStart(2, "0")}:${String(inAnHour.minutes % 60).padStart(2, "0")}`;
 
   let blocked: string | null = null;
   if (!connected) blocked = "WhatsApp is not connected, so replies cannot be sent.";
   else if (contact?.opted_out_at) blocked = "This customer has opted out of messages.";
   else if (!inWindow)
     blocked =
-      "More than 24 hours have passed since the customer's last message. WhatsApp only allows template messages now (coming later).";
+      "More than 24 hours have passed since the customer's last message. WhatsApp only allows approved templates now: schedule one as a follow-up.";
 
   return (
     <>
@@ -276,6 +351,11 @@ export default async function ConversationPage({
                             ? nameOf(m.sent_by_user_id)
                             : (SOURCE_LABELS[m.source] ?? m.source)}
                         </span>
+                        {m.purpose ? (
+                          <span data-testid="message-purpose">
+                            {PURPOSE_LABELS[m.purpose] ?? m.purpose}
+                          </span>
+                        ) : null}
                         <span>{formatDateTime(m.occurred_at)}</span>
                         {outbound ? (
                           <span data-testid="message-status">
@@ -328,13 +408,41 @@ export default async function ConversationPage({
                   <dt className="text-muted-foreground">In your app contacts</dt>
                   <dd>{contact?.in_app_contacts ? "Yes" : "No"}</dd>
                 </div>
-                {contact?.opted_out_at ? (
-                  <div>
-                    <dt className="text-muted-foreground">Opted out</dt>
-                    <dd>{formatDateTime(contact.opted_out_at)}</dd>
-                  </div>
-                ) : null}
+                <div>
+                  <dt className="text-muted-foreground">Messages</dt>
+                  <dd data-testid="contact-consent">
+                    {contact?.opted_out_at ? (
+                      <Badge variant="danger">
+                        Opted out {formatDateTime(contact.opted_out_at)}
+                      </Badge>
+                    ) : contact?.follow_up_consent_at ? (
+                      <Badge variant="success">Agreed to follow-ups</Badge>
+                    ) : (
+                      <Badge variant="neutral">No follow-up consent</Badge>
+                    )}
+                    {contact?.marketing_opted_out_at ? (
+                      <Badge variant="warning" className="ml-1">
+                        Marketing stopped
+                      </Badge>
+                    ) : null}
+                  </dd>
+                </div>
               </dl>
+              {!contact?.opted_out_at && canReply ? (
+                <div className="mt-4 space-y-4 border-t border-border pt-4">
+                  {can(role, "automation.manage") ? (
+                    <ConsentForm {...ids} granted={Boolean(contact?.follow_up_consent_at)} />
+                  ) : null}
+                  <details>
+                    <summary className="cursor-pointer text-sm text-muted-foreground">
+                      Customer asked to stop?
+                    </summary>
+                    <div className="mt-2">
+                      <OptOutForm {...ids} />
+                    </div>
+                  </details>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
 
@@ -371,8 +479,8 @@ export default async function ConversationPage({
                 {conv.control_mode === "ai" ? (
                   <>
                     <p className="text-muted-foreground">
-                      The AI assistant is responsible for this customer. The assistant itself is not
-                      switched on yet, so new messages wait here for your team.
+                      Automation and the AI assistant (when switched on) answer this customer. Take
+                      over to reply yourself.
                     </p>
                     {canReply ? <TakeOverForm {...ids} /> : null}
                   </>
@@ -391,6 +499,74 @@ export default async function ConversationPage({
                   <NoteForm {...ids} />
                 </div>
               ) : null}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Follow-ups</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm">
+              {(followUps ?? []).length ? (
+                <ul className="space-y-2" data-testid="follow-ups">
+                  {(followUps ?? []).map((f) => (
+                    <li key={f.id} className="rounded-md border border-border p-2">
+                      <p className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-medium">{formatDateTime(f.send_at)}</span>
+                        <Badge
+                          variant={
+                            f.status === "sent"
+                              ? "success"
+                              : f.status === "scheduled"
+                                ? "neutral"
+                                : "warning"
+                          }
+                        >
+                          {FOLLOW_UP_STATUS[f.status] ?? f.status}
+                        </Badge>
+                      </p>
+                      <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">
+                        {f.kind === "template" ? "Template: " : ""}
+                        {f.body}
+                      </p>
+                      {f.reason ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Because {FOLLOW_UP_REASONS[f.reason] ?? f.reason.toLowerCase()}.
+                        </p>
+                      ) : null}
+                      {f.status === "scheduled" &&
+                      canReply &&
+                      (can(role, "conversations.assign") || f.created_by === user.id) ? (
+                        <CancelFollowUpForm {...ids} followUpId={f.id} />
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {!canReply ? null : contact?.opted_out_at ? (
+                <p className="text-muted-foreground">This customer opted out: no follow-ups.</p>
+              ) : !followUpsOn ? (
+                <p className="text-muted-foreground">
+                  Follow-ups are off. Turn them on under{" "}
+                  <Link
+                    href={`/t/${tenant.slug}/automation`}
+                    className="text-primary hover:underline"
+                  >
+                    Automation
+                  </Link>
+                  .
+                </p>
+              ) : !connected ? (
+                <p className="text-muted-foreground">Connect WhatsApp to schedule follow-ups.</p>
+              ) : (
+                <FollowUpForm
+                  {...ids}
+                  templates={templates}
+                  inWindow={inWindow}
+                  hasConsent={Boolean(contact?.follow_up_consent_at)}
+                  defaultAt={defaultAt}
+                />
+              )}
             </CardContent>
           </Card>
         </div>
@@ -413,6 +589,13 @@ function describeEvent(
       return `${actor} unassigned this conversation`;
     case "status_changed":
       return `${actor} marked this ${(CONVERSATION_STATUS_LABELS[String(meta.to)] ?? "updated").toLowerCase()}`;
+    case "keyword_handover":
+    case "opted_in":
+      return EVENT_LABELS[kind]!;
+    case "opted_out":
+      return meta.source === "team"
+        ? `${EVENT_LABELS.opted_out} (recorded by ${actor})`
+        : EVENT_LABELS.opted_out!;
     case "ai_handover":
       return `${EVENT_LABELS.ai_handover}: ${AI_HANDOVER_REASONS[String(meta.reason)] ?? "it needs a person"}`;
     default:

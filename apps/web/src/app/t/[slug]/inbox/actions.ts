@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { safeErrorMessage, type ActionResult } from "@helixa/core/errors";
 import type { Permission } from "@helixa/core/rbac";
+import { zonedInstant } from "@helixa/core/hours";
 import { uuidSchema } from "@helixa/core/schemas";
 import { authorizeTenantAction, type TenantContext } from "@/lib/auth";
 import { formString } from "@/lib/form";
@@ -166,4 +167,158 @@ export async function assignAction(_prev: State, formData: FormData): Promise<St
       return error ? fail(error.code) : { ok: true };
     },
   );
+}
+
+// ---------------------------------------------------------------------------
+// Phase 7: opt-out, consent and follow-ups
+// ---------------------------------------------------------------------------
+
+/** Contact of a conversation in the caller's workspace (RLS-checked read). */
+async function contactOf(supabase: Supabase, tenantId: string, conversationId: string) {
+  const { data } = await supabase
+    .from("conversations")
+    .select("contact_id")
+    .eq("tenant_id", tenantId)
+    .eq("id", conversationId)
+    .maybeSingle();
+  return data?.contact_id ?? null;
+}
+
+/** Any team member who can reply may record that the customer asked to stop. */
+export async function markOptedOutAction(_prev: State, formData: FormData): Promise<State> {
+  if (formString(formData, "confirm") !== "yes") {
+    return {
+      ok: false,
+      error: "Confirm that the customer asked to stop.",
+      fieldErrors: { confirm: ["Confirm that the customer asked to stop."] },
+    };
+  }
+  const note = formString(formData, "note").trim().slice(0, 500);
+  return conversationAction(
+    formData,
+    "conversations.reply",
+    async ({ supabase, conversationId, auth }) => {
+      const contactId = await contactOf(supabase, auth.tenant.id, conversationId);
+      if (!contactId) return { ok: false, error: "Conversation not found." };
+      const { error } = await supabase.rpc("mark_contact_opted_out", {
+        p_contact: contactId,
+        p_note: note,
+      });
+      return error
+        ? fail(error.code)
+        : { ok: true, message: "Recorded. Nothing more will be sent to this customer." };
+    },
+  );
+}
+
+/** Supervisors and up record (or withdraw) follow-up consent, with how it was given. */
+export async function recordConsentAction(_prev: State, formData: FormData): Promise<State> {
+  const granted = formString(formData, "granted") === "true";
+  const note = formString(formData, "note").trim();
+  if (granted && (note.length < 5 || note.length > 500)) {
+    return {
+      ok: false,
+      error: "Describe how the customer agreed.",
+      fieldErrors: { note: ["Describe how the customer agreed (5–500 characters)."] },
+    };
+  }
+  return conversationAction(
+    formData,
+    "automation.manage",
+    async ({ supabase, conversationId, auth }) => {
+      const contactId = await contactOf(supabase, auth.tenant.id, conversationId);
+      if (!contactId) return { ok: false, error: "Conversation not found." };
+      const { error } = await supabase.rpc("record_follow_up_consent", {
+        p_contact: contactId,
+        p_granted: granted,
+        p_note: note,
+      });
+      if (error) return fail(error.code);
+      return { ok: true, message: granted ? "Consent recorded." : "Consent withdrawn." };
+    },
+  );
+}
+
+const LOCAL_DT = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/;
+
+export async function scheduleFollowUpAction(_prev: State, formData: FormData): Promise<State> {
+  const kind = formString(formData, "kind") === "template" ? "template" : "text";
+  const body = formString(formData, "body").trim();
+  const requestKey = formString(formData, "requestKey");
+  const when = LOCAL_DT.exec(formString(formData, "sendAt"));
+  if (!when) {
+    return {
+      ok: false,
+      error: "Pick a date and time.",
+      fieldErrors: { sendAt: ["Pick a date and time."] },
+    };
+  }
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(requestKey))
+    return { ok: false, error: "Please reload the page." };
+  if (kind === "text" && (!body || body.length > 4096)) {
+    return {
+      ok: false,
+      error: "Write the message.",
+      fieldErrors: { body: ["Write the message (up to 4096 characters)."] },
+    };
+  }
+  let templateId: string | null = null;
+  const params: string[] = [];
+  if (kind === "template") {
+    const t = uuidSchema.safeParse(formString(formData, "templateId"));
+    if (!t.success)
+      return {
+        ok: false,
+        error: "Choose a template.",
+        fieldErrors: { templateId: ["Choose a template."] },
+      };
+    templateId = t.data;
+    for (let i = 1; i <= 20 && formData.has(`param_${i}`); i++) {
+      params.push(formString(formData, `param_${i}`).trim());
+    }
+    if (params.some((p) => !p || p.length > 200 || /[\n\t]/.test(p))) {
+      return {
+        ok: false,
+        error: "Fill in every template value (one line each).",
+        fieldErrors: { params: ["Fill in every value."] },
+      };
+    }
+  }
+  return conversationAction(
+    formData,
+    "conversations.reply",
+    async ({ supabase, conversationId, auth }) => {
+      // The picked time is in the workspace time zone.
+      const { data: tz } = await supabase
+        .from("tenant_settings")
+        .select("timezone")
+        .eq("tenant_id", auth.tenant.id)
+        .maybeSingle();
+      const sendAt = zonedInstant(
+        tz?.timezone ?? "Asia/Colombo",
+        when[1]!,
+        Number(when[2]) * 60 + Number(when[3]),
+      );
+      const { error } = await supabase.rpc("schedule_follow_up", {
+        p_conversation: conversationId,
+        p_send_at: sendAt.toISOString(),
+        p_body: kind === "text" ? body : (null as unknown as string),
+        p_template: templateId as string,
+        p_params: kind === "template" ? params : (null as unknown as string[]),
+        p_cancel_on_reply: formData.get("cancelOnReply") === "on",
+        p_request_key: requestKey,
+      });
+      if (error) return fail(error.code);
+      return { ok: true, message: "Follow-up scheduled." };
+    },
+  );
+}
+
+export async function cancelFollowUpAction(_prev: State, formData: FormData): Promise<State> {
+  const id = uuidSchema.safeParse(formString(formData, "followUpId"));
+  if (!id.success) return { ok: false, error: "Follow-up not found." };
+  return conversationAction(formData, "conversations.reply", async ({ supabase }) => {
+    const { error } = await supabase.rpc("cancel_follow_up", { p_id: id.data });
+    return error ? fail(error.code) : { ok: true, message: "Follow-up cancelled." };
+  });
 }

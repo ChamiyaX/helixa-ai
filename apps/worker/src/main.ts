@@ -31,6 +31,7 @@ import { processEvent } from "./processors/process-event";
 import { disconnectConnection, finalizeConnection, retrySyncs } from "./processors/connection";
 import { sendMessage } from "./processors/send";
 import { sweep } from "./processors/sweep";
+import { automationInbound, sendFollowUp, syncTemplates } from "./processors/automation";
 
 const env = parseWorkerEnv(process.env);
 const log = createLogger(env.LOG_LEVEL);
@@ -117,6 +118,12 @@ async function handle(job: Job): Promise<unknown> {
       return aiReply(deps, deps.ai, job.data as JobMap["ai.reply"], { final: isFinal(job) });
     case "ai.test":
       return aiTest(deps, deps.ai, job.data as JobMap["ai.test"]);
+    case "automation.inbound":
+      return automationInbound(deps, job.data as JobMap["automation.inbound"]);
+    case "automation.followup":
+      return sendFollowUp(deps, job.data as JobMap["automation.followup"]);
+    case "templates.sync":
+      return syncTemplates(deps, job.data as JobMap["templates.sync"]);
     case "maintenance.sweep":
       return sweep(deps);
     default:

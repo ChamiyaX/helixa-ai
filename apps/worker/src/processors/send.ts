@@ -1,5 +1,5 @@
 /**
- * Send one queued outbound text message through the Cloud API.
+ * Send one queued outbound message (text, or an approved template) through the Cloud API.
  *
  * Delivery safety: the message is marked `sending` (committed) before the API
  * call. Only failures where Meta definitely did not accept the request
@@ -19,6 +19,9 @@ type SendRow = {
   status: string;
   body: string | null;
   source: string;
+  type: string;
+  purpose: string | null;
+  template: { name?: unknown; language?: unknown; params?: unknown } | null;
   conversation_version: number | null;
   control_mode: string;
   current_version: number;
@@ -51,7 +54,7 @@ export async function sendMessage(
   // Claim the message.
   const row = await withTenant(sql, job.tenantId, async (tx) => {
     const [r] = await tx<SendRow[]>`
-      select m.id, m.status, m.body, m.source, m.conversation_version, m.conversation_id, c.connection_id,
+      select m.id, m.status, m.body, m.source, m.type, m.purpose, m.template, m.conversation_version, m.conversation_id, c.connection_id,
              c.control_mode, c.version as current_version,
              w.status as connection_status, w.is_mock, w.phone_number_id,
              ct.wa_id, ct.opted_out_at,
@@ -87,7 +90,10 @@ export async function sendMessage(
     return fail("NOT_CONNECTED", "WhatsApp is not connected.");
   if (row.is_mock !== deps.mock)
     return fail("MOCK_MISMATCH", "Mock connection in a non-mock worker.");
-  if (row.opted_out_at) return fail("OPTED_OUT", "This contact has opted out.");
+  // Never message an opted-out contact — except the one confirmation of their STOP.
+  if (row.opted_out_at && row.purpose !== "opt_out_confirmation") {
+    return fail("OPTED_OUT", "This contact has opted out.");
+  }
   if (!row.wa_id) {
     return fail(
       "NO_PHONE",
@@ -105,10 +111,18 @@ export async function sendMessage(
   }
 
   try {
-    const { waMessageId } = await graph.sendText(token, row.phone_number_id, {
-      to: row.wa_id,
-      body: row.body,
-    });
+    const tpl = row.type === "template" ? row.template : null;
+    if (row.type === "template" && !isTemplate(tpl)) {
+      return fail("BAD_TEMPLATE", "Template details are missing.");
+    }
+    const { waMessageId } = isTemplate(tpl)
+      ? await graph.sendTemplate(token, row.phone_number_id, {
+          to: row.wa_id,
+          name: tpl.name,
+          language: tpl.language,
+          params: tpl.params,
+        })
+      : await graph.sendText(token, row.phone_number_id, { to: row.wa_id, body: row.body });
     await withTenant(
       sql,
       job.tenantId,
@@ -181,4 +195,16 @@ export async function sendMessage(
     }
     return fail(e.code ?? e.kind.toUpperCase(), e.title);
   }
+}
+
+function isTemplate(
+  t: SendRow["template"],
+): t is { name: string; language: string; params: string[] } {
+  return (
+    !!t &&
+    typeof t.name === "string" &&
+    typeof t.language === "string" &&
+    Array.isArray(t.params) &&
+    t.params.every((p) => typeof p === "string")
+  );
 }

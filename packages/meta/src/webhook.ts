@@ -18,6 +18,9 @@ export const SUBSCRIBED_FIELDS = [
   "history",
   "smb_app_state_sync",
   "account_update",
+  // Phase 7: marketing stop/resume from the customer, and template review results.
+  "user_preferences",
+  "message_template_status_update",
 ] as const;
 export type SubscribedField = (typeof SUBSCRIBED_FIELDS)[number];
 
@@ -154,6 +157,20 @@ export type NormalizedEvent =
       event: string;
       reason: string | null;
       initiatedBy: string | null;
+    }
+  | {
+      kind: "marketing_preference";
+      user: UserRef;
+      stopped: boolean;
+      timestamp: Date | null;
+    }
+  | {
+      kind: "template_status";
+      templateId: string | null;
+      name: string | null;
+      language: string | null;
+      status: string;
+      reason: string | null;
     }
   | { kind: "unsupported"; field: string; detail: string };
 
@@ -370,6 +387,59 @@ function normalizeAccountUpdate(value: Record<string, unknown>): NormalizedEvent
   ];
 }
 
+// user_preferences: { user_preferences: [{ wa_id, user_id?, category: "marketing_messages",
+// value: "stop" | "resume", timestamp }] }. Being rolled out by Meta; parsed leniently.
+function normalizeUserPreferences(value: Record<string, unknown>): NormalizedEvent[] {
+  return arr(value.user_preferences)
+    .map(obj)
+    .map((p): NormalizedEvent => {
+      const user: UserRef = {
+        bsuid: str(p.user_id),
+        waId: str(p.wa_id),
+        name: null,
+        username: null,
+      };
+      const v = str(p.value)?.toLowerCase();
+      if (str(p.category) !== "marketing_messages" || (v !== "stop" && v !== "resume")) {
+        return {
+          kind: "unsupported",
+          field: "user_preferences",
+          detail: `${str(p.category)}:${v}`,
+        };
+      }
+      if (!hasIdentity(user)) {
+        return { kind: "unsupported", field: "user_preferences", detail: "no user id" };
+      }
+      return {
+        kind: "marketing_preference",
+        user,
+        stopped: v === "stop",
+        timestamp: toDate(p.timestamp),
+      };
+    });
+}
+
+// message_template_status_update: { event, message_template_id, message_template_name,
+// message_template_language, reason }.
+function normalizeTemplateStatus(value: Record<string, unknown>): NormalizedEvent[] {
+  const event = str(value.event);
+  if (!event)
+    return [{ kind: "unsupported", field: "message_template_status_update", detail: "no event" }];
+  return [
+    {
+      kind: "template_status",
+      templateId: str(value.message_template_id),
+      name: str(value.message_template_name),
+      language: str(value.message_template_language),
+      status: event
+        .toUpperCase()
+        .replace(/[^A-Z_]/g, "_")
+        .slice(0, 32),
+      reason: str(value.reason)?.slice(0, 100) ?? null,
+    },
+  ];
+}
+
 export function normalizeItem(item: Pick<WebhookItem, "field" | "value">): NormalizedEvent[] {
   switch (item.field) {
     case "messages":
@@ -382,6 +452,10 @@ export function normalizeItem(item: Pick<WebhookItem, "field" | "value">): Norma
       return normalizeStateSync(item.value);
     case "account_update":
       return normalizeAccountUpdate(item.value);
+    case "user_preferences":
+      return normalizeUserPreferences(item.value);
+    case "message_template_status_update":
+      return normalizeTemplateStatus(item.value);
     default:
       return [{ kind: "unsupported", field: item.field, detail: "field not handled" }];
   }

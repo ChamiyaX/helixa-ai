@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   MessageCircle,
   Settings,
+  UserPlus,
   Users,
   Workflow,
 } from "lucide-react";
@@ -33,7 +34,8 @@ export function TenantNav({ slug, canReadAudit }: { slug: string; canReadAudit: 
     { label: "WhatsApp", href: `${base}/whatsapp`, icon: MessageCircle },
     { label: "Assistant", href: `${base}/assistant`, icon: Bot },
     { label: "Knowledge", href: `${base}/knowledge`, icon: BookOpen },
-    { label: "Automation", icon: Workflow, soon: true },
+    { label: "Automation", href: `${base}/automation`, icon: Workflow },
+    { label: "Leads", href: `${base}/leads`, icon: UserPlus },
     { label: "Team", href: `${base}/members`, icon: Users },
     { label: "Usage & billing", icon: CreditCard, soon: true },
     { label: "Audit log", href: `${base}/audit`, icon: ClipboardList, visible: canReadAudit },

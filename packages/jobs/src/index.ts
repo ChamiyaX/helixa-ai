@@ -11,6 +11,7 @@ export const QUEUES = [
   "connections",
   "knowledge",
   "ai",
+  "automation",
   "maintenance",
 ] as const;
 export type QueueName = (typeof QUEUES)[number];
@@ -38,6 +39,15 @@ export type JobMap = {
    * kept in Redis after it finishes.
    */
   "ai.test": { tenantId: string; userId: string; question: string; requestId: string };
+  /**
+   * Phase 7: run automation for one customer message (opt-out/in, lead answers,
+   * welcome, keywords, out-of-hours), then decide whether the AI may answer.
+   */
+  "automation.inbound": { tenantId: string; messageId: string };
+  /** Send one due follow-up (re-checked under its row lock). */
+  "automation.followup": { tenantId: string; followUpId: string };
+  /** Refresh the connection's message templates from Meta. */
+  "templates.sync": { tenantId: string; connectionId: string; requestId?: string };
   "maintenance.sweep": Record<string, never>;
 };
 export type JobName = keyof JobMap;
@@ -53,6 +63,9 @@ export const QUEUE_FOR: Record<JobName, QueueName> = {
   "knowledge.cleanup": "knowledge",
   "ai.reply": "ai",
   "ai.test": "ai",
+  "automation.inbound": "automation",
+  "automation.followup": "automation",
+  "templates.sync": "automation",
   "maintenance.sweep": "maintenance",
 };
 
@@ -80,6 +93,12 @@ export function jobIdFor<K extends JobName>(name: K, data: JobMap[K]): string | 
       return `ai-${d.messageId}`;
     case "ai.test":
       return `aitest-${d.requestId}`;
+    case "automation.inbound":
+      return `auto-${d.messageId}`;
+    case "automation.followup":
+      return `fu-${d.followUpId}`;
+    case "templates.sync":
+      return `tsync-${d.connectionId}-${d.requestId ?? "auto"}`;
     default:
       return undefined;
   }
@@ -117,6 +136,25 @@ export const JOB_OPTIONS: Record<JobName, JobsOptions> = {
     backoff: { type: "exponential", delay: 5000 },
   },
   "ai.test": { attempts: 1, removeOnComplete: true, removeOnFail: true },
+  // Failed jobs are dropped after 10 minutes so the sweeper can queue them again.
+  "automation.inbound": {
+    removeOnComplete: { age: 3600, count: 1000 },
+    removeOnFail: { age: 600 },
+    attempts: 3,
+    backoff: { type: "exponential", delay: 2000 },
+  },
+  "automation.followup": {
+    removeOnComplete: { age: 3600, count: 1000 },
+    removeOnFail: { age: 600 },
+    attempts: 3,
+    backoff: { type: "exponential", delay: 5000 },
+  },
+  "templates.sync": {
+    removeOnComplete: { age: 300 },
+    removeOnFail: { age: 600 },
+    attempts: 2,
+    backoff: { type: "exponential", delay: 10_000 },
+  },
   "maintenance.sweep": { removeOnComplete: true, removeOnFail: { count: 100 }, attempts: 1 },
 };
 

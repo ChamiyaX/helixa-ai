@@ -208,6 +208,68 @@ export class GraphClient {
     return typeof json.request_id === "string" ? json.request_id : null;
   }
 
+  /**
+   * All message templates of a Messaging account (GET /<WABA_ID>/message_templates,
+   * cursor-paged). Templates are created and approved in WhatsApp Manager.
+   */
+  async listTemplates(token: string, accountId: string, maxPages = 20): Promise<MetaTemplate[]> {
+    const out: MetaTemplate[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < maxPages; page++) {
+      const query: Record<string, string> = {
+        fields: "id,name,language,status,category,parameter_format,components",
+        limit: "100",
+      };
+      if (after) query.after = after;
+      const json = await this.request("GET", `${encodeURIComponent(accountId)}/message_templates`, {
+        token,
+        query,
+      });
+      for (const t of Array.isArray(json.data) ? json.data : []) {
+        const parsed = parseTemplate(t as Json);
+        if (parsed) out.push(parsed);
+      }
+      const paging = (json.paging ?? {}) as Json;
+      const cursors = (paging.cursors ?? {}) as Json;
+      after =
+        typeof paging.next === "string" && typeof cursors.after === "string" ? cursors.after : null;
+      if (!after) break;
+    }
+    return out;
+  }
+
+  /** Send an approved template with positional body parameters. */
+  async sendTemplate(
+    token: string,
+    phoneNumberId: string,
+    message: { to: string; name: string; language: string; params: string[] },
+  ): Promise<{ waMessageId: string }> {
+    const json = await this.request("POST", `${encodeURIComponent(phoneNumberId)}/messages`, {
+      token,
+      body: {
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: message.to,
+        type: "template",
+        template: {
+          name: message.name,
+          language: { code: message.language },
+          ...(message.params.length
+            ? {
+                components: [
+                  {
+                    type: "body",
+                    parameters: message.params.map((text) => ({ type: "text", text })),
+                  },
+                ],
+              }
+            : {}),
+        },
+      },
+    });
+    return { waMessageId: messageIdOf(json) };
+  }
+
   async sendText(
     token: string,
     phoneNumberId: string,
@@ -223,12 +285,73 @@ export class GraphClient {
         text: { body: message.body, preview_url: message.previewUrl ?? false },
       },
     });
-    const first = (Array.isArray(json.messages) ? json.messages[0] : undefined) as Json | undefined;
-    const id = first?.id;
-    if (typeof id !== "string" || !id) {
-      // Meta accepted the request but we cannot tell which message it created.
-      throw new GraphApiError("ambiguous", 200, null, null, "No message ID returned.");
-    }
-    return { waMessageId: id };
+    return { waMessageId: messageIdOf(json) };
   }
+}
+
+function messageIdOf(json: Json): string {
+  const first = (Array.isArray(json.messages) ? json.messages[0] : undefined) as Json | undefined;
+  const id = first?.id;
+  if (typeof id !== "string" || !id) {
+    // Meta accepted the request but we cannot tell which message it created.
+    throw new GraphApiError("ambiguous", 200, null, null, "No message ID returned.");
+  }
+  return id;
+}
+
+export type MetaTemplate = {
+  id: string | null;
+  name: string;
+  language: string;
+  category: "UTILITY" | "MARKETING" | "AUTHENTICATION" | "UNKNOWN";
+  status: string;
+  body: string;
+  /** Number of positional {{n}} body parameters. */
+  paramCount: number;
+  /** False when it needs values we cannot fill (media header, header/button variables, named params). */
+  supported: boolean;
+};
+
+const CATEGORIES = new Set(["UTILITY", "MARKETING", "AUTHENTICATION"]);
+
+/** Lenient parse of one template object; null if it has no usable name/language. */
+export function parseTemplate(t: Json): MetaTemplate | null {
+  const name = typeof t.name === "string" ? t.name : "";
+  const language = typeof t.language === "string" ? t.language : "";
+  if (!/^[a-z0-9_]+$/.test(name) || name.length > 512) return null;
+  if (!/^[A-Za-z]{2,3}(_[A-Za-z0-9]{2,8})?$/.test(language)) return null;
+  const category = String(t.category ?? "").toUpperCase();
+  const status = String(t.status ?? "UNKNOWN")
+    .toUpperCase()
+    .replace(/[^A-Z_]/g, "_")
+    .slice(0, 32);
+  const components = Array.isArray(t.components) ? (t.components as Json[]) : [];
+  let body = "";
+  let supported = String(t.parameter_format ?? "POSITIONAL").toUpperCase() !== "NAMED";
+  for (const c of components) {
+    const type = String(c.type ?? "").toUpperCase();
+    const text = typeof c.text === "string" ? c.text : "";
+    if (type === "BODY") body = text;
+    else if (type === "HEADER") {
+      const format = String(c.format ?? "TEXT").toUpperCase();
+      if (format !== "TEXT" || /\{\{[^}]+\}\}/.test(text)) supported = false;
+    } else if (type === "BUTTONS") {
+      const buttons = Array.isArray(c.buttons) ? (c.buttons as Json[]) : [];
+      if (buttons.some((b) => /\{\{[^}]+\}\}/.test(String(b.url ?? "")))) supported = false;
+    }
+  }
+  const positions = [...body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1]));
+  if (/\{\{\s*[^\d\s}][^}]*\}\}/.test(body)) supported = false;
+  const paramCount = positions.length ? Math.max(...positions) : 0;
+  if (paramCount > 20) supported = false;
+  return {
+    id: typeof t.id === "string" ? t.id.slice(0, 64) : null,
+    name,
+    language,
+    category: (CATEGORIES.has(category) ? category : "UNKNOWN") as MetaTemplate["category"],
+    status: status || "UNKNOWN",
+    body: body.slice(0, 1024),
+    paramCount: Math.min(paramCount, 20),
+    supported,
+  };
 }

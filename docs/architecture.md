@@ -57,7 +57,7 @@ Dependency rule: `apps/*` may depend on any package. Packages depend only on `co
 | `ai` (`ai.reply`, `ai.test`) | webhook processor, sweeper, test console | Decide and send an AI reply, or hand over (see §12); test-console questions |
 | `whatsapp.send` | AI / agent / automation | Outbound sends with rate limiting (20 msg/s per coexistence number) |
 | `knowledge` (`knowledge.index`, `knowledge.cleanup`) | knowledge server actions, sweeper | Download → checksum → scan → parse or crawl → chunk → embed → replace chunks; remove deleted files from Storage |
-| `automation.schedule` | automation rules | Follow-ups, out-of-hours replies |
+| `automation` (`automation.inbound`, `automation.followup`, `templates.sync`) | webhook processor, scheduler, sweeper, Automation page | Per-message automation pipeline, due follow-ups, template sync (see §13) |
 | `maintenance` | cron | Token health checks, retention purges, usage rollups |
 
 Each job carries `tenantId`. Workers run tenant work inside `withTenant(tenantId, fn)`, which opens a transaction as the `helixa_worker` role and runs `SET LOCAL app.tenant_id`, so RLS applies to workers too.
@@ -154,3 +154,11 @@ Section 5.2 was the plan; this is what runs.
 6. **Errors:** retryable provider errors are retried (3 attempts); the final attempt, or a non-retryable error (quota, auth), hands over with an `AI_*` code.
 
 The test console calls `ai.test` through `runJobAndWait` (BullMQ QueueEvents, 60 s timeout): the same decision path, nothing sent, usage recorded as `test`.
+
+## 13. As built in Phase 7 (automation)
+1. **Trigger:** after the webhook transaction commits, every inbound customer message enqueues `automation.inbound` (job id `auto-<message id>`) instead of `ai.reply`.
+2. **Pipeline** (one transaction, per-conversation advisory lock): STOP/START → stop if opted out → active lead question → welcome → keyword rule → out-of-hours reply → AI gate (`ai_active_when` and business hours) → `automation_runs` row `inbound:<message>` with `ai_allowed`. After commit: `message.send` for anything created, then `ai.reply` if allowed. `ai.reply` refuses to answer a message without an allowing inbound run, so the AI can never answer around automation.
+3. **Follow-ups:** `schedule_follow_up` stores a `scheduled_messages` row and enqueues `automation.followup` delayed to `send_at` (job id `fu-<id>`). When due, `app.claim_follow_up` locks the row and re-checks status, opt-out, consent, template status, marketing stop and the 24-hour window, then creates the message or marks it skipped with a reason.
+4. **Templates:** `templates.sync` pages through `GET /<WABA>/message_templates` and upserts; `message_template_status_update` webhooks update status. Sends use `type: template` with positional body parameters.
+5. **Marketing preferences:** `user_preferences` webhooks (`marketing_messages` stop/resume) update existing contacts and cancel scheduled MARKETING follow-ups.
+6. **Recovery:** `app.automation_due_work` (in the sweeper) finds inbound messages 1–30 minutes old without a decision and due follow-ups still scheduled, and re-queues them; failed jobs are kept 10 minutes so the same job id can be re-added.

@@ -44,6 +44,40 @@ export function mockSignupIds() {
   return { accountId, phoneNumberId: `${accountId}01`, businessId: mockId(15) };
 }
 
+/** The mock account's templates (as if created and reviewed in WhatsApp Manager). */
+export const MOCK_TEMPLATES = [
+  {
+    id: "900000000000001",
+    name: "order_follow_up",
+    language: "en",
+    status: "APPROVED",
+    category: "UTILITY",
+    parameter_format: "POSITIONAL",
+    components: [{ type: "BODY", text: "Hi {{1}}, just checking in about your enquiry: {{2}}." }],
+  },
+  {
+    id: "900000000000002",
+    name: "seasonal_offer",
+    language: "en",
+    status: "APPROVED",
+    category: "MARKETING",
+    parameter_format: "POSITIONAL",
+    components: [
+      { type: "BODY", text: "Hello {{1}}! Our seasonal offer is on this week." },
+      { type: "FOOTER", text: "Reply STOP to opt out" },
+    ],
+  },
+  {
+    id: "900000000000003",
+    name: "pending_review",
+    language: "si",
+    status: "PENDING",
+    category: "UTILITY",
+    parameter_format: "POSITIONAL",
+    components: [{ type: "BODY", text: "Pending template (mock)." }],
+  },
+];
+
 export function createMockGraphFetch(options: { onSend?: (send: MockSend) => void } = {}) {
   const mockFetch = async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
@@ -89,6 +123,8 @@ export function createMockGraphFetch(options: { onSend?: (send: MockSend) => voi
       return json(200, { data: [{ id: `${id}01` }] });
     }
     if (edge === "subscribed_apps") return json(200, { success: true });
+    if (method === "GET" && edge === "message_templates")
+      return json(200, { data: MOCK_TEMPLATES });
     if (method === "POST" && edge === "smb_app_data") {
       return json(200, { messaging_product: "whatsapp", request_id: `mock-req-${mockId(8)}` });
     }
@@ -99,7 +135,16 @@ export function createMockGraphFetch(options: { onSend?: (send: MockSend) => voi
       }
       if (to.endsWith("9991")) return graphError(500, 131000, "Something went wrong (mock).");
       const waMessageId = `wamid.MOCK${randomBytes(12).toString("hex").toUpperCase()}`;
-      const text = (body.text as { body?: string } | undefined)?.body ?? "";
+      const template = body.template as { name?: string } | undefined;
+      if (
+        template &&
+        !MOCK_TEMPLATES.some((t) => t.name === template.name && t.status === "APPROVED")
+      ) {
+        return graphError(400, 132001, "Template name does not exist in the translation (mock).");
+      }
+      const text = template
+        ? `[template ${template.name}]`
+        : ((body.text as { body?: string } | undefined)?.body ?? "");
       options.onSend?.({ phoneNumberId: id, to, body: text, waMessageId });
       return json(200, {
         messaging_product: "whatsapp",
@@ -229,4 +274,24 @@ export function mockAccountUpdateWebhook(a: { accountId: string; event: string; 
       },
     ],
   };
+}
+
+export function mockUserPreferencesWebhook(a: {
+  accountId: string;
+  phoneNumberId: string;
+  who: Who;
+  value: "stop" | "resume";
+}) {
+  return envelope(a.accountId, a.phoneNumberId, "user_preferences", {
+    user_preferences: [
+      {
+        wa_id: a.who.waId,
+        user_id: a.who.bsuid,
+        detail: `User requested to ${a.value} marketing messages`,
+        category: "marketing_messages",
+        value: a.value,
+        timestamp: Number(now()),
+      },
+    ],
+  });
 }

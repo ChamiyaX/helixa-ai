@@ -1,6 +1,6 @@
 # Helixa AI — Implementation Roadmap
 
-_Last updated: 2026-12-05 (Phase 5)_
+_Last updated: 2026-12-05 (Phase 7)_
 
 ## Status
 | Phase | Name | Status |
@@ -12,7 +12,7 @@ _Last updated: 2026-12-05 (Phase 5)_
 | 4 | Conversation inbox | ✅ Done locally (2026-12-04), against the local WhatsApp mock. CI runs on next push |
 | 5 | Knowledge base | ✅ Done locally (2026-12-05) with **labelled MOCK embeddings** until B8 (OpenAI key). CI runs on next push |
 | 6 | AI engine | ✅ Done locally (2026-12-05) with the **labelled MOCK assistant and embeddings**. Real-model evaluation waits for B8. CI runs on next push |
-| 7 | Automation | Not started |
+| 7 | Automation | ✅ Done locally (2026-12-05), against the local WhatsApp mock. Templates and marketing opt-out webhooks need live verification (B12). CI runs on next push |
 | 8 | SaaS plans & admin | Not started |
 | 9 | Production hardening | Not started |
 
@@ -28,6 +28,7 @@ _Last updated: 2026-12-05 (Phase 5)_
 | B7 | Public domain + VPS for the HTTPS webhook URL | You | Phase 3 live |
 | B11 | Live Phase 3 verification with a real number (checklist under Phase 3) | You + us | Marking Phase 3 done |
 | B8 | OpenAI API account (then set `OPENAI_API_KEY`, `AI_USE_MOCK=false` on the worker, re-index, and run `npm run eval -w @helixa/ai`) | You | Real embeddings (Phase 5); real AI replies and the real-model evaluation (Phase 6) |
+| B12 | Live check of Phase 7 Meta features with a real number: template sync and template sends, `message_template_status_update` and `user_preferences` webhooks (subscribe both fields; `user_preferences` is being rolled out gradually) | You + us | Relying on templates and marketing opt-outs in production |
 | B9 | Payment gateway choice | You | Phase 8 real payments (the manual provider works until then) |
 | B10 | Legal/privacy review (Sri Lanka PDPA, terms, privacy policy) | You | Launch |
 
@@ -262,6 +263,38 @@ Provider abstraction; language detection (Sinhala script range U+0D80–U+0DFF; 
 ## Phase 7 — Automation
 Business hours; out-of-hours replies; welcome messages; keyword triggers; lead capture; consented follow-ups; opt-out (STOP); templates; retries and dedupe.
 **AC:** never messages an opted-out contact; scheduling is idempotent.
+
+**Status: done locally (2026-12-05)**, against the labelled local WhatsApp mock. Template sync and template sends, and the `user_preferences` / `message_template_status_update` webhooks, are built from Meta's reference pages (checked 2026-12-05) but have **not** been exercised against the real API (B12). Helixa does not claim legal compliance: it records consent and opt-outs and enforces them; the business remains responsible for obtaining permission (B10).
+
+**Delivered**
+- `packages/core`: business hours (`hours.ts`: weekly ranges per day, closed dates, IANA time zones, `isOpen` / `nextOpening` / `closedSince`, DST-safe `zonedInstant`) and automation rules (`automation.ts`: STOP/START phrases incl. Sinhala, whole-message only; keyword matching; rule and lead-field schemas; answer validation; `{{placeholder}}` rendering).
+- Migration `20261208100000_phase7_automation.sql`: `automation_settings` (everything off by default), `keyword_rules`, `leads`, `contact_consents` (append-only ledger), `whatsapp_templates`, `scheduled_messages`, `automation_runs` (unique dedupe key), contact consent columns, message `purpose` / `template`; worker functions that re-check opt-out and the 24-hour window under row locks; audited user RPCs.
+- Worker: the webhook now enqueues `automation.inbound` (one job per message), which runs, under a per-conversation lock: **STOP/START (always on, even with automation off)** → nothing more for an opted-out customer → an active lead question → welcome (first message ever) → keyword rule (AI control only) → out-of-hours reply (once per closed period) → `ai_active_when` gate → records the decision and only then enqueues `ai.reply`. `automation.followup` (send-time re-check in `app.claim_follow_up`), `templates.sync`, Meta `marketing_preference` and `template_status` webhook events, sweeper for lost jobs.
+- Send worker: an opted-out contact can only receive the single opt-out confirmation; templates go through `sendTemplate`.
+- Web: **Automation** page (settings and hours editor, keyword rules, lead questions, templates with sync, recent activity; supervisors+ edit, others read), **Leads** page (status changes), inbox: consent badge, record opt-out, record/withdraw follow-up consent, schedule and cancel follow-ups, purpose labels on automated messages, new thread events. Audit categories Automation, Follow-ups, Contacts, Leads.
+
+**Safeguards (what "no unsolicited messages" means here)**
+- Opt-out is checked in the database function that creates each automated message, in `app.claim_follow_up` at send time, and again in the send worker — three independent checks. Opting out cancels scheduled follow-ups and abandons lead questions.
+- Free text only inside the 24-hour customer service window; outside it only an **approved** template, and only with **recorded follow-up consent**; MARKETING templates are blocked for customers who stopped marketing messages (Meta `user_preferences`). Status, consent and window are re-checked when the follow-up is due.
+- At most 5 scheduled follow-ups per conversation; a customer reply cancels follow-ups marked "cancel if they reply".
+- Idempotency: one `automation.inbound` decision per message (`automation_runs` unique key), one welcome per contact, one out-of-hours reply per closed period, follow-ups keyed by a client request key (double clicks and retries schedule once), one send per follow-up.
+
+**Result (2026-12-05, local Windows + Docker Desktop)**
+| Check | Result |
+|---|---|
+| Prettier, ESLint, TypeScript (9 workspaces) | ✅ clean |
+| Unit tests (core 53 incl. hours and automation; meta 41 incl. templates and new webhook fields) | ✅ all passed |
+| pgTAP | ✅ 350 assertions passed (79 new: RLS and isolation for every new table, RPC permissions and validation, opt-out blocks every automated path, follow-up idempotency and limits, consent ledger append-only, template checks, send-time re-checks, sweeper) |
+| Integration | ✅ 81 passed (web 22 + worker 59; 1 skipped without ClamAV) — 12 new: opt-out blocks every path, welcome once, keyword rule, out-of-hours once per closed period, AI gate, idempotent jobs, lead questions, template sync, idempotent follow-ups sent once, template + consent + marketing stop by webhook, send-time re-checks, sweeper |
+| Playwright e2e (from a freshly reset database) | ✅ 19 passed (2 new: owner sets up automation, welcome and keyword replies, schedule and cancel a follow-up, STOP honoured in the inbox, audit; agents read only) |
+| Builds | ✅ |
+
+**Deliberate Phase 7 scope decisions**
+- One opening range per day in the editor (the data model allows up to 4).
+- Templates: body parameters by position only; templates with NAMED parameters, media headers or button variables are listed as "not supported here".
+- No bulk campaigns or broadcasts: follow-ups are per conversation, scheduled by a person.
+- Lead questions start from a keyword rule ("Start lead questions"); the AI does not start them.
+- Meta's Marketing Messages API changes (announced for 2027-10-13) are not handled yet; re-check before then.
 
 ## Phase 8 — Plans & admin
 Plans and limits enforced server-side; subscription lifecycle; `PaymentProvider` + manual provider; usage reports (AI, WhatsApp and storage separate); Meta billing explanation per tenant; platform admin area (MFA, tenants, suspend/reactivate, health, queues, webhook inspector, support grants).

@@ -105,5 +105,14 @@ Supabase Auth with HTTP-only cookies via `@supabase/ssr`. Email verification is 
 - **Test console:** knowledge managers only; 20 questions per user per 10 minutes; nothing is sent; the job is removed from Redis as soon as it finishes.
 - The MOCK assistant is refused in staging/production (same switch as mock embeddings) and labelled wherever it appears.
 
+## 8f. Controls added in Phase 7 (automation)
+- **Opt-out wins everywhere:** STOP (whole message, English or Sinhala) opts the contact out immediately, even with automation off, and they get exactly one confirmation. `app.automation_message`, `app.claim_follow_up` and the send worker each refuse messages to an opted-out contact (the confirmation is the only exception, by purpose). Opting out cancels follow-ups and lead questions. Tested at the database, worker and browser level.
+- **No unsolicited messages:** free text only inside the 24-hour window; templates only if approved and the customer's follow-up consent is recorded; MARKETING templates blocked after a Meta marketing stop. Everything is re-checked under a row lock when a follow-up is due.
+- **Consent ledger:** `contact_consents` is append-only (updates and deletes blocked by trigger); every opt-out, opt-in and consent change records who/what and the source. Team-recorded consent needs a note (supervisor+). Helixa records consent; it does not verify it, and does not claim legal compliance.
+- **Abuse limits:** 50 keyword rules, 5 scheduled follow-ups per conversation, 3 invalid lead answers before giving up, lead answers length-limited and validated.
+- **Idempotency and dedupe:** unique keys on automation decisions, welcome, out-of-hours replies and follow-up request keys; BullMQ job ids; the sweeper re-queues lost jobs without duplicating.
+- **Webhooks:** `user_preferences` changes apply only to existing contacts in the workspace that owns the number; template status updates only touch that workspace's templates.
+- **Roles:** supervisors+ change automation and record consent; agents can schedule follow-ups and record opt-outs; all changes are audited.
+
 ## 9. Incident response (outline, completed in Phase 9)
 Detect (alerts) → contain (suspend tenant, revoke tokens, rotate secrets) → assess → notify affected tenants → post-mortem.

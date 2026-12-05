@@ -26,7 +26,7 @@ WhatsApp in development uses the labelled **local mock**: connect a mock number 
 ## 2b. WhatsApp production configuration (Phase 3)
 - **Web env:** `META_APP_ID`, `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `META_EMBEDDED_SIGNUP_CONFIG_ID`, `META_GRAPH_API_VERSION`, `META_EMBEDDED_SIGNUP_VERSION=v5`, `REDIS_URL`, `META_USE_MOCK=false`.
 - **Worker env:** `META_APP_ID`, `META_APP_SECRET`, `META_GRAPH_API_VERSION`, `REDIS_URL`, `WORKER_DATABASE_URL` (the worker login role below), `ENCRYPTION_KEK_BASE64`, `ENCRYPTION_KEK_VERSION`, `APP_URL`. The web app must **not** get the KEK.
-- **Meta App Dashboard → WhatsApp → Configuration:** callback URL `https://<app-domain>/api/webhooks/meta`, the same verify token, and subscribe `messages`, `account_update`, `history`, `smb_app_state_sync`, `smb_message_echoes`.
+- **Meta App Dashboard → WhatsApp → Configuration:** callback URL `https://<app-domain>/api/webhooks/meta`, the same verify token, and subscribe `messages`, `account_update`, `history`, `smb_app_state_sync`, `smb_message_echoes`, and (Phase 7) `message_template_status_update` and `user_preferences`.
 - **Facebook Login for Business:** add the app domain to Allowed domains and Valid OAuth redirect URIs; create the Embedded Signup configuration and put its ID in `META_EMBEDDED_SIGNUP_CONFIG_ID`.
 - **KEK:** generate with `openssl rand -base64 32`, one per environment, stored only in the worker's secret store. **Rotation:** set the new key as `ENCRYPTION_KEK_BASE64` with `ENCRYPTION_KEK_VERSION` + 1, move the old one to `ENCRYPTION_KEK_PREVIOUS="<old version>:<old key>"`, deploy, re-encrypt stored credentials with `reencrypt()` (a CLI for this is still TODO), then remove the old key.
 - **Redis:** persistence (AOF) on, password/TLS (`rediss://`), not exposed publicly.
@@ -45,6 +45,12 @@ WhatsApp in development uses the labelled **local mock**: connect a mock number 
 - **Prices** in `packages/ai/src/pricing.ts` were checked on 2026-12-05 against OpenAI's model pages; re-check before relying on cost estimates and update the table (unknown models record a null cost).
 - **OpenAI project:** set a monthly spend limit. A quota error makes every AI reply hand over to humans (no customer is left unanswered silently) — watch for `AI_QUOTA` in the assistant's recent decisions.
 - The `ai` queue runs at most 4 jobs at once per worker; scale workers for more throughput.
+
+## 2e. Automation (Phase 7)
+- No new environment variables. The worker needs the `automation` queue (same Redis).
+- Subscribe the two extra webhook fields above. `user_preferences` is being rolled out by Meta gradually; until it arrives, marketing stops are only what customers send as STOP.
+- Templates are created and approved in WhatsApp Manager, then synced from the Automation page.
+- Each workspace sets its time zone (Settings) before using business hours.
 
 ### Hosted Supabase project checklist (staging/production)
 - Apply migrations: `npx supabase link --project-ref <ref>` then `npx supabase db push`.

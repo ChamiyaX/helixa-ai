@@ -102,7 +102,7 @@ Meta charges are **not** stored as Helixa revenue. `tenant_settings.meta_billing
 | `knowledge_chunks` | `document_id`, `source_id`, `content`, `tsv` tsvector ('simple' config), `embedding vector(N)`, `metadata`. HNSW index on embedding; `ON DELETE CASCADE` from sources |
 
 ### 4.6 Automation (Phase 7)
-`automation_rules` (type, enabled, config jsonb), `scheduled_jobs` (rule, contact, run_at, status, dedupe_key), `lead_fields`, `leads`, `notifications`.
+As built: see 4.13.
 
 ## 4.7 Implemented in Phase 1
 Migrations: `supabase/migrations/20261204100000_foundation_schema.sql` (tables, helpers, RLS, grants) and `20261204100100_tenancy_rpcs.sql` (RPCs).
@@ -219,6 +219,32 @@ Migration `20261207100000_phase6_ai.sql`.
 | `app.ai_month_usage(tenant)` | members, worker (RLS) | month in the workspace time zone |
 | `app.ai_handover(conversation, version, reason, notice?)` | worker | same lock/version guard as `app.ai_begin_reply`; switches to human control, records the event, optionally queues a fixed `system` notice (24 h window only) |
 | `app.ai_due_work()` | worker | latest customer message (1–30 min old) of AI-controlled conversations with no AI decision |
+
+## 4.13 Added in Phase 7
+Migration `20261208100000_phase7_automation.sql`. Members read every table below (RLS); writes go through audited RPCs or the worker (tenant-bound).
+
+| Table | Notes |
+|---|---|
+| `automation_settings` | one row per workspace: `enabled` and every feature off by default; welcome and out-of-hours text; `business_hours` jsonb (validated by `app.valid_business_hours`), `closures` date[]; `ai_active_when` always/outside_hours/business_hours; lead capture (`lead_fields` validated by `app.valid_lead_fields`, intro, done message, ask consent); `followups_enabled` |
+| `keyword_rules` | name, keywords (STOP/START reserved), action reply/handover/reply_and_handover/start_lead, reply, enabled, position; at most 50 per workspace |
+| `leads` | contact, conversation, status new/qualified/won/lost, `answers`, `fields` snapshot, capture state (collecting/awaiting_consent/complete/abandoned, step, invalid attempts); one active capture per conversation |
+| `contacts` | adds `follow_up_consent_at`, `marketing_opted_out_at` |
+| `contact_consents` | **append-only** ledger: purpose all_messages/follow_up/marketing, granted, source customer_keyword/lead_form/team/meta_preferences, actor, note/evidence |
+| `whatsapp_templates` | synced from Meta: name, language, category, status, body, `param_count`, `supported`; unique per connection, name and language |
+| `messages` | adds `purpose` (opt_out_confirmation, opt_in_confirmation, welcome, out_of_hours, keyword, lead, follow_up) and `template` (outbound only) |
+| `scheduled_messages` | follow-ups: kind text/template, `send_at`, status scheduled/sent/cancelled/skipped with `reason`, `cancel_on_reply`, `message_id`; unique `(tenant_id, request_key)` |
+| `automation_runs` | one row per automated decision, unique `(tenant_id, dedupe_key)` (e.g. `inbound:<message>`, `welcome:<contact>`, `ooh:<conversation>:<closed since>`); `ai_allowed` on inbound runs gates the AI |
+| `conversation_events.kind` | adds `keyword_handover`, `opted_out`, `opted_in` |
+
+| Function | Who | Notes |
+|---|---|---|
+| `update_automation_settings`, `update_lead_capture`, `save_keyword_rule`, `delete_keyword_rule` | owner/admin/supervisor | audited |
+| `mark_contact_opted_out(contact, note)` | agent+ | audited; cancels follow-ups |
+| `record_follow_up_consent(contact, granted, note)` | supervisor+ | note required when granting; audited; ledger row |
+| `update_lead_status` | agent+ | audited |
+| `schedule_follow_up(...)`, `cancel_follow_up` | agent+ (cancel: supervisor+ or the creator) | idempotent by request key; checks opt-out, window/template/consent at scheduling time |
+| `app.automation_message`, `app.automation_handover`, `app.claim_follow_up`, `app.worker_set_opt_out`, `app.worker_set_follow_up_consent`, `app.worker_set_marketing_preference`, `app.automation_due_work` | worker | opt-out and window checks under row locks; `claim_follow_up` re-checks everything at send time |
+| `app.ai_due_work` | worker | now also requires an inbound automation decision with `ai_allowed` |
 
 ## 5. Data lifecycle & retention (defaults, configurable per plan)
 | Data | Retention | Deletion |

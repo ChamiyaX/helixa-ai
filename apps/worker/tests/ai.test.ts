@@ -25,6 +25,7 @@ import { createSql, withTenant } from "../src/db";
 import { createLogger } from "../src/logger";
 import type { Deps } from "../src/deps";
 import { aiReply, aiTest, type AiDeps } from "../src/processors/ai-reply";
+import { automationInbound } from "../src/processors/automation";
 import { finalizeConnection } from "../src/processors/connection";
 import { ingestWebhook } from "../src/processors/ingest";
 import { indexKnowledgeSource } from "../src/processors/knowledge";
@@ -173,6 +174,10 @@ async function customerSays(w: Workspace, text: string, waId?: string) {
     ),
   );
   for (const id of ids) await processEvent(deps, id);
+  // Phase 7: automation runs first (off here) and clears the message for the AI.
+  for (const j of queued.filter((x) => x.name === "automation.inbound")) {
+    await automationInbound(deps, j.data as JobMap["automation.inbound"]);
+  }
   const job = queued.find((j) => j.name === "ai.reply")?.data as JobMap["ai.reply"] | undefined;
   if (!job) throw new Error("no ai.reply job was queued");
   return { job, waId: who };

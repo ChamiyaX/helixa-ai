@@ -187,6 +187,10 @@ export async function aiReply(
       select 1 from public.ai_usage_records
        where kind = 'reply' and trigger_message_id = ${messageId}
     `;
+    // Phase 7: automation decides first (opt-out, keywords, leads, business hours).
+    const [gate] = await tx<{ ai_allowed: boolean }[]>`
+      select ai_allowed from public.automation_runs where dedupe_key = ${`inbound:${messageId}`}
+    `;
     const recent = await tx<(MessageRow & { occurred_at: Date })[]>`
       select id, direction, source, type, body, occurred_at from public.messages
        where conversation_id = ${conversationId}
@@ -199,13 +203,22 @@ export async function aiReply(
        where conversation_id = ${conversationId} and language is not null
        order by created_at desc limit 1
     `;
-    return { config, conv, decided: !!decided, recent, previousLanguage: prev?.language ?? null };
+    return {
+      config,
+      conv,
+      decided: !!decided,
+      gate: gate?.ai_allowed ?? null,
+      recent,
+      previousLanguage: prev?.language ?? null,
+    };
   });
 
   const { config, conv } = state;
   if (!config?.enabled) return "skipped:disabled";
   if (!conv) return "skipped:no_conversation";
   if (state.decided) return "skipped:done";
+  if (state.gate === null) return "skipped:no_automation_decision";
+  if (!state.gate) return "skipped:automation";
   if (conv.control_mode !== "ai" || conv.status === "resolved") return "skipped:human";
   if (conv.opted_out) return "skipped:opted_out";
   if (!conv.recent) return "skipped:window_closed";
@@ -317,6 +330,7 @@ export async function aiReply(
         ? await tx<{ id: string }[]>`
             select id from public.messages
              where conversation_id = ${conversationId} and source = 'system' and status = 'pending'
+               and purpose is null
              order by created_at desc limit 1`
         : [];
       return { messageId: sys?.id ?? null };

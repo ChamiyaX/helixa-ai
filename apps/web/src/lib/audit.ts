@@ -35,6 +35,19 @@ export const ACTION_LABELS: Record<string, string> = {
   "assistant.updated": "Assistant settings changed",
   "assistant.enabled": "Assistant turned on",
   "assistant.disabled": "Assistant turned off",
+  "automation.updated": "Automation settings changed",
+  "automation.enabled": "Automation turned on",
+  "automation.disabled": "Automation turned off",
+  "automation.lead_capture_updated": "Lead questions changed",
+  "automation.rule_created": "Keyword rule added",
+  "automation.rule_updated": "Keyword rule changed",
+  "automation.rule_deleted": "Keyword rule deleted",
+  "followup.scheduled": "Follow-up scheduled",
+  "followup.cancelled": "Follow-up cancelled",
+  "contact.opted_out": "Contact opted out (recorded by the team)",
+  "contact.consent_recorded": "Follow-up consent recorded",
+  "contact.consent_withdrawn": "Follow-up consent withdrawn",
+  "lead.status_changed": "Lead status changed",
 };
 
 export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, string> = {
@@ -47,6 +60,10 @@ export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, strin
   conversation: "Conversations",
   knowledge: "Knowledge",
   assistant: "Assistant",
+  automation: "Automation",
+  followup: "Follow-ups",
+  contact: "Contacts & consent",
+  lead: "Leads",
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -64,6 +81,11 @@ const ASSISTANT_FIELD_LABELS: Record<string, string> = {
   instructions: "Instructions",
   weak_context_action: "When unsure",
   handover_message: "Handover message",
+  welcome: "Welcome message",
+  out_of_hours: "Out-of-hours message",
+  business_hours: "Business hours",
+  ai_active_when: "When the AI answers",
+  follow_ups: "Follow-ups",
 };
 
 function formatValue(field: string, value: unknown): string {

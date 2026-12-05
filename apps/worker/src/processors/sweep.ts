@@ -77,6 +77,23 @@ export async function sweep(deps: Deps): Promise<Record<string, number>> {
     });
   }
 
+  // Automation: customer messages whose automation job was lost, and due follow-ups.
+  const automation = await sql<DueRow[]>`
+    select kind, tenant_id, ref_id from app.automation_due_work()
+  `;
+  for (const item of automation) {
+    if (!item.tenant_id) continue;
+    counts[`automation_${item.kind}`] = (counts[`automation_${item.kind}`] ?? 0) + 1;
+    if (item.kind === "inbound") {
+      await enqueue.add("automation.inbound", { tenantId: item.tenant_id, messageId: item.ref_id });
+    } else if (item.kind === "followup") {
+      await enqueue.add("automation.followup", {
+        tenantId: item.tenant_id,
+        followUpId: item.ref_id,
+      });
+    }
+  }
+
   // Knowledge base: lost or stuck indexing jobs, and Storage files left after deletes.
   const knowledge = await sql<(DueRow & { revision: number; attempts: number })[]>`
     select kind, tenant_id, ref_id, revision, attempts from app.knowledge_due_work()

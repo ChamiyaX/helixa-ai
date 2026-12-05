@@ -179,14 +179,14 @@ export async function changeConnectionState(
   return next.state;
 }
 
-/** A fresh customer message the AI may need to answer (enqueued after commit). */
-export type AiTrigger = { conversationId: string; messageId: string };
+/** A fresh customer message for automation (and then maybe the AI); enqueued after commit. */
+export type InboundTrigger = { conversationId: string; messageId: string };
 
 export async function applyEvent(
   tx: Tx,
   route: Route,
   event: NormalizedEvent,
-  aiTriggers: AiTrigger[] = [],
+  inboundTriggers: InboundTrigger[] = [],
 ): Promise<void> {
   const { tenantId } = route;
   switch (event.kind) {
@@ -215,7 +215,7 @@ export async function applyEvent(
             unread_count = unread_count + 1
           where id = ${conversationId}
         `;
-        aiTriggers.push({ conversationId, messageId: fresh });
+        inboundTriggers.push({ conversationId, messageId: fresh });
       }
       return;
     }
@@ -338,6 +338,31 @@ export async function applyEvent(
           initiated_by: event.initiatedBy,
         });
       }
+      return;
+    }
+    case "marketing_preference": {
+      // Only for a customer we already know: never create a contact from a preference.
+      const waId =
+        event.user.waId && /^[0-9]{5,20}$/.test(event.user.waId) ? event.user.waId : null;
+      const bsuid = event.user.bsuid?.slice(0, 64) ?? null;
+      const [contact] = await tx<{ id: string }[]>`
+        select id from public.contacts
+         where tenant_id = ${tenantId}
+           and ((${bsuid}::text is not null and bsuid = ${bsuid}) or (${waId}::text is not null and wa_id = ${waId}))
+         limit 1
+      `;
+      if (contact) {
+        await tx`select app.worker_set_marketing_preference(${contact.id}, ${event.stopped}, ${event.timestamp})`;
+      }
+      return;
+    }
+    case "template_status": {
+      await tx`
+        update public.whatsapp_templates set status = ${event.status}, synced_at = now()
+         where connection_id = ${route.connectionId}
+           and ((${event.templateId}::text is not null and meta_template_id = ${event.templateId})
+             or (${event.templateId}::text is null and name = ${event.name} and language = ${event.language}))
+      `;
       return;
     }
     case "unsupported":

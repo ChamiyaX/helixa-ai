@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { signBody, verifySignature, verifySubscription } from "./signature";
 import { normalizeItem, splitWebhook, statusAdvances, WebhookParseError } from "./webhook";
-import { classifyGraphError, GraphApiError, GraphClient } from "./graph";
+import { classifyGraphError, GraphApiError, GraphClient, parseTemplate } from "./graph";
 import { CONNECTION_STATES, explainReason, transition, type ConnectionState } from "./state";
-import { createMockGraphFetch, mockInboundWebhook, mockSignupIds, type MockSend } from "./mock";
+import {
+  createMockGraphFetch,
+  mockInboundWebhook,
+  mockSignupIds,
+  mockUserPreferencesWebhook,
+  type MockSend,
+} from "./mock";
 
 const SECRET = "test-app-secret-not-real";
 
@@ -333,8 +339,8 @@ describe("webhook parsing", () => {
   });
 
   it("reports unknown fields instead of failing", () => {
-    expect(normalizeItem({ field: "message_template_status_update", value: {} })).toEqual([
-      { kind: "unsupported", field: "message_template_status_update", detail: "field not handled" },
+    expect(normalizeItem({ field: "phone_number_quality_update", value: {} })).toEqual([
+      { kind: "unsupported", field: "phone_number_quality_update", detail: "field not handled" },
     ]);
   });
 });
@@ -506,6 +512,143 @@ describe("mock webhook builders", () => {
     expect(normalizeItem(item!)[0]).toMatchObject({
       kind: "inbound_message",
       content: { text: "hi" },
+    });
+  });
+});
+
+describe("phase 7: templates and marketing preferences", () => {
+  const client = new GraphClient({
+    version: "v27.0",
+    appId: "1",
+    appSecret: SECRET,
+    fetch: createMockGraphFetch(),
+  });
+
+  it("parses templates leniently and flags ones we cannot fill", () => {
+    expect(
+      parseTemplate({
+        id: "1",
+        name: "order_update",
+        language: "en_US",
+        status: "APPROVED",
+        category: "UTILITY",
+        components: [{ type: "BODY", text: "Hi {{1}}, order {{2}} ships {{ 3 }}." }],
+      }),
+    ).toMatchObject({ name: "order_update", paramCount: 3, supported: true, category: "UTILITY" });
+    const media = parseTemplate({
+      name: "promo",
+      language: "en",
+      status: "APPROVED",
+      category: "MARKETING",
+      components: [
+        { type: "HEADER", format: "IMAGE" },
+        { type: "BODY", text: "Hello" },
+      ],
+    });
+    expect(media?.supported).toBe(false);
+    const named = parseTemplate({
+      name: "named",
+      language: "en",
+      status: "APPROVED",
+      category: "UTILITY",
+      parameter_format: "NAMED",
+      components: [{ type: "BODY", text: "Hi {{first_name}}" }],
+    });
+    expect(named?.supported).toBe(false);
+    const button = parseTemplate({
+      name: "track",
+      language: "en",
+      status: "APPROVED",
+      category: "UTILITY",
+      components: [
+        { type: "BODY", text: "Track it" },
+        { type: "BUTTONS", buttons: [{ type: "URL", url: "https://x.example/{{1}}" }] },
+      ],
+    });
+    expect(button?.supported).toBe(false);
+    expect(parseTemplate({ name: "Bad Name", language: "en" })).toBeNull();
+    expect(parseTemplate({ name: "x", language: "en", category: "weird" })?.category).toBe(
+      "UNKNOWN",
+    );
+  });
+
+  it("lists and sends templates against the mock", async () => {
+    const { accountId, phoneNumberId } = mockSignupIds();
+    const { accessToken } = await client.exchangeCode("mock-code-2");
+    const templates = await client.listTemplates(accessToken, accountId);
+    expect(templates.map((t) => `${t.name}:${t.status}:${t.paramCount}`)).toEqual([
+      "order_follow_up:APPROVED:2",
+      "seasonal_offer:APPROVED:1",
+      "pending_review:PENDING:0",
+    ]);
+    const sent = await client.sendTemplate(accessToken, phoneNumberId, {
+      to: "94771234567",
+      name: "order_follow_up",
+      language: "en",
+      params: ["Nimal", "rice cooker"],
+    });
+    expect(sent.waMessageId).toMatch(/^wamid\.MOCK/);
+    await expect(
+      client.sendTemplate(accessToken, phoneNumberId, {
+        to: "94771234567",
+        name: "pending_review",
+        language: "si",
+        params: [],
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", code: "132001" });
+  });
+
+  it("normalizes user_preferences and template status webhooks", () => {
+    const [stop] = normalizeItem({
+      field: "user_preferences",
+      value: {
+        user_preferences: [
+          {
+            wa_id: "16505551234",
+            category: "marketing_messages",
+            value: "stop",
+            timestamp: 1731705721,
+          },
+        ],
+      },
+    });
+    expect(stop).toMatchObject({
+      kind: "marketing_preference",
+      stopped: true,
+      user: { waId: "16505551234" },
+    });
+    const [other] = normalizeItem({
+      field: "user_preferences",
+      value: { user_preferences: [{ wa_id: "1", category: "something_else", value: "stop" }] },
+    });
+    expect(other?.kind).toBe("unsupported");
+    const built = mockUserPreferencesWebhook({
+      accountId: "1",
+      phoneNumberId: "101",
+      who: { waId: "94771234567", bsuid: "LK.1" },
+      value: "resume",
+    });
+    const [item] = splitWebhook(JSON.stringify(built));
+    expect(normalizeItem(item!)[0]).toMatchObject({ kind: "marketing_preference", stopped: false });
+
+    expect(
+      normalizeItem({
+        field: "message_template_status_update",
+        value: {
+          event: "REJECTED",
+          message_template_id: 123,
+          message_template_name: "seasonal_offer",
+          message_template_language: "en",
+          reason: "INVALID_FORMAT",
+        },
+      })[0],
+    ).toEqual({
+      kind: "template_status",
+      templateId: "123",
+      name: "seasonal_offer",
+      language: "en",
+      status: "REJECTED",
+      reason: "INVALID_FORMAT",
     });
   });
 });

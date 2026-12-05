@@ -2,7 +2,7 @@
 
 **Helixa AI** is a multi-tenant SaaS platform for AI-powered WhatsApp customer support. A business connects its **existing WhatsApp Business App number** through Meta's official **WhatsApp Business App Coexistence** onboarding. It then configures an assistant on its own knowledge (Sinhala, English and Singlish), and hands conversations to human agents when needed.
 
-> **Status:** Phases 1–2 are done (auth, workspaces, roles, invitations, RLS, dashboard, settings, audit log). Phase 3 (WhatsApp coexistence) is **complete except live verification**, and Phase 4 (the team inbox: assignment, notes, take over / resume AI, search, realtime) is done; both run only against a clearly labelled **local mock** until the Meta app setup exists. AI and knowledge features are not built yet. See [docs/implementation-roadmap.md](docs/implementation-roadmap.md) for progress, blockers and open items.
+> **Status:** Phases 1–2 (auth, workspaces, roles, RLS, dashboard, audit log), 4 (team inbox), 5 (knowledge base), 6 (AI engine) and 7 (automation: business hours, welcome and out-of-hours replies, keyword rules, lead questions, consented follow-ups, STOP/START, templates) are done locally. Phase 3 (WhatsApp coexistence) is **complete except live verification**. WhatsApp runs against a clearly labelled **local mock**, and AI against a labelled **mock** model, until the Meta setup and an OpenAI key exist. See [docs/implementation-roadmap.md](docs/implementation-roadmap.md) for progress, blockers and open items.
 
 ## Documentation
 | Doc | Contents |

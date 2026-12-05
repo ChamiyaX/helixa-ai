@@ -16,6 +16,7 @@
   "dependencies": {
     "@helixa/ai": "*",
     "@helixa/config": "*",
+    "@helixa/core": "*",
     "@helixa/crypto": "*",
     "@helixa/ingest": "*",
     "@helixa/jobs": "*",

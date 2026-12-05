@@ -203,15 +203,186 @@ export type Database = {
         };
         Relationships: [];
       };
+      automation_runs: {
+        Row: {
+          ai_allowed: boolean | null;
+          conversation_id: string | null;
+          created_at: string;
+          dedupe_key: string;
+          id: string;
+          kind: string;
+          message_id: string | null;
+          outcome: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          ai_allowed?: boolean | null;
+          conversation_id?: string | null;
+          created_at?: string;
+          dedupe_key: string;
+          id?: string;
+          kind: string;
+          message_id?: string | null;
+          outcome: string;
+          tenant_id: string;
+        };
+        Update: {
+          ai_allowed?: boolean | null;
+          conversation_id?: string | null;
+          created_at?: string;
+          dedupe_key?: string;
+          id?: string;
+          kind?: string;
+          message_id?: string | null;
+          outcome?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "automation_runs_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      automation_settings: {
+        Row: {
+          ai_active_when: string;
+          business_hours: NonNullable<Json>;
+          closures: string[];
+          created_at: string;
+          enabled: boolean;
+          followups_enabled: boolean;
+          lead_ask_consent: boolean;
+          lead_capture_enabled: boolean;
+          lead_done_message: string;
+          lead_fields: NonNullable<Json>;
+          lead_intro: string;
+          out_of_hours_enabled: boolean;
+          out_of_hours_message: string;
+          tenant_id: string;
+          updated_at: string;
+          updated_by: string | null;
+          welcome_enabled: boolean;
+          welcome_message: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          ai_active_when?: string;
+          business_hours?: NonNullable<Json>;
+          closures?: string[];
+          created_at?: string;
+          enabled?: boolean;
+          followups_enabled?: boolean;
+          lead_ask_consent?: boolean;
+          lead_capture_enabled?: boolean;
+          lead_done_message?: string;
+          lead_fields?: NonNullable<Json>;
+          lead_intro?: string;
+          out_of_hours_enabled?: boolean;
+          out_of_hours_message?: string;
+          tenant_id: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          welcome_enabled?: boolean;
+          welcome_message?: string;
+        };
+        Update: {
+          ai_active_when?: string;
+          business_hours?: NonNullable<Json>;
+          closures?: string[];
+          created_at?: string;
+          enabled?: boolean;
+          followups_enabled?: boolean;
+          lead_ask_consent?: boolean;
+          lead_capture_enabled?: boolean;
+          lead_done_message?: string;
+          lead_fields?: NonNullable<Json>;
+          lead_intro?: string;
+          out_of_hours_enabled?: boolean;
+          out_of_hours_message?: string;
+          tenant_id?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          welcome_enabled?: boolean;
+          welcome_message?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "automation_settings_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: true;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      contact_consents: {
+        Row: {
+          actor_user_id: string | null;
+          contact_id: string;
+          created_at: string;
+          evidence: string | null;
+          granted: boolean;
+          id: string;
+          purpose: string;
+          source: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor_user_id?: string | null;
+          contact_id: string;
+          created_at?: string;
+          evidence?: string | null;
+          granted: boolean;
+          id?: string;
+          purpose: string;
+          source: string;
+          tenant_id: string;
+        };
+        Update: {
+          actor_user_id?: string | null;
+          contact_id?: string;
+          created_at?: string;
+          evidence?: string | null;
+          granted?: boolean;
+          id?: string;
+          purpose?: string;
+          source?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "contact_consents_tenant_id_contact_id_fkey";
+            columns: ["tenant_id", "contact_id"];
+            isOneToOne: false;
+            referencedRelation: "contacts";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "contact_consents_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       contacts: {
         Row: {
           app_contact_name: string | null;
           bsuid: string | null;
           created_at: string;
           first_seen_at: string;
+          follow_up_consent_at: string | null;
           id: string;
           in_app_contacts: boolean;
           last_seen_at: string;
+          marketing_opted_out_at: string | null;
           opted_out_at: string | null;
           profile_name: string | null;
           source: string;
@@ -226,9 +397,11 @@ export type Database = {
           bsuid?: string | null;
           created_at?: string;
           first_seen_at?: string;
+          follow_up_consent_at?: string | null;
           id?: string;
           in_app_contacts?: boolean;
           last_seen_at?: string;
+          marketing_opted_out_at?: string | null;
           opted_out_at?: string | null;
           profile_name?: string | null;
           source: string;
@@ -242,9 +415,11 @@ export type Database = {
           bsuid?: string | null;
           created_at?: string;
           first_seen_at?: string;
+          follow_up_consent_at?: string | null;
           id?: string;
           in_app_contacts?: boolean;
           last_seen_at?: string;
+          marketing_opted_out_at?: string | null;
           opted_out_at?: string | null;
           profile_name?: string | null;
           source?: string;
@@ -467,6 +642,57 @@ export type Database = {
           },
           {
             foreignKeyName: "internal_notes_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      keyword_rules: {
+        Row: {
+          action: string;
+          created_at: string;
+          created_by: string | null;
+          enabled: boolean;
+          id: string;
+          keywords: string[];
+          name: string;
+          position: number;
+          reply: string;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          action: string;
+          created_at?: string;
+          created_by?: string | null;
+          enabled?: boolean;
+          id?: string;
+          keywords: string[];
+          name: string;
+          position?: number;
+          reply?: string;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          action?: string;
+          created_at?: string;
+          created_by?: string | null;
+          enabled?: boolean;
+          id?: string;
+          keywords?: string[];
+          name?: string;
+          position?: number;
+          reply?: string;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "keyword_rules_tenant_id_fkey";
             columns: ["tenant_id"];
             isOneToOne: false;
             referencedRelation: "tenants";
@@ -724,6 +950,83 @@ export type Database = {
           },
         ];
       };
+      leads: {
+        Row: {
+          answers: NonNullable<Json>;
+          capture_status: string;
+          capture_step: number;
+          completed_at: string | null;
+          contact_id: string;
+          conversation_id: string | null;
+          created_at: string;
+          fields: NonNullable<Json>;
+          id: string;
+          invalid_attempts: number;
+          started_at: string;
+          status: string;
+          tenant_id: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          answers?: NonNullable<Json>;
+          capture_status?: string;
+          capture_step?: number;
+          completed_at?: string | null;
+          contact_id: string;
+          conversation_id?: string | null;
+          created_at?: string;
+          fields?: NonNullable<Json>;
+          id?: string;
+          invalid_attempts?: number;
+          started_at?: string;
+          status?: string;
+          tenant_id: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          answers?: NonNullable<Json>;
+          capture_status?: string;
+          capture_step?: number;
+          completed_at?: string | null;
+          contact_id?: string;
+          conversation_id?: string | null;
+          created_at?: string;
+          fields?: NonNullable<Json>;
+          id?: string;
+          invalid_attempts?: number;
+          started_at?: string;
+          status?: string;
+          tenant_id?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "leads_tenant_id_contact_id_fkey";
+            columns: ["tenant_id", "contact_id"];
+            isOneToOne: false;
+            referencedRelation: "contacts";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "leads_tenant_id_conversation_id_fkey";
+            columns: ["tenant_id", "conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "conversations";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "leads_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       message_status_events: {
         Row: {
           created_at: string;
@@ -778,9 +1081,11 @@ export type Database = {
           error_title: string | null;
           id: string;
           occurred_at: string;
+          purpose: string | null;
           sent_by_user_id: string | null;
           source: string;
           status: string;
+          template: Json | null;
           tenant_id: string;
           type: string;
           updated_at: string;
@@ -798,9 +1103,11 @@ export type Database = {
           error_title?: string | null;
           id?: string;
           occurred_at?: string;
+          purpose?: string | null;
           sent_by_user_id?: string | null;
           source: string;
           status: string;
+          template?: Json | null;
           tenant_id: string;
           type?: string;
           updated_at?: string;
@@ -817,9 +1124,11 @@ export type Database = {
           error_title?: string | null;
           id?: string;
           occurred_at?: string;
+          purpose?: string | null;
           sent_by_user_id?: string | null;
           source?: string;
           status?: string;
+          template?: Json | null;
           tenant_id?: string;
           type?: string;
           updated_at?: string;
@@ -965,6 +1274,102 @@ export type Database = {
           updated_at?: string;
         };
         Relationships: [];
+      };
+      scheduled_messages: {
+        Row: {
+          body: string;
+          cancel_on_reply: boolean;
+          cancelled_by: string | null;
+          contact_id: string;
+          conversation_id: string;
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          kind: string;
+          message_id: string | null;
+          processed_at: string | null;
+          reason: string | null;
+          request_key: string;
+          send_at: string;
+          status: string;
+          template_id: string | null;
+          template_params: string[];
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          body: string;
+          cancel_on_reply?: boolean;
+          cancelled_by?: string | null;
+          contact_id: string;
+          conversation_id: string;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          kind: string;
+          message_id?: string | null;
+          processed_at?: string | null;
+          reason?: string | null;
+          request_key: string;
+          send_at: string;
+          status?: string;
+          template_id?: string | null;
+          template_params?: string[];
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          body?: string;
+          cancel_on_reply?: boolean;
+          cancelled_by?: string | null;
+          contact_id?: string;
+          conversation_id?: string;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          kind?: string;
+          message_id?: string | null;
+          processed_at?: string | null;
+          reason?: string | null;
+          request_key?: string;
+          send_at?: string;
+          status?: string;
+          template_id?: string | null;
+          template_params?: string[];
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "scheduled_messages_tenant_id_contact_id_fkey";
+            columns: ["tenant_id", "contact_id"];
+            isOneToOne: false;
+            referencedRelation: "contacts";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "scheduled_messages_tenant_id_conversation_id_fkey";
+            columns: ["tenant_id", "conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "conversations";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "scheduled_messages_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "scheduled_messages_tenant_id_template_id_fkey";
+            columns: ["tenant_id", "template_id"];
+            isOneToOne: false;
+            referencedRelation: "whatsapp_templates";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
       };
       support_access_grants: {
         Row: {
@@ -1345,6 +1750,70 @@ export type Database = {
           },
         ];
       };
+      whatsapp_templates: {
+        Row: {
+          body: string;
+          category: string;
+          connection_id: string;
+          created_at: string;
+          id: string;
+          language: string;
+          meta_template_id: string | null;
+          name: string;
+          param_count: number;
+          status: string;
+          supported: boolean;
+          synced_at: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          body?: string;
+          category: string;
+          connection_id: string;
+          created_at?: string;
+          id?: string;
+          language: string;
+          meta_template_id?: string | null;
+          name: string;
+          param_count?: number;
+          status: string;
+          supported?: boolean;
+          synced_at?: string;
+          tenant_id: string;
+        };
+        Update: {
+          body?: string;
+          category?: string;
+          connection_id?: string;
+          created_at?: string;
+          id?: string;
+          language?: string;
+          meta_template_id?: string | null;
+          name?: string;
+          param_count?: number;
+          status?: string;
+          supported?: boolean;
+          synced_at?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_templates_tenant_id_connection_id_fkey";
+            columns: ["tenant_id", "connection_id"];
+            isOneToOne: false;
+            referencedRelation: "whatsapp_connections";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "whatsapp_templates_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -1374,6 +1843,7 @@ export type Database = {
         };
         Returns: string;
       };
+      cancel_follow_up: { Args: { p_id: string }; Returns: undefined };
       create_faq_source: {
         Args: { p_answer: string; p_question: string; p_tenant: string };
         Returns: string;
@@ -1403,6 +1873,7 @@ export type Database = {
         Args: { p_max_pages: number; p_tenant: string; p_title?: string; p_url: string };
         Returns: string;
       };
+      delete_keyword_rule: { Args: { p_rule: string }; Returns: undefined };
       delete_knowledge_source: { Args: { p_source: string }; Returns: string };
       discard_knowledge_upload: {
         Args: { p_object_path: string; p_tenant: string };
@@ -1410,11 +1881,41 @@ export type Database = {
       };
       disconnect_whatsapp: { Args: { p_tenant: string }; Returns: string };
       get_invitation: { Args: { p_token: string }; Returns: Json };
+      mark_contact_opted_out: { Args: { p_contact: string; p_note: string }; Returns: undefined };
       mark_conversation_read: { Args: { p_conversation: string }; Returns: undefined };
+      record_follow_up_consent: {
+        Args: { p_contact: string; p_granted: boolean; p_note: string };
+        Returns: undefined;
+      };
       reindex_knowledge_source: { Args: { p_source: string }; Returns: number };
       remove_member: { Args: { p_tenant: string; p_user: string }; Returns: undefined };
       resume_ai: { Args: { p_conversation: string }; Returns: number };
       revoke_invitation: { Args: { p_invitation: string }; Returns: undefined };
+      save_keyword_rule: {
+        Args: {
+          p_action: string;
+          p_enabled: boolean;
+          p_id: string;
+          p_keywords: string[];
+          p_name: string;
+          p_position: number;
+          p_reply: string;
+          p_tenant: string;
+        };
+        Returns: string;
+      };
+      schedule_follow_up: {
+        Args: {
+          p_body: string;
+          p_cancel_on_reply: boolean;
+          p_conversation: string;
+          p_params: string[];
+          p_request_key: string;
+          p_send_at: string;
+          p_template: string;
+        };
+        Returns: string;
+      };
       search_conversations: {
         Args: { p_limit?: number; p_query: string; p_tenant: string };
         Returns: string[];
@@ -1443,10 +1944,37 @@ export type Database = {
         };
         Returns: undefined;
       };
+      update_automation_settings: {
+        Args: {
+          p_ai_active_when: string;
+          p_business_hours: Json;
+          p_closures: string[];
+          p_enabled: boolean;
+          p_followups_enabled: boolean;
+          p_out_of_hours_enabled: boolean;
+          p_out_of_hours_message: string;
+          p_tenant: string;
+          p_welcome_enabled: boolean;
+          p_welcome_message: string;
+        };
+        Returns: undefined;
+      };
       update_faq_source: {
         Args: { p_answer: string; p_question: string; p_source: string };
         Returns: string;
       };
+      update_lead_capture: {
+        Args: {
+          p_ask_consent: boolean;
+          p_done_message: string;
+          p_enabled: boolean;
+          p_fields: Json;
+          p_intro: string;
+          p_tenant: string;
+        };
+        Returns: undefined;
+      };
+      update_lead_status: { Args: { p_lead: string; p_status: string }; Returns: undefined };
       update_member_role: {
         Args: {
           p_role: Database["public"]["Enums"]["tenant_role"];

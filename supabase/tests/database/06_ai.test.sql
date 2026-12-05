@@ -44,6 +44,11 @@ insert into public.messages (id, tenant_id, conversation_id, direction, source, 
    'e6e6e6e6-0000-4000-8000-000000000002', 'inbound', 'customer', 'Hello', 'received',
    now() - interval '5 minutes');
 
+-- Phase 7: the automation step cleared tenant A's message for the AI.
+insert into public.automation_runs (tenant_id, dedupe_key, kind, conversation_id, message_id, outcome, ai_allowed)
+values ('b6b6b6b6-0000-4000-8000-000000000001', 'inbound:f6f6f6f6-0000-4000-8000-000000000001', 'inbound',
+        'e6e6e6e6-0000-4000-8000-000000000001', 'f6f6f6f6-0000-4000-8000-000000000001', 'processed', true);
+
 -- Arguments for update_assistant_configuration, varied per call.
 create function pg_temp.configure(p_tenant uuid, p_enabled boolean, p_tone text, p_instructions text)
 returns void language sql as $$
@@ -52,7 +57,9 @@ returns void language sql as $$
 $$;
 grant execute on function pg_temp.configure(uuid, boolean, text, text) to authenticated;
 
-select ok(not exists (select 1 from public.assistant_configurations), 'no assistant is configured by default');
+select ok(not exists (select 1 from public.assistant_configurations
+                      where tenant_id in ('b6b6b6b6-0000-4000-8000-000000000001', 'b6b6b6b6-0000-4000-8000-000000000002')),
+  'no assistant is configured by default');
 
 ---------------------------------------------------------------------------
 -- Configuration RPC: owner and admin only, validated, audited

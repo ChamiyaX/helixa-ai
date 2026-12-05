@@ -52,6 +52,20 @@ export const EVENT_LABELS: Record<string, string> = {
   handover_agent_reply: "AI paused: a team member replied",
   handover_business_app: "AI paused: you replied from the WhatsApp Business App",
   ai_handover: "The AI handed this to your team",
+  keyword_handover: "A keyword rule handed this to your team",
+  opted_out: "The customer opted out of messages",
+  opted_in: "The customer opted back in",
+};
+
+/** Why an automated message was sent (messages.purpose). */
+export const PURPOSE_LABELS: Record<string, string> = {
+  opt_out_confirmation: "Opt-out confirmation",
+  opt_in_confirmation: "Opt-in confirmation",
+  welcome: "Welcome message",
+  out_of_hours: "Out-of-hours reply",
+  keyword: "Keyword rule",
+  lead: "Lead questions",
+  follow_up: "Follow-up",
 };
 
 /** Why the AI handed over (conversation_events.metadata.reason). */

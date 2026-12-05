@@ -31,6 +31,14 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX019:
     "This source can't be re-indexed right now (it is already being indexed, or failed the malware scan).",
   HX020: "This workspace has reached its limit of 200 knowledge sources. Delete some first.",
+  HX021: "This workspace has reached its limit of 50 keyword rules.",
+  HX022:
+    "Follow-ups are turned off. An owner, admin or supervisor can turn them on under Automation.",
+  HX023: "This conversation already has 5 scheduled follow-ups. Cancel one first.",
+  HX024: "That template is not approved for use. Sync templates and pick an approved one.",
+  HX025:
+    "This customer has not agreed to follow-up messages. Outside the 24-hour window, a template needs recorded consent.",
+  HX026: "This customer turned off marketing messages. Use a utility template instead.",
   "22023": "Please check the details you entered.",
 };
 
