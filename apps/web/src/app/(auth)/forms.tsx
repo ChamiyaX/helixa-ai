@@ -25,7 +25,7 @@ export function SignInForm({ next }: { next: string }) {
         />
       </Field>
       <div className="flex justify-end">
-        <Link href="/forgot-password" className="text-sm text-primary hover:underline">
+        <Link href="/forgot-password" className="text-sm text-accent hover:underline">
           Forgot password?
         </Link>
       </div>

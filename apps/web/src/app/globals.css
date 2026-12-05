@@ -1,33 +1,136 @@
 @import "tailwindcss";
 
-/* Helixa AI design tokens. Calm, trustworthy B2B palette; no decorative gradients. */
+/*
+ * Helixa AI design tokens, matched to the HelaCode site (helacode.lk): a dark
+ * obsidian base, maroon for actions, gold for accents, Outfit headings, Figtree
+ * body text and JetBrains Mono labels, with the same easing and durations.
+ * Components use only these tokens, so the theme changes here.
+ */
 @theme {
-  --color-background: oklch(0.99 0.002 240);
-  --color-foreground: oklch(0.22 0.02 255);
-  --color-card: oklch(1 0 0);
-  --color-card-foreground: oklch(0.22 0.02 255);
-  --color-muted: oklch(0.96 0.005 250);
-  --color-muted-foreground: oklch(0.5 0.02 255);
-  --color-border: oklch(0.91 0.008 250);
-  --color-primary: oklch(0.5 0.11 195);
-  --color-primary-foreground: oklch(0.99 0 0);
-  --color-success: oklch(0.55 0.13 155);
-  --color-warning: oklch(0.75 0.15 75);
-  --color-warning-foreground: oklch(0.42 0.09 65);
-  --color-destructive: oklch(0.55 0.2 27);
+  --color-background: #0d0b0e; /* obsidian */
+  --color-foreground: #f7f3ee; /* soft */
+  --color-card: #151217; /* graphite */
+  --color-card-foreground: #f7f3ee;
+  --color-muted: #1d181c; /* elevated */
+  --color-muted-foreground: #b7adb2; /* cool */
+  --color-border: #2b2429;
+  --color-primary: #8b1e3f; /* maroon: buttons and fills */
+  --color-primary-foreground: #f7f3ee;
+  --color-accent: #d9a441; /* gold: links, highlights, focus */
+  --color-accent-bright: #f2c15e;
+  --color-crimson: #b52a50;
+  --color-success: #22c55e;
+  --color-warning: #f0954a;
+  --color-warning-foreground: #f6b27a;
+  --color-destructive: #e06b6b;
 
+  --ease-premium: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-reveal: hx-reveal 0.45s var(--ease-premium) both;
+  --animate-glow: hx-glow 9s ease-in-out infinite;
+  --animate-float: hx-float 14s ease-in-out infinite;
+
+  @keyframes hx-reveal {
+    from {
+      opacity: 0;
+      filter: blur(4px);
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      filter: blur(0);
+      transform: none;
+    }
+  }
+  @keyframes hx-glow {
+    0%,
+    100% {
+      opacity: 0.55;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    50% {
+      opacity: 0.95;
+      transform: translate(-50%, -50%) scale(1.08);
+    }
+  }
+  @keyframes hx-float {
+    0%,
+    100% {
+      transform: translate(0, 0) rotate(0deg);
+    }
+    40% {
+      transform: translate(-8px, -14px) rotate(-1.1deg);
+    }
+    70% {
+      transform: translate(7px, -6px) rotate(0.8deg);
+    }
+  }
+}
+
+/* Font families come from next/font variables set on <html> (app/layout.tsx). */
+@theme inline {
   --font-sans:
-    ui-sans-serif, system-ui, "Segoe UI", "Noto Sans Sinhala", "Iskoola Pota", sans-serif;
+    var(--font-figtree), ui-sans-serif, system-ui, "Segoe UI", "Noto Sans Sinhala", "Iskoola Pota",
+    sans-serif;
+  --font-display:
+    var(--font-outfit), var(--font-figtree), ui-sans-serif, system-ui, "Noto Sans Sinhala",
+    "Iskoola Pota", sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, "Cascadia Code", monospace;
 }
 
 @layer base {
   html {
-    color-scheme: light;
+    color-scheme: dark;
   }
   body {
-    @apply bg-background text-foreground antialiased;
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display tracking-tight;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-primary) 70%, transparent);
+    color: var(--color-foreground);
   }
   :focus-visible {
-    outline-color: var(--color-primary);
+    outline-color: var(--color-accent);
+  }
+}
+
+@layer components {
+  /* Page content fades up as it mounts, one section after another (HelaCode reveal). */
+  .hx-page > * {
+    animation: var(--animate-reveal);
+  }
+  .hx-page > *:nth-child(2) {
+    animation-delay: 60ms;
+  }
+  .hx-page > *:nth-child(3) {
+    animation-delay: 120ms;
+  }
+  .hx-page > *:nth-child(4) {
+    animation-delay: 180ms;
+  }
+  .hx-page > *:nth-child(n + 5) {
+    animation-delay: 240ms;
+  }
+
+  /* Small mono label above headings, as on helacode.lk ("MY WORKS"). */
+  .hx-eyebrow {
+    @apply font-mono text-[0.68rem] tracking-[0.28em] text-accent uppercase;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

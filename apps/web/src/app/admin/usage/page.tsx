@@ -65,7 +65,7 @@ export default async function AdminUsagePage({
               aria-current={m === month ? "page" : undefined}
               className={
                 m === month
-                  ? "rounded bg-primary/10 px-2 py-1 font-medium text-primary"
+                  ? "rounded bg-primary/20 px-2 py-1 font-medium text-accent"
                   : "rounded px-2 py-1 hover:bg-muted"
               }
             >
@@ -126,7 +126,7 @@ export default async function AdminUsagePage({
               <TD>
                 <Link
                   href={`/admin/tenants/${r.tenant_id}`}
-                  className="text-primary hover:underline"
+                  className="text-accent hover:underline"
                 >
                   {r.name}
                 </Link>

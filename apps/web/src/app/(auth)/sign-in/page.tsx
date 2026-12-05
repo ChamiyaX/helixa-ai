@@ -29,7 +29,7 @@ export default async function SignInPage({
         New here?{" "}
         <Link
           href={`/sign-up?next=${encodeURIComponent(safeNext)}`}
-          className="text-primary hover:underline"
+          className="text-accent hover:underline"
         >
           Create an account
         </Link>

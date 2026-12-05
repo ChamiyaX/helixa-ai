@@ -7,11 +7,14 @@ export function Wordmark({ href = "/", className }: { href?: string; className?:
   return (
     <Link
       href={href}
-      className={cn("inline-flex items-center gap-2 font-semibold tracking-tight", className)}
+      className={cn(
+        "inline-flex items-center gap-2 font-display font-medium tracking-tight",
+        className,
+      )}
     >
       <span
         aria-hidden
-        className="grid size-7 place-items-center rounded-md bg-primary text-sm font-bold text-primary-foreground"
+        className="grid size-7 place-items-center rounded-lg bg-linear-to-br from-primary to-crimson font-display text-sm font-semibold text-accent-bright shadow-[0_6px_18px_-8px_rgb(139_30_63/0.8)]"
       >
         H
       </span>

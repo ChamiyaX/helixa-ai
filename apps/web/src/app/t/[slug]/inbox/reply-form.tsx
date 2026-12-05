@@ -26,7 +26,7 @@ export function ReplyForm({ slug, conversationId }: { slug: string; conversation
         required
         placeholder="Type a reply…"
         aria-invalid={fieldError(state, "body") ? true : undefined}
-        className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-primary"
+        className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-accent"
       />
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">

@@ -18,8 +18,8 @@ export const metadata: Metadata = {
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const { user, isAdmin } = await getPlatformContext("/admin");
   return (
-    <div className="min-h-dvh bg-muted/30">
-      <header className="border-b border-border bg-card">
+    <div className="min-h-dvh">
+      <header className="sticky top-0 z-20 border-b border-border bg-background/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
             <Wordmark href="/admin" />
@@ -29,7 +29,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             <span className="text-muted-foreground">
               {user.email} · {isAdmin ? "Admin" : "Support (read-only)"}
             </span>
-            <Link href="/workspaces" className="text-primary hover:underline">
+            <Link href="/workspaces" className="text-accent hover:underline">
               Workspaces
             </Link>
             <SignOutButton />
@@ -39,7 +39,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <AdminNav />
         </div>
       </header>
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">{children}</main>
+      <main className="hx-page mx-auto max-w-6xl space-y-6 px-4 py-8">{children}</main>
     </div>
   );
 }

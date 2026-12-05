@@ -168,7 +168,7 @@ export default async function BillingPage({
               <>
                 {" "}
                 at{" "}
-                <a className="text-primary hover:underline" href={`mailto:${brand.supportEmail}`}>
+                <a className="text-accent hover:underline" href={`mailto:${brand.supportEmail}`}>
                   {brand.supportEmail}
                 </a>
               </>
@@ -206,7 +206,7 @@ export default async function BillingPage({
                   aria-current={m === month ? "page" : undefined}
                   className={
                     m === month
-                      ? "rounded bg-primary/10 px-2 py-1 font-medium text-primary"
+                      ? "rounded bg-primary/20 px-2 py-1 font-medium text-accent"
                       : "rounded px-2 py-1 text-muted-foreground hover:bg-muted"
                   }
                 >
@@ -278,7 +278,7 @@ export default async function BillingPage({
                       <TD>
                         <Link
                           href={`/t/${tenant.slug}/billing/invoices/${i.id}`}
-                          className="text-sm text-primary hover:underline"
+                          className="text-sm text-accent hover:underline"
                         >
                           {i.status === "paid" ? "Receipt" : "View"}
                         </Link>
@@ -302,7 +302,7 @@ export default async function BillingPage({
             {(plans ?? []).map((p) => (
               <li
                 key={p.id}
-                className={`rounded-lg border p-3 text-sm ${p.id === o.plan.id ? "border-primary" : "border-border"}`}
+                className={`rounded-lg border p-3 text-sm ${p.id === o.plan.id ? "border-accent" : "border-border"}`}
               >
                 <p className="font-medium">
                   {p.name} {p.id === o.plan.id ? <Badge>Current</Badge> : null}

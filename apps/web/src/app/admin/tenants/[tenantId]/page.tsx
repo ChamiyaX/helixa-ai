@@ -159,7 +159,7 @@ export default async function AdminTenantPage({
 
   return (
     <>
-      <Link href="/admin/tenants" className="text-sm text-primary hover:underline">
+      <Link href="/admin/tenants" className="text-sm text-accent hover:underline">
         ← Workspaces
       </Link>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -343,7 +343,7 @@ export default async function AdminTenantPage({
                   </div>
                   {isAdmin && i.status === "open" ? (
                     <details className="mt-2">
-                      <summary className="cursor-pointer text-primary">
+                      <summary className="cursor-pointer text-accent">
                         Record payment or void
                       </summary>
                       <div className="mt-2 space-y-3">
@@ -437,7 +437,7 @@ export default async function AdminTenantPage({
             Metadata only.{" "}
             <Link
               href={`/admin/webhooks?tenant=${d.tenant.id}`}
-              className="text-primary hover:underline"
+              className="text-accent hover:underline"
             >
               All events
             </Link>
@@ -465,7 +465,7 @@ export default async function AdminTenantPage({
                     <TD className="whitespace-nowrap">
                       <Link
                         href={`/admin/webhooks/${e.id}`}
-                        className="text-primary hover:underline"
+                        className="text-accent hover:underline"
                       >
                         {formatDateTime(e.received_at)}
                       </Link>

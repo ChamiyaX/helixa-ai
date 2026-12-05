@@ -7,7 +7,7 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-transparent bg-primary/10 text-primary",
+        default: "border-transparent bg-accent/10 text-accent",
         neutral: "border-border bg-muted text-muted-foreground",
         success: "border-transparent bg-success/10 text-success",
         warning: "border-transparent bg-warning/15 text-warning-foreground",
@@ -29,7 +29,7 @@ export function Badge({
 const alertVariants = cva("rounded-lg border px-4 py-3 text-sm", {
   variants: {
     variant: {
-      info: "border-primary/30 bg-primary/5 text-foreground",
+      info: "border-accent/25 bg-accent/5 text-foreground",
       success: "border-success/30 bg-success/5 text-foreground",
       warning: "border-warning/40 bg-warning/10 text-foreground",
       error: "border-destructive/30 bg-destructive/5 text-destructive",
@@ -62,7 +62,7 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border px-6 py-12 text-center">
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border px-6 py-12 text-center">
       <h3 className="text-base font-semibold">{title}</h3>
       <p className="mt-1 max-w-md text-sm text-muted-foreground">{description}</p>
       {action ? <div className="mt-4">{action}</div> : null}

@@ -281,7 +281,7 @@ export default async function ConversationPage({
               <div className="text-center">
                 <Link
                   href={`/t/${tenant.slug}/inbox/${conv.id}?before=${encodeURIComponent(oldest)}`}
-                  className="text-sm text-primary hover:underline"
+                  className="text-sm text-accent hover:underline"
                 >
                   Show earlier messages
                 </Link>
@@ -291,7 +291,7 @@ export default async function ConversationPage({
               <div className="text-center">
                 <Link
                   href={`/t/${tenant.slug}/inbox/${conv.id}`}
-                  className="text-sm text-primary hover:underline"
+                  className="text-sm text-accent hover:underline"
                 >
                   Back to latest
                 </Link>
@@ -338,7 +338,7 @@ export default async function ConversationPage({
                     <div
                       className={cn(
                         "max-w-[80%] rounded-lg px-3 py-2 text-sm",
-                        outbound ? "bg-primary/10" : "bg-muted",
+                        outbound ? "bg-primary/20" : "bg-muted",
                       )}
                     >
                       <p className="whitespace-pre-wrap break-words">
@@ -561,7 +561,7 @@ export default async function ConversationPage({
                   Follow-ups are off. Turn them on under{" "}
                   <Link
                     href={`/t/${tenant.slug}/automation`}
-                    className="text-primary hover:underline"
+                    className="text-accent hover:underline"
                   >
                     Automation
                   </Link>

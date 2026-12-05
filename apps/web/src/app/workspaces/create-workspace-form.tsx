@@ -34,7 +34,7 @@ export function CreateWorkspaceForm() {
         hint="Lowercase letters, numbers and hyphens. Used in your workspace URL."
         error={fieldError(state, "slug")}
       >
-        <div className="flex items-center rounded-md border border-border bg-muted pl-3 text-sm text-muted-foreground focus-within:outline-2 focus-within:outline-primary">
+        <div className="flex items-center rounded-md border border-border bg-muted pl-3 text-sm text-muted-foreground focus-within:outline-2 focus-within:outline-accent">
           <span aria-hidden>/t/</span>
           <Input
             id="slug"

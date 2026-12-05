@@ -11,7 +11,7 @@ export default function CheckEmailPage() {
         We sent a confirmation link to your email address. Open it on this or any device to activate
         your account. The link expires in one hour.
       </p>
-      <Link href="/sign-in" className="text-sm text-primary hover:underline">
+      <Link href="/sign-in" className="text-sm text-accent hover:underline">
         Back to sign in
       </Link>
     </div>

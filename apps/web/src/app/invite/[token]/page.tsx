@@ -22,9 +22,9 @@ type Invitation = {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center bg-muted/40 px-4 py-12">
+    <main className="flex min-h-dvh flex-col items-center justify-center px-4 py-12">
       <Wordmark className="mb-8 text-lg" />
-      <div className="w-full max-w-md space-y-5 rounded-xl border border-border bg-card p-6 shadow-xs">
+      <div className="w-full max-w-md space-y-5 animate-reveal rounded-2xl border border-border bg-card/85 p-6 shadow-[0_30px_80px_-40px_rgb(139_30_63/0.6)] backdrop-blur">
         {children}
       </div>
     </main>

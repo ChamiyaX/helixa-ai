@@ -61,7 +61,7 @@ export default async function TenantLayout({
   const billingLink = can(role, "settings.manage") ? (
     <>
       {" "}
-      <Link href={`/t/${tenant.slug}/billing`} className="font-medium text-primary hover:underline">
+      <Link href={`/t/${tenant.slug}/billing`} className="font-medium text-accent hover:underline">
         See usage &amp; billing
       </Link>
       .
@@ -86,7 +86,7 @@ export default async function TenantLayout({
   );
 
   return (
-    <div className="min-h-dvh bg-muted/30 md:flex">
+    <div className="min-h-dvh md:flex">
       <MobileNav title={tenant.name}>
         <div className="space-y-3 p-3">
           {switcher}
@@ -95,7 +95,7 @@ export default async function TenantLayout({
         {footer}
       </MobileNav>
 
-      <aside className="hidden border-r border-border bg-card md:sticky md:top-0 md:flex md:h-dvh md:w-64 md:shrink-0 md:flex-col">
+      <aside className="hidden border-r border-border bg-card/70 backdrop-blur-xl md:sticky md:top-0 md:flex md:h-dvh md:w-64 md:shrink-0 md:flex-col">
         <div className="flex h-16 items-center px-4">
           <Wordmark href="/workspaces" />
         </div>
@@ -105,7 +105,7 @@ export default async function TenantLayout({
       </aside>
 
       <main className="min-w-0 flex-1 px-4 py-6 md:px-10 md:py-8">
-        <div className="mx-auto max-w-5xl space-y-6">
+        <div className="hx-page mx-auto max-w-5xl space-y-6">
           {deletionAt ? (
             <Alert variant="warning" data-testid="workspace-banner">
               This workspace is scheduled for deletion on {formatDateTime(deletionAt)}. Nothing is
@@ -113,7 +113,7 @@ export default async function TenantLayout({
               {role === "owner" ? (
                 <Link
                   href={`/t/${tenant.slug}/settings`}
-                  className="font-medium text-primary hover:underline"
+                  className="font-medium text-accent hover:underline"
                 >
                   Export your data or cancel the deletion
                 </Link>

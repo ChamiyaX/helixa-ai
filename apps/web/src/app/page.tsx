@@ -50,7 +50,7 @@ export default async function LandingPage() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="border-b border-border bg-card">
+      <header className="sticky top-0 z-20 border-b border-border bg-background/80 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
           <Wordmark />
           <nav className="flex items-center gap-2">
@@ -73,9 +73,9 @@ export default async function LandingPage() {
       </header>
 
       <main className="flex-1">
-        <section className="mx-auto max-w-6xl px-4 py-20 text-center">
-          <p className="text-sm font-medium text-primary">{brand.productName}</p>
-          <h1 className="mx-auto mt-3 max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">
+        <section className="hx-page mx-auto max-w-6xl px-4 py-24 text-center">
+          <p className="hx-eyebrow">{brand.productName}</p>
+          <h1 className="mx-auto mt-3 max-w-3xl text-4xl font-medium sm:text-6xl">
             {brand.tagline}
           </h1>
           <p className="mx-auto mt-5 max-w-2xl text-lg text-muted-foreground">
@@ -91,11 +91,17 @@ export default async function LandingPage() {
           </div>
         </section>
 
-        <section className="border-y border-border bg-card">
+        <section className="border-y border-border bg-card/60 backdrop-blur">
           <div className="mx-auto grid max-w-6xl gap-6 px-4 py-16 sm:grid-cols-2 lg:grid-cols-3">
             {features.map((f) => (
-              <div key={f.title} className="space-y-2">
-                <f.icon className="size-6 text-primary" aria-hidden />
+              <div
+                key={f.title}
+                className="group space-y-2 rounded-2xl p-4 transition-colors duration-300 ease-premium hover:bg-foreground/[0.03]"
+              >
+                <f.icon
+                  className="size-6 text-accent transition-transform duration-300 ease-premium group-hover:-translate-y-0.5 group-hover:text-accent-bright"
+                  aria-hidden
+                />
                 <h2 className="font-semibold">{f.title}</h2>
                 <p className="text-sm text-muted-foreground">{f.body}</p>
               </div>
@@ -104,11 +110,15 @@ export default async function LandingPage() {
         </section>
 
         <section id="how-it-works" className="mx-auto max-w-6xl px-4 py-16">
-          <h2 className="text-2xl font-semibold tracking-tight">How it works</h2>
+          <p className="hx-eyebrow">How it works</p>
+          <h2 className="mt-3 text-2xl font-medium sm:text-3xl">Live in four steps</h2>
           <ol className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {steps.map((s) => (
-              <li key={s.n} className="rounded-xl border border-border bg-card p-5">
-                <span className="grid size-8 place-items-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
+              <li
+                key={s.n}
+                className="rounded-2xl border border-border bg-card/70 p-5 transition-[transform,border-color] duration-300 ease-premium hover:-translate-y-1 hover:border-accent/40"
+              >
+                <span className="grid size-8 place-items-center rounded-full bg-primary/20 text-sm font-semibold text-accent">
                   {s.n}
                 </span>
                 <h3 className="mt-3 font-medium">{s.title}</h3>
@@ -119,7 +129,7 @@ export default async function LandingPage() {
         </section>
 
         <section className="mx-auto max-w-6xl px-4 pb-20">
-          <div className="rounded-xl border border-border bg-card p-8">
+          <div className="rounded-2xl border border-border bg-card/70 p-8">
             <h2 className="text-2xl font-semibold tracking-tight">Plans</h2>
             <p className="mt-2 text-muted-foreground">
               Pricing will be published before launch. WhatsApp messaging fees are charged by Meta

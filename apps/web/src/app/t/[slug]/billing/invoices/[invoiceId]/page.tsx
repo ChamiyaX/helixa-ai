@@ -60,7 +60,7 @@ export default async function InvoicePage({
 
   return (
     <>
-      <Link href={`/t/${tenant.slug}/billing`} className="text-sm text-primary hover:underline">
+      <Link href={`/t/${tenant.slug}/billing`} className="text-sm text-accent hover:underline">
         ← Usage &amp; billing
       </Link>
       <Card data-testid="invoice">

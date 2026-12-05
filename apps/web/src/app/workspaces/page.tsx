@@ -28,8 +28,8 @@ export default async function WorkspacesPage() {
   );
 
   return (
-    <div className="min-h-dvh bg-muted/40">
-      <header className="border-b border-border bg-card">
+    <div className="min-h-dvh">
+      <header className="sticky top-0 z-20 border-b border-border bg-background/80 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4">
           <Wordmark href="/workspaces" />
           <div className="flex items-center gap-3">
@@ -43,7 +43,7 @@ export default async function WorkspacesPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-6 px-4 py-10">
+      <main className="hx-page mx-auto max-w-3xl space-y-6 px-4 py-10">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Your workspaces</h1>
           <p className="text-sm text-muted-foreground">

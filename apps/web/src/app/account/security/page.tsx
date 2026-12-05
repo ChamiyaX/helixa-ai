@@ -24,14 +24,14 @@ export default async function SecurityPage({
   const safeNext = next ? safeRedirectPath(next, "/account/security") : null;
 
   return (
-    <div className="min-h-dvh bg-muted/40">
-      <header className="border-b border-border bg-card">
+    <div className="min-h-dvh">
+      <header className="sticky top-0 z-20 border-b border-border bg-background/80 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4">
           <Wordmark href="/workspaces" />
           <SignOutButton />
         </div>
       </header>
-      <main className="mx-auto max-w-3xl space-y-6 px-4 py-10">
+      <main className="hx-page mx-auto max-w-3xl space-y-6 px-4 py-10">
         <Link
           href="/account"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
@@ -88,7 +88,7 @@ export default async function SecurityPage({
               <EnrollForm next={safeNext} />
             )}
             {factors.length > 0 && safeNext ? (
-              <Link href={safeNext} className="text-sm text-primary hover:underline">
+              <Link href={safeNext} className="text-sm text-accent hover:underline">
                 Continue
               </Link>
             ) : null}

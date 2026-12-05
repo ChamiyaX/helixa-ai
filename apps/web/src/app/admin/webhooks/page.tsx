@@ -54,7 +54,7 @@ export default async function AdminWebhooksPage({
             aria-current={s === status ? "page" : undefined}
             className={
               s === status
-                ? "rounded bg-primary/10 px-2 py-1 font-medium text-primary"
+                ? "rounded bg-primary/20 px-2 py-1 font-medium text-accent"
                 : "rounded px-2 py-1 hover:bg-muted"
             }
           >
@@ -64,7 +64,7 @@ export default async function AdminWebhooksPage({
         {tenant ? (
           <Link
             href={status ? `/admin/webhooks?status=${status}` : "/admin/webhooks"}
-            className="ml-2 px-2 py-1 text-primary hover:underline"
+            className="ml-2 px-2 py-1 text-accent hover:underline"
           >
             all workspaces
           </Link>
@@ -93,7 +93,7 @@ export default async function AdminWebhooksPage({
                   {e.tenant_id ? (
                     <Link
                       href={`/admin/tenants/${e.tenant_id}`}
-                      className="text-primary hover:underline"
+                      className="text-accent hover:underline"
                     >
                       {e.tenant_slug}
                     </Link>

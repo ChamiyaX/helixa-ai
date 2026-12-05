@@ -28,7 +28,7 @@ export function AdminNav() {
             aria-current={active ? "page" : undefined}
             className={cn(
               "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm",
-              active ? "bg-primary/10 font-medium text-primary" : "text-foreground hover:bg-muted",
+              active ? "bg-primary/20 font-medium text-accent" : "text-foreground hover:bg-muted",
             )}
           >
             <item.icon className="size-4" aria-hidden />

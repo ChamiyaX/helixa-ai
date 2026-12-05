@@ -85,7 +85,7 @@ export default async function AdminTenantsPage({
                   <TD>
                     <Link
                       href={`/admin/tenants/${t.id}`}
-                      className="font-medium text-primary hover:underline"
+                      className="font-medium text-accent hover:underline"
                     >
                       {t.name}
                     </Link>

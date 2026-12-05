@@ -57,7 +57,7 @@ export default async function AdminAuditPage() {
                   {a.tenant_id ? (
                     <Link
                       href={`/admin/tenants/${a.tenant_id}`}
-                      className="text-primary hover:underline"
+                      className="text-accent hover:underline"
                     >
                       open
                     </Link>

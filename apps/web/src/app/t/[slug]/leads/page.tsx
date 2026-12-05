@@ -75,7 +75,7 @@ export default async function LeadsPage({ params }: { params: Promise<{ slug: st
                         {l.conversation_id ? (
                           <Link
                             href={`/t/${tenant.slug}/inbox/${l.conversation_id}`}
-                            className="text-primary hover:underline"
+                            className="text-accent hover:underline"
                           >
                             {contactLabel(l.contacts)}
                           </Link>

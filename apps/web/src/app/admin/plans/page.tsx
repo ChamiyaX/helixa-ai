@@ -78,7 +78,7 @@ export default async function AdminPlansPage() {
               {isAdmin ? (
                 <CardContent>
                   <details>
-                    <summary className="cursor-pointer text-sm text-primary">Edit</summary>
+                    <summary className="cursor-pointer text-sm text-accent">Edit</summary>
                     <div className="mt-3">
                       <PlanForm plan={values} isNew={false} />
                     </div>

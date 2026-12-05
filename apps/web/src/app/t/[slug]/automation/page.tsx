@@ -226,7 +226,7 @@ export default async function AutomationPage({ params }: { params: Promise<{ slu
               <CardTitle>Lead questions</CardTitle>
               <CardDescription>
                 Short questions asked one by one on WhatsApp. See the answers under{" "}
-                <Link href={`/t/${tenant.slug}/leads`} className="text-primary hover:underline">
+                <Link href={`/t/${tenant.slug}/leads`} className="text-accent hover:underline">
                   Leads
                 </Link>
                 .
@@ -335,7 +335,7 @@ export default async function AutomationPage({ params }: { params: Promise<{ slu
                       {r.conversation_id ? (
                         <Link
                           href={`/t/${tenant.slug}/inbox/${r.conversation_id}`}
-                          className="text-sm text-primary hover:underline"
+                          className="text-sm text-accent hover:underline"
                         >
                           Open
                         </Link>

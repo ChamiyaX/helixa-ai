@@ -81,9 +81,7 @@ export function TenantNav({
               aria-current={active ? "page" : undefined}
               className={cn(
                 cls,
-                active
-                  ? "bg-primary/10 font-medium text-primary"
-                  : "text-foreground hover:bg-muted",
+                active ? "bg-primary/20 font-medium text-accent" : "text-foreground hover:bg-muted",
               )}
             >
               {content}

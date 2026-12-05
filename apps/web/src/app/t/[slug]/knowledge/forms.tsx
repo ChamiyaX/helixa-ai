@@ -13,7 +13,7 @@ import {
 } from "./actions";
 
 const textareaClass =
-  "w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-destructive";
+  "w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-accent aria-invalid:border-destructive";
 
 /** Clear a form after a successful submit. */
 function useResetOnSuccess(state: { ok: boolean } | null) {

@@ -155,7 +155,7 @@ export function NoteForm(ids: Ids) {
         maxLength={2000}
         required
         placeholder="Only your team sees this"
-        className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-primary"
+        className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-accent"
       />
       <SubmitButton variant="outline" size="sm" pendingText="Saving…">
         Add note
