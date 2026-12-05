@@ -83,5 +83,16 @@ Supabase Auth with HTTP-only cookies via `@supabase/ssr`. Email verification is 
 - Realtime subscriptions are authorised by RLS; the browser only receives a change signal and the data is re-read on the server.
 - AI replies cannot be sent after a human takes over (version guard plus row locks), covered by deterministic lock tests and a concurrent loop.
 
+## 8d. Controls added in Phase 5 (knowledge base)
+- **Uploads:** extension allowlist **and** content sniffing (magic bytes, UTF-8) in the server action and again in the worker on the stored bytes; 20 MB cap; SHA-256 recorded and re-checked before parsing. Files go to the private `knowledge` bucket under `tenant/<id>/uploads/<uuid>.<ext>`; the storage policy lets knowledge managers of an active workspace **insert** into their own folder only. Users can never list, read, overwrite or delete bucket objects (tested). Original file names are kept only as sanitised display text.
+- **Service role in the worker only**, through a module that accepts nothing but `knowledge` bucket paths of the exact upload shape belonging to the job's tenant. The web app does not hold it.
+- **Malware scanning:** ClamAV (clamd INSTREAM) before parsing. A scanner error, timeout or size refusal is never treated as clean: the job retries, then fails with `SCANNER_UNAVAILABLE`. A flagged file is never parsed or indexed and cannot be re-indexed. `CLAMAV_HOST` is **required** in staging/production; locally files without a scanner are labelled "Not scanned (development)".
+- **Parsing in the worker only**, with page, row, character and time limits; nothing is executed. Scanned/encrypted PDFs fail with a plain message.
+- **SSRF-safe crawler:** http(s) only; ports 80/443; no credentials in URLs; IP literals and `localhost`/`.local`/`.internal`/single-label hosts refused; **every DNS answer is checked at connect time** (all addresses must be public — private, loopback, link-local/metadata, CGNAT, multicast, IPv4-mapped/NAT64 IPv6 forms are blocked), and the validated address is the one connected to (no rebinding window); redirects are followed manually and re-validated each hop; size, content-type, time and page caps; same site only; robots.txt and `noindex` honoured. The same check runs in the web form for quick feedback.
+- **Retrieval is tenant-bound:** `app.match_knowledge_chunks` is `SECURITY INVOKER` for the RLS-bound worker role and also filters on `app.worker_tenant()`; an unbound worker gets nothing (tested). Users cannot read chunks at all.
+- **Delete is immediate:** deleting a source removes its documents and chunks in the same transaction; the stored file is removed by the worker (and an upload whose registration failed is discarded the same way).
+- **Embeddings provider errors** are mapped to fixed messages; provider text and file contents are never logged or stored. The MOCK provider is refused in staging/production.
+- Knowledge changes are audited (create, edit, re-index, delete, indexed, failed) without file contents.
+
 ## 9. Incident response (outline, completed in Phase 9)
 Detect (alerts) → contain (suspend tenant, revoke tokens, rotate secrets) → assess → notify affected tenants → post-mortem.

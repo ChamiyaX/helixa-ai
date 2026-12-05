@@ -2,6 +2,7 @@ import type { Keyring } from "@helixa/crypto";
 import type { Enqueuer } from "@helixa/jobs";
 import type { GraphClient } from "@helixa/meta/graph";
 import type { Sql } from "./db";
+import type { KnowledgeDeps } from "./processors/knowledge";
 import type { Logger } from "./logger";
 
 export type Deps = {
@@ -12,6 +13,7 @@ export type Deps = {
   log: Logger;
   /** True when the worker runs against the local mock Graph API. */
   mock: boolean;
+  knowledge: KnowledgeDeps;
 };
 
 export class PermanentJobError extends Error {

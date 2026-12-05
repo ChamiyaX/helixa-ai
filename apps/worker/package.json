@@ -14,8 +14,10 @@
     "test:integration": "vitest run --project integration"
   },
   "dependencies": {
+    "@helixa/ai": "*",
     "@helixa/config": "*",
     "@helixa/crypto": "*",
+    "@helixa/ingest": "*",
     "@helixa/jobs": "*",
     "@helixa/meta": "*",
     "bullmq": "^6.7.12",

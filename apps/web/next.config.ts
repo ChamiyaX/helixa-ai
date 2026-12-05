@@ -22,11 +22,19 @@ const nextConfig: NextConfig = {
     "@helixa/config",
     "@helixa/core",
     "@helixa/crypto",
+    "@helixa/ingest",
+    "@helixa/ai",
     "@helixa/jobs",
     "@helixa/meta",
   ],
   // Redis/BullMQ stay as Node modules on the server.
-  serverExternalPackages: ["bullmq", "ioredis"],
+  serverExternalPackages: ["bullmq", "ioredis", "undici"],
+  experimental: {
+    // Knowledge uploads (20 MB files) go through a server action; the proxy
+    // buffers bodies too. Every action still authorizes before reading files.
+    serverActions: { bodySizeLimit: "21mb" },
+    proxyClientMaxBodySize: "21mb",
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

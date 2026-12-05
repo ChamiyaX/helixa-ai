@@ -42,7 +42,9 @@ jobs:
           cache: npm
       - run: npm ci
       # Starts Supabase and Redis (docker compose) and writes LOCAL-ONLY env files;
-      # WhatsApp runs against the labelled local mock (META_USE_MOCK=true).
+      # WhatsApp runs against the labelled local mock (META_USE_MOCK=true), embeddings
+      # use the labelled LOCAL MOCK (AI_USE_MOCK=true). ClamAV is not started in CI:
+      # the clamd protocol is covered by unit tests against a fake clamd.
       - name: Start Supabase and Redis, write local env
         run: npm run setup
       - name: Check generated types are up to date

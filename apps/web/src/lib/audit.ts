@@ -26,6 +26,12 @@ export const ACTION_LABELS: Record<string, string> = {
   "conversation.taken_over": "Conversation taken over from the AI",
   "conversation.ai_resumed": "Conversation handed back to the AI",
   "conversation.note_added": "Internal note added",
+  "knowledge.source_created": "Knowledge source added",
+  "knowledge.source_updated": "FAQ edited",
+  "knowledge.source_reindexed": "Knowledge source re-indexed",
+  "knowledge.source_deleted": "Knowledge source deleted",
+  "knowledge.source_indexed": "Knowledge source indexed",
+  "knowledge.index_failed": "Knowledge indexing failed",
 };
 
 export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, string> = {
@@ -36,6 +42,7 @@ export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, strin
   ownership: "Ownership",
   whatsapp: "WhatsApp",
   conversation: "Conversations",
+  knowledge: "Knowledge",
 };
 
 const FIELD_LABELS: Record<string, string> = {

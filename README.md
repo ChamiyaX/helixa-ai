@@ -26,6 +26,8 @@ npm run setup     # starts Supabase + Redis and writes local-only apps/web/.env.
 npm run dev       # web on http://localhost:3000 + the background worker
 ```
 
+Locally, WhatsApp and embeddings run against clearly labelled **mocks** (`META_USE_MOCK=true`, `AI_USE_MOCK=true`), so nothing is sent to Meta or OpenAI.
+
 | What | Where |
 |---|---|
 | App | http://localhost:3000 |
@@ -42,15 +44,18 @@ npm run dev       # web on http://localhost:3000 + the background worker
 | `npm run test:e2e` | Playwright end-to-end tests (starts the web app and the worker) |
 | `npm run db:reset` | Recreate the local database from migrations + seed |
 | `npm run db:types` | Regenerate `apps/web/src/lib/database.types.ts` after a migration |
+| `npm run setup -- --with-clamav` | Also start the local ClamAV malware scanner (optional) |
 | `npm run format` | Prettier |
 
 ### Repository layout
 ```
 apps/web            Next.js app (App Router), incl. the Meta webhook route
-apps/worker         BullMQ worker: webhook processing, WhatsApp connect/sync/send (holds the KEK)
+apps/worker         BullMQ worker: webhooks, WhatsApp connect/sync/send (holds the KEK), knowledge indexing
 packages/config     brand config + env validation
 packages/core       RBAC matrix, Zod schemas, safe redirects, error mapping
 packages/crypto     envelope encryption, key rotation, log redaction
+packages/ai         embeddings (OpenAI adapter + LOCAL MOCK), Sinhala-aware text utils
+packages/ingest     file detection, parsers, chunker, SSRF-safe crawler, ClamAV client
 packages/jobs       typed BullMQ queues and job IDs
 packages/meta       webhook verification/parsing, Graph client, state machine, LOCAL MOCK
 supabase/           config, migrations, seed, pgTAP tests, email templates

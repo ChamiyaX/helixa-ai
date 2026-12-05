@@ -314,6 +314,256 @@ export type Database = {
           },
         ];
       };
+      knowledge_chunks: {
+        Row: {
+          content: string;
+          content_tsv: unknown;
+          created_at: string;
+          document_id: string;
+          embedding: string;
+          id: string;
+          location: string | null;
+          ordinal: number;
+          source_id: string;
+          tenant_id: string;
+          title: string | null;
+          tokens: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          content: string;
+          content_tsv?: never;
+          created_at?: string;
+          document_id: string;
+          embedding: string;
+          id?: string;
+          location?: string | null;
+          ordinal: number;
+          source_id: string;
+          tenant_id: string;
+          title?: string | null;
+          tokens: number;
+        };
+        Update: {
+          content?: string;
+          content_tsv?: never;
+          created_at?: string;
+          document_id?: string;
+          embedding?: string;
+          id?: string;
+          location?: string | null;
+          ordinal?: number;
+          source_id?: string;
+          tenant_id?: string;
+          title?: string | null;
+          tokens?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_chunks_tenant_id_document_id_fkey";
+            columns: ["tenant_id", "document_id"];
+            isOneToOne: false;
+            referencedRelation: "knowledge_documents";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "knowledge_chunks_tenant_id_source_id_fkey";
+            columns: ["tenant_id", "source_id"];
+            isOneToOne: false;
+            referencedRelation: "knowledge_sources";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      knowledge_documents: {
+        Row: {
+          char_count: number;
+          created_at: string;
+          id: string;
+          ordinal: number;
+          revision: number;
+          source_id: string;
+          tenant_id: string;
+          title: string;
+          url: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          char_count?: number;
+          created_at?: string;
+          id?: string;
+          ordinal: number;
+          revision: number;
+          source_id: string;
+          tenant_id: string;
+          title: string;
+          url?: string | null;
+        };
+        Update: {
+          char_count?: number;
+          created_at?: string;
+          id?: string;
+          ordinal?: number;
+          revision?: number;
+          source_id?: string;
+          tenant_id?: string;
+          title?: string;
+          url?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_documents_tenant_id_source_id_fkey";
+            columns: ["tenant_id", "source_id"];
+            isOneToOne: false;
+            referencedRelation: "knowledge_sources";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      knowledge_sources: {
+        Row: {
+          attempts: number;
+          chunk_count: number;
+          crawl_max_pages: number | null;
+          created_at: string;
+          created_by: string | null;
+          document_count: number;
+          embedding_model: string | null;
+          embedding_tokens: number;
+          error_code: string | null;
+          error_message: string | null;
+          faq_answer: string | null;
+          faq_question: string | null;
+          file_kind: string | null;
+          file_name: string | null;
+          file_path: string | null;
+          file_sha256: string | null;
+          file_size: number | null;
+          id: string;
+          indexed_revision: number | null;
+          last_indexed_at: string | null;
+          processing_started_at: string | null;
+          queued_at: string;
+          revision: number;
+          scan_status: string | null;
+          status: string;
+          tenant_id: string;
+          title: string;
+          type: string;
+          updated_at: string;
+          url: string | null;
+          warnings: NonNullable<Json>;
+        };
+        ComputedFields: never;
+        Insert: {
+          attempts?: number;
+          chunk_count?: number;
+          crawl_max_pages?: number | null;
+          created_at?: string;
+          created_by?: string | null;
+          document_count?: number;
+          embedding_model?: string | null;
+          embedding_tokens?: number;
+          error_code?: string | null;
+          error_message?: string | null;
+          faq_answer?: string | null;
+          faq_question?: string | null;
+          file_kind?: string | null;
+          file_name?: string | null;
+          file_path?: string | null;
+          file_sha256?: string | null;
+          file_size?: number | null;
+          id?: string;
+          indexed_revision?: number | null;
+          last_indexed_at?: string | null;
+          processing_started_at?: string | null;
+          queued_at?: string;
+          revision?: number;
+          scan_status?: string | null;
+          status?: string;
+          tenant_id: string;
+          title: string;
+          type: string;
+          updated_at?: string;
+          url?: string | null;
+          warnings?: NonNullable<Json>;
+        };
+        Update: {
+          attempts?: number;
+          chunk_count?: number;
+          crawl_max_pages?: number | null;
+          created_at?: string;
+          created_by?: string | null;
+          document_count?: number;
+          embedding_model?: string | null;
+          embedding_tokens?: number;
+          error_code?: string | null;
+          error_message?: string | null;
+          faq_answer?: string | null;
+          faq_question?: string | null;
+          file_kind?: string | null;
+          file_name?: string | null;
+          file_path?: string | null;
+          file_sha256?: string | null;
+          file_size?: number | null;
+          id?: string;
+          indexed_revision?: number | null;
+          last_indexed_at?: string | null;
+          processing_started_at?: string | null;
+          queued_at?: string;
+          revision?: number;
+          scan_status?: string | null;
+          status?: string;
+          tenant_id?: string;
+          title?: string;
+          type?: string;
+          updated_at?: string;
+          url?: string | null;
+          warnings?: NonNullable<Json>;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_sources_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      knowledge_storage_cleanup: {
+        Row: {
+          attempts: number;
+          created_at: string;
+          id: string;
+          object_path: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          attempts?: number;
+          created_at?: string;
+          id?: string;
+          object_path: string;
+          tenant_id: string;
+        };
+        Update: {
+          attempts?: number;
+          created_at?: string;
+          id?: string;
+          object_path?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_storage_cleanup_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       message_status_events: {
         Row: {
           created_at: string;
@@ -954,6 +1204,22 @@ export type Database = {
         };
         Returns: string;
       };
+      create_faq_source: {
+        Args: { p_answer: string; p_question: string; p_tenant: string };
+        Returns: string;
+      };
+      create_file_source: {
+        Args: {
+          p_file_kind: string;
+          p_file_name: string;
+          p_file_size: number;
+          p_object_path: string;
+          p_sha256: string;
+          p_tenant: string;
+          p_title: string;
+        };
+        Returns: string;
+      };
       create_invitation: {
         Args: {
           p_email: string;
@@ -963,9 +1229,19 @@ export type Database = {
         Returns: Json;
       };
       create_tenant: { Args: { p_name: string; p_slug: string }; Returns: Json };
+      create_url_source: {
+        Args: { p_max_pages: number; p_tenant: string; p_title?: string; p_url: string };
+        Returns: string;
+      };
+      delete_knowledge_source: { Args: { p_source: string }; Returns: string };
+      discard_knowledge_upload: {
+        Args: { p_object_path: string; p_tenant: string };
+        Returns: undefined;
+      };
       disconnect_whatsapp: { Args: { p_tenant: string }; Returns: string };
       get_invitation: { Args: { p_token: string }; Returns: Json };
       mark_conversation_read: { Args: { p_conversation: string }; Returns: undefined };
+      reindex_knowledge_source: { Args: { p_source: string }; Returns: number };
       remove_member: { Args: { p_tenant: string; p_user: string }; Returns: undefined };
       resume_ai: { Args: { p_conversation: string }; Returns: number };
       revoke_invitation: { Args: { p_invitation: string }; Returns: undefined };
@@ -981,6 +1257,10 @@ export type Database = {
       start_whatsapp_signup: { Args: { p_tenant: string }; Returns: string };
       take_over_conversation: { Args: { p_conversation: string }; Returns: number };
       transfer_ownership: { Args: { p_new_owner: string; p_tenant: string }; Returns: undefined };
+      update_faq_source: {
+        Args: { p_answer: string; p_question: string; p_source: string };
+        Returns: string;
+      };
       update_member_role: {
         Args: {
           p_role: Database["public"]["Enums"]["tenant_role"];

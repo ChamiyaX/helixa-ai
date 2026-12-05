@@ -64,3 +64,42 @@ describe("sha256Hex", () => {
     expect(sha256Hex("{}")).not.toBe(sha256Hex("{ }"));
   });
 });
+
+describe("knowledge: storage path guard and error mapping", async () => {
+  const { assertKnowledgePath, StorageError } = await import("./knowledge/storage");
+  const { toFailure } = await import("./processors/knowledge");
+  const { EmbeddingError } = await import("@helixa/ai/embeddings");
+  const { BlockedUrlError } = await import("@helixa/ingest/safe-fetch");
+  const t = "11111111-1111-4111-8111-111111111111";
+  const other = "22222222-2222-4222-8222-222222222222";
+  const ok = `tenant/${t}/uploads/33333333-3333-4333-8333-333333333333.pdf`;
+
+  it("only accepts the job tenant's upload paths", () => {
+    expect(() => assertKnowledgePath(ok, t)).not.toThrow();
+    for (const bad of [
+      `tenant/${other}/uploads/33333333-3333-4333-8333-333333333333.pdf`,
+      `tenant/${t}/uploads/../../secrets.pdf`,
+      `tenant/${t}/other/33333333-3333-4333-8333-333333333333.pdf`,
+      `tenant/${t}/uploads/33333333-3333-4333-8333-333333333333.exe`,
+    ]) {
+      expect(() => assertKnowledgePath(bad, t)).toThrow(StorageError);
+    }
+  });
+
+  it("maps errors to stored codes without leaking raw details", () => {
+    expect(toFailure(new BlockedUrlError("private address"))).toMatchObject({
+      code: "URL_BLOCKED",
+      retryable: false,
+    });
+    expect(toFailure(new EmbeddingError("rate_limit", "slow down", 429))).toMatchObject({
+      code: "AI_RATE_LIMIT",
+      retryable: true,
+    });
+    expect(toFailure(new StorageError("The uploaded file is missing.", 404)).code).toBe(
+      "FILE_MISSING",
+    );
+    const unknown = toFailure(new Error("connect ECONNREFUSED 10.0.0.5:5432 password=hunter2"));
+    expect(unknown).toMatchObject({ code: "INDEX_FAILED", retryable: true });
+    expect(unknown.message).not.toMatch(/hunter2|10\.0\.0\.5/);
+  });
+});

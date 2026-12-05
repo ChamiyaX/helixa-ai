@@ -128,8 +128,43 @@ export const workerEnvSchema = z
     APP_URL: z.url().default("http://localhost:3000"),
     WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65535).default(8081),
     WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(8),
+    // Phase 5: knowledge base
+    /** Local mock embeddings (keyword hashing, not an AI model). Development/test only. */
+    AI_USE_MOCK: flag,
+    OPENAI_API_KEY: z.string().optional(),
+    AI_EMBEDDING_MODEL: z.string().min(1).default("text-embedding-3-small"),
+    /** Supabase API URL; the worker downloads/deletes knowledge files with the service role. */
+    SUPABASE_URL: z.url(),
+    SUPABASE_SERVICE_ROLE_KEY: z.string().min(20, "must be the service role key"),
+    /** ClamAV daemon (clamd). Required outside development/test. */
+    CLAMAV_HOST: z.string().optional(),
+    CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
   })
-  .superRefine((env, ctx) => refineMeta(env, ctx, ["META_APP_ID"]));
+  .superRefine((env, ctx) => {
+    refineMeta(env, ctx, ["META_APP_ID"]);
+    const deployed = env.APP_ENV === "production" || env.APP_ENV === "staging";
+    if (env.AI_USE_MOCK && deployed) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["AI_USE_MOCK"],
+        message: "mock embeddings are only allowed in development and test",
+      });
+    }
+    if (!env.AI_USE_MOCK && !env.OPENAI_API_KEY) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["OPENAI_API_KEY"],
+        message: "is required (or set AI_USE_MOCK=true locally)",
+      });
+    }
+    if (deployed && !env.CLAMAV_HOST) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["CLAMAV_HOST"],
+        message: "is required outside development",
+      });
+    }
+  });
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 
 export function parseWebMetaEnv(source: Record<string, string | undefined>): WebMetaEnv {

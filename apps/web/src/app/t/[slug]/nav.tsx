@@ -32,7 +32,7 @@ export function TenantNav({ slug, canReadAudit }: { slug: string; canReadAudit: 
     { label: "Inbox", href: `${base}/inbox`, icon: Inbox },
     { label: "WhatsApp", href: `${base}/whatsapp`, icon: MessageCircle },
     { label: "Assistant", icon: Bot, soon: true },
-    { label: "Knowledge", icon: BookOpen, soon: true },
+    { label: "Knowledge", href: `${base}/knowledge`, icon: BookOpen },
     { label: "Automation", icon: Workflow, soon: true },
     { label: "Team", href: `${base}/members`, icon: Users },
     { label: "Usage & billing", icon: CreditCard, soon: true },

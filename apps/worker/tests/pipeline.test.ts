@@ -6,8 +6,9 @@
  */
 import { Writable } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createKeyring, generateKey } from "@helixa/crypto";
+import { MockEmbeddings } from "@helixa/ai/embeddings";
 import type { Enqueuer, JobMap, JobName } from "@helixa/jobs";
 import { GraphClient } from "@helixa/meta/graph";
 import {
@@ -27,7 +28,7 @@ import { processEvent } from "../src/processors/process-event";
 import { disconnectConnection, finalizeConnection } from "../src/processors/connection";
 import { sendMessage } from "../src/processors/send";
 import { sweep } from "../src/processors/sweep";
-import { localEnv, SEED_PASSWORD } from "./env";
+import { freshOwner, localEnv } from "./env";
 
 const env = localEnv();
 const sql = createSql(env.workerDatabaseUrl, 4);
@@ -64,6 +65,11 @@ const deps: Deps = {
   enqueue,
   log,
   mock: true,
+  knowledge: {
+    embeddings: new MockEmbeddings(),
+    storage: { download: () => Promise.reject(new Error("unused")), remove: async () => {} },
+    scan: null,
+  },
 };
 
 let owner: SupabaseClient;
@@ -110,12 +116,7 @@ let conn: Awaited<ReturnType<typeof beginMockConnection>>;
 const customer = { waId: "94771230001", bsuid: `LK.itest.${Date.now()}`, name: "Nimal Perera" };
 
 beforeAll(async () => {
-  owner = createClient(env.supabaseUrl, env.anonKey, { auth: { persistSession: false } });
-  const { error } = await owner.auth.signInWithPassword({
-    email: "owner@acme.test",
-    password: SEED_PASSWORD,
-  });
-  if (error) throw new Error(error.message);
+  owner = await freshOwner("wa");
   tenantId = await newTenant(owner, "main");
   conn = await beginMockConnection(owner, tenantId);
 });

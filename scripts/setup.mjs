@@ -44,10 +44,16 @@ const vars = Object.fromEntries(
 );
 const apiUrl = vars.API_URL;
 const anonKey = vars.ANON_KEY ?? vars.PUBLISHABLE_KEY;
-if (!apiUrl || !anonKey) {
-  console.error("Could not read API_URL / ANON_KEY from `supabase status -o env`.");
+// Worker only: downloads/deletes knowledge files (LOCAL key; never sent to the browser).
+const serviceRoleKey = vars.SERVICE_ROLE_KEY ?? vars.SECRET_KEY;
+if (!apiUrl || !anonKey || !serviceRoleKey) {
+  console.error(
+    "Could not read API_URL / ANON_KEY / SERVICE_ROLE_KEY from `supabase status -o env`.",
+  );
   process.exit(1);
 }
+// Optional local malware scanner (ClamAV needs ~1.5 GB RAM and a few minutes to load signatures).
+const withClamav = process.argv.includes("--with-clamav");
 
 const managed = {
   APP_ENV: "development",
@@ -88,6 +94,19 @@ if (redis.status !== 0) {
   process.exit(redis.status ?? 1);
 }
 
+if (withClamav) {
+  step("Starting ClamAV (docker compose profile 'clamav'; first start loads virus signatures)");
+  const clam = spawnSync("docker compose --profile clamav up -d --wait clamav", {
+    cwd: root,
+    stdio: "inherit",
+    shell: true,
+  });
+  if (clam.status !== 0) {
+    console.error("Could not start ClamAV. See output above.");
+    process.exit(clam.status ?? 1);
+  }
+}
+
 step("Writing local env files");
 const web = readEnv(envFile);
 const worker = readEnv(workerEnvFile);
@@ -118,12 +137,19 @@ writeEnv(workerEnvFile, worker.lines, {
     "postgresql://helixa_worker_local:helixa-worker-local-dev@127.0.0.1:54322/postgres",
   ENCRYPTION_KEK_BASE64: kek,
   ENCRYPTION_KEK_VERSION: worker.get("ENCRYPTION_KEK_VERSION") || "1",
+  SUPABASE_URL: apiUrl,
+  SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey,
+  // LOCAL MOCK embeddings (keyword hashing, not an AI model) until an OpenAI key is set.
+  AI_USE_MOCK: worker.get("AI_USE_MOCK") || "true",
+  ...(withClamav ? { CLAMAV_HOST: "127.0.0.1", CLAMAV_PORT: "3310" } : {}),
 });
 
 step("Done");
 console.log(`
   App + worker:   npm run dev  →  http://localhost:3000
   WhatsApp:       LOCAL MOCK (META_USE_MOCK=true) — not connected to Meta
+  Embeddings:     LOCAL MOCK (AI_USE_MOCK=true) — keyword hashing, not an AI model
+  Malware scan:   ${withClamav ? "ClamAV on 127.0.0.1:3310" : "OFF (uploads marked 'not scanned'); run `npm run setup -- --with-clamav` to enable"}
   Supabase Studio: http://127.0.0.1:54323
   Local email:     http://127.0.0.1:54324  (confirmation & reset emails land here)
   Seeded logins:   owner@acme.test / admin@acme.test / agent@acme.test / owner@beta.test …

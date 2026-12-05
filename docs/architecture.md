@@ -56,7 +56,7 @@ Dependency rule: `apps/*` may depend on any package. Packages depend only on `co
 | `whatsapp.sync` | onboarding | Contacts and history sync calls (24-hour deadline) and processing of history chunks |
 | `ai.reply` | message processor | Generate and send, or escalate |
 | `whatsapp.send` | AI / agent / automation | Outbound sends with rate limiting (20 msg/s per coexistence number) |
-| `knowledge.ingest` | uploads / URLs / FAQs | Scan → parse → chunk → embed |
+| `knowledge` (`knowledge.index`, `knowledge.cleanup`) | knowledge server actions, sweeper | Download → checksum → scan → parse or crawl → chunk → embed → replace chunks; remove deleted files from Storage |
 | `automation.schedule` | automation rules | Follow-ups, out-of-hours replies |
 | `maintenance` | cron | Token health checks, retention purges, usage rollups |
 
@@ -136,3 +136,10 @@ worker ◄───────────────────────�
 - **Control changes are serialised on the conversation row.** `take_over_conversation`, `resume_ai`, `send_text_message` and the worker's echo handling lock the row and bump `version` whenever control changes.
 - **AI replies (Phase 6) must use `app.ai_begin_reply(conversation, version, body)`**, passing the version read before generating. It takes the same lock and creates the message only if nothing changed. The send worker then claims the message with a share lock on the conversation and refuses an AI message whose version is no longer current (`SUPERSEDED`).
 - **Realtime** is a refresh signal only: the browser subscribes to `postgres_changes` (RLS applies), debounces, and calls `router.refresh()`, so all data still comes from server components and RLS-checked queries.
+
+## 11. As built in Phase 5 (knowledge base)
+- **Upload path:** the server action validates the file (size, extension + magic bytes), uploads it with the **user's** session into `knowledge/tenant/<id>/uploads/<uuid>.<ext>` (storage policy: knowledge managers, own folder, insert only), then registers it with `create_file_source` and enqueues `knowledge.index`. If registration fails, the upload is handed to the worker for deletion.
+- **Indexing** (worker, `knowledge` queue, concurrency ≤ 2): claim the source at its current `revision` → fetch content (Storage download with the service role, checksum and type re-check, ClamAV; or the SSRF-safe crawler; or the FAQ text) → `chunkSections` (~450 estimated tokens, 60 overlap, Sinhala counted conservatively) → embed in batches → in one transaction, if the source is still at that revision, replace its documents and chunks and mark it ready. Otherwise the result is discarded (`superseded`).
+- **Embeddings:** `EmbeddingProvider` (`packages/ai`). OpenAI `text-embedding-3-small` at 1536 dimensions in production; the labelled `MockEmbeddings` (keyword hashing) locally and in CI. The column is fixed at `vector(1536)`, so changing models means re-indexing everything.
+- **Retrieval** for Phase 6: `app.match_knowledge_chunks` inside `withTenant`, returning content, title and location for citations. Keyword search over `content_tsv` is available for hybrid ranking.
+- **Recovery:** the per-minute sweeper re-queues sources queued > 2 min or processing > 15 min, and pending Storage deletes; job IDs include revision and attempt so a re-queue is never swallowed by an old job.

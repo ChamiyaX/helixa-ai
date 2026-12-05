@@ -16,6 +16,10 @@ import {
 } from "@helixa/jobs";
 import { GraphClient } from "@helixa/meta/graph";
 import { createMockGraphFetch, MOCK_LABEL } from "@helixa/meta/mock";
+import { MOCK_EMBEDDINGS_LABEL, MockEmbeddings, OpenAIEmbeddings } from "@helixa/ai/embeddings";
+import { clamdScan } from "@helixa/ingest/clamav";
+import { createKnowledgeStorage } from "./knowledge/storage";
+import { cleanupKnowledgeObject, indexKnowledgeSource } from "./processors/knowledge";
 import { createSql } from "./db";
 import { createLogger } from "./logger";
 import { safeError, type Deps } from "./deps";
@@ -47,7 +51,27 @@ const graph = new GraphClient({
     : undefined,
 });
 
-const deps: Deps = { sql, graph, keyring, enqueue, log, mock: env.META_USE_MOCK };
+const embeddings = env.AI_USE_MOCK
+  ? new MockEmbeddings()
+  : new OpenAIEmbeddings({ apiKey: env.OPENAI_API_KEY!, model: env.AI_EMBEDDING_MODEL });
+const clamav = env.CLAMAV_HOST ? { host: env.CLAMAV_HOST, port: env.CLAMAV_PORT } : null;
+
+const deps: Deps = {
+  sql,
+  graph,
+  keyring,
+  enqueue,
+  log,
+  mock: env.META_USE_MOCK,
+  knowledge: {
+    embeddings,
+    storage: createKnowledgeStorage({
+      url: env.SUPABASE_URL,
+      serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+    }),
+    scan: clamav ? (bytes) => clamdScan(clamav, bytes) : null,
+  },
+};
 
 const isFinal = (job: Job) => job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
 
@@ -68,6 +92,12 @@ async function handle(job: Job): Promise<unknown> {
       return retrySyncs(deps, job.data as JobMap["connection.sync"]);
     case "connection.disconnect":
       return disconnectConnection(deps, job.data as JobMap["connection.disconnect"]);
+    case "knowledge.index":
+      return indexKnowledgeSource(deps, job.data as JobMap["knowledge.index"], {
+        final: isFinal(job),
+      });
+    case "knowledge.cleanup":
+      return cleanupKnowledgeObject(deps, job.data as JobMap["knowledge.cleanup"]);
     case "maintenance.sweep":
       return sweep(deps);
     default:
@@ -106,7 +136,12 @@ const workers = QUEUES.map(
       {
         connection,
         concurrency:
-          queue === "outbound" ? Math.min(env.WORKER_CONCURRENCY, 4) : env.WORKER_CONCURRENCY,
+          queue === "outbound"
+            ? Math.min(env.WORKER_CONCURRENCY, 4)
+            : // Parsing and embedding are heavy: keep a small number in flight.
+              queue === "knowledge"
+              ? Math.min(env.WORKER_CONCURRENCY, 2)
+              : env.WORKER_CONCURRENCY,
         // Coexistence numbers are limited to 20 msg/s (Meta). Global cap for now;
         // per-number limiting arrives with multi-number support.
         limiter: queue === "outbound" ? { max: 20, duration: 1000 } : undefined,
@@ -138,6 +173,8 @@ log.info(
   {
     queues: QUEUES,
     mock: env.META_USE_MOCK,
+    embeddings: env.AI_USE_MOCK ? MOCK_EMBEDDINGS_LABEL : embeddings.model,
+    malwareScanner: clamav ? "clamav" : "NONE (development only: uploads are not scanned)",
     graphVersion: env.META_GRAPH_API_VERSION,
     healthPort: env.WORKER_HEALTH_PORT,
   },

@@ -5,6 +5,7 @@ services:
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
+    restart: unless-stopped
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
@@ -14,5 +15,20 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  # Malware scanner for knowledge uploads. Opt-in locally: npm run setup -- --with-clamav
+  clamav:
+    image: clamav/clamav:stable
+    profiles: ["clamav"]
+    ports:
+      - "127.0.0.1:3310:3310"
+    volumes:
+      - clamav-db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 300s
+      retries: 10
 volumes:
   redis-data:
+  clamav-db:

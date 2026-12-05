@@ -17,6 +17,9 @@ Each environment has its own secrets, Meta webhook verify token and encryption K
 3. `npm run setup`: starts the Supabase stack and Redis (`docker-compose.yml`), and writes `apps/web/.env.local` and `apps/worker/.env.local` with **local-only** values: random mock app secret, verify token and KEK, the local worker login, and `META_USE_MOCK=true`. Re-running keeps existing secrets.
 4. `npm run dev`: starts the web app (port 3000) and the worker (health on 127.0.0.1:8081).
 5. Tests: `npm test`, `npm run db:test`, `npm run test:integration` (web + worker), `npm run test:e2e` (starts web + worker itself).
+6. Optional malware scanner: `npm run setup -- --with-clamav` starts ClamAV (compose profile `clamav`, about 1.5 GB RAM, a few minutes to load signatures on first start) and sets `CLAMAV_HOST` for the worker. Without it, uploads are indexed and labelled "Not scanned (development)".
+
+Embeddings in development use the labelled **local mock** (`AI_USE_MOCK=true`). With an OpenAI key, set `OPENAI_API_KEY` and `AI_USE_MOCK=false` in `apps/worker/.env.local`, restart the worker and re-index sources.
 
 WhatsApp in development uses the labelled **local mock**: connect a mock number and simulate messages on the WhatsApp page. To test against Meta, use a dev Meta app, set `META_USE_MOCK=false` and the real `META_*` values, and point an HTTPS tunnel (for example Cloudflare Tunnel) at `/api/webhooks/meta`.
 
@@ -28,6 +31,13 @@ WhatsApp in development uses the labelled **local mock**: connect a mock number 
 - **KEK:** generate with `openssl rand -base64 32`, one per environment, stored only in the worker's secret store. **Rotation:** set the new key as `ENCRYPTION_KEK_BASE64` with `ENCRYPTION_KEK_VERSION` + 1, move the old one to `ENCRYPTION_KEK_PREVIOUS="<old version>:<old key>"`, deploy, re-encrypt stored credentials with `reencrypt()` (a CLI for this is still TODO), then remove the old key.
 - **Redis:** persistence (AOF) on, password/TLS (`rediss://`), not exposed publicly.
 - Health: worker `GET http://127.0.0.1:8081/` returns 200 while running and 503 while shutting down.
+
+## 2c. Knowledge base configuration (Phase 5)
+- **Worker env:** `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (worker only, used solely for the `knowledge` bucket), `OPENAI_API_KEY`, `AI_USE_MOCK=false` (mock is refused in staging/production), `AI_EMBEDDING_MODEL=text-embedding-3-small`, `CLAMAV_HOST` (required in staging/production), `CLAMAV_PORT=3310`.
+- **OpenAI:** set a monthly spend limit on the project; indexing cost is shown per source (tokens) and roughly $0.02 per million tokens for `text-embedding-3-small` (check current pricing).
+- **ClamAV:** run `clamav/clamav:stable` next to the worker on a private network only (never expose 3310), with a persistent signature volume; freshclam updates signatures. Give it ~1.5–2 GB RAM. Watch for "SCANNER_UNAVAILABLE" failures.
+- **Storage:** the migration creates the private `knowledge` bucket and its policy. Keep the project's global upload limit ≥ 20 MB.
+- **Web:** server actions accept bodies up to 21 MB (`next.config.ts`); a reverse proxy in front must allow the same (Caddy: `request_body { max_size 21MB }`).
 
 ### Hosted Supabase project checklist (staging/production)
 - Apply migrations: `npx supabase link --project-ref <ref>` then `npx supabase db push`.

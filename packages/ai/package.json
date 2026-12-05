@@ -1,0 +1,15 @@
+{
+  "name": "@helixa/ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./embeddings": "./src/embeddings.ts",
+    "./text": "./src/text.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  }
+}

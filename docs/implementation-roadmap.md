@@ -1,6 +1,6 @@
 # Helixa AI — Implementation Roadmap
 
-_Last updated: 2026-12-04 (Phase 4)_
+_Last updated: 2026-12-05 (Phase 5)_
 
 ## Status
 | Phase | Name | Status |
@@ -10,7 +10,7 @@ _Last updated: 2026-12-04 (Phase 4)_
 | 2 | Tenant dashboard | ✅ Done (2026-12-04) |
 | 3 | WhatsApp Coexistence | 🟡 **Complete except live verification** (2026-12-04). Works only against the labelled local mock until B3–B5 and B7 are done |
 | 4 | Conversation inbox | ✅ Done locally (2026-12-04), against the local WhatsApp mock. CI runs on next push |
-| 5 | Knowledge base | Not started |
+| 5 | Knowledge base | ✅ Done locally (2026-12-05) with **labelled MOCK embeddings** until B8 (OpenAI key). CI runs on next push |
 | 6 | AI engine | Not started |
 | 7 | Automation | Not started |
 | 8 | SaaS plans & admin | Not started |
@@ -27,7 +27,7 @@ _Last updated: 2026-12-04 (Phase 4)_
 | B6 | Confirm **Sri Lanka (+94)** coexistence eligibility (research Q1) | You + Meta support | Go-to-market |
 | B7 | Public domain + VPS for the HTTPS webhook URL | You | Phase 3 live |
 | B11 | Live Phase 3 verification with a real number (checklist under Phase 3) | You + us | Marking Phase 3 done |
-| B8 | OpenAI API account | You | Phases 5–6 |
+| B8 | OpenAI API account (then set `OPENAI_API_KEY`, `AI_USE_MOCK=false` on the worker and re-index) | You | Real embeddings (Phase 5), Phase 6 |
 | B9 | Payment gateway choice | You | Phase 8 real payments (the manual provider works until then) |
 | B10 | Legal/privacy review (Sri Lanka PDPA, terms, privacy policy) | You | Launch |
 
@@ -188,6 +188,34 @@ List, filter and search; thread with history and echoes; assignment; agent repli
 ## Phase 5 — Knowledge base
 Uploads to private storage; ClamAV; PDF/DOCX/TXT/CSV parsers; SSRF-safe crawler; FAQ editor; chunking; embeddings; HNSW; re-index and delete cascade; status UI.
 **AC:** SSRF suite (private ranges, redirects, DNS rebinding); EICAR upload rejected; tenant-filtered retrieval tests; deleting a source removes its chunks and objects.
+
+**Status: done locally (2026-12-05).** Embeddings use the clearly labelled **LOCAL MOCK** (keyword hashing, not an AI model) until an OpenAI key exists (B8). The OpenAI adapter is written and unit-tested against a fake server, but has **not** been called against the real API.
+
+**Delivered**
+- `packages/ai`: `EmbeddingProvider` with an OpenAI adapter (`text-embedding-3-small`, 1536 dimensions, batching within the documented limits, safe error mapping, quota errors not retried) and `MockEmbeddings` (refused in staging/production; shown with a MOCK badge). Sinhala-aware text normalisation and token estimates.
+- `packages/ingest`: file type detection (extension **and** magic bytes / UTF-8), parsers for PDF (`unpdf`), DOCX (`mammoth`), CSV and text with page/row/character/time caps; paragraph-aware chunking with overlap; a clamd INSTREAM client; an SSRF-safe fetcher and same-site crawler (robots.txt, noindex, page/size/time caps).
+- Migration `20261206100000_phase5_knowledge.sql`: `knowledge_sources`, `knowledge_documents`, `knowledge_chunks` (`vector(1536)`, HNSW cosine index, `simple` tsvector), `knowledge_storage_cleanup`; private Storage bucket `knowledge` with an upload-only policy for this workspace's folder; audited RPCs (create file / website / FAQ, edit FAQ, re-index, delete, discard upload); worker functions `app.match_knowledge_chunks` (tenant-bound, iterative HNSW scan) and `app.knowledge_due_work`.
+- Worker: `knowledge.index` (download → checksum → re-detect type → malware scan → parse or crawl → chunk → embed → replace chunks only if the claimed revision is still current) and `knowledge.cleanup` (removes deleted files from Storage); the sweeper re-queues lost or stuck work.
+- Knowledge page: upload, website, FAQ add/edit, status with auto-refresh, re-index, delete with confirmation, skipped-page details, MOCK and "Not scanned (development)" badges. Agents and viewers can read only. Audit category "Knowledge".
+- Setup: the worker gets the local service role key and `AI_USE_MOCK=true`; ClamAV is an opt-in compose profile (`npm run setup -- --with-clamav`).
+
+**Result (2026-12-05, local Windows + Docker Desktop)**
+| Check | Result |
+|---|---|
+| Prettier, ESLint, TypeScript (9 workspaces) | ✅ clean |
+| Unit tests (incl. ai 10, ingest 72: SSRF tables, redirects, DNS rebinding, parsers, chunking, fake clamd with EICAR; config 11) | ✅ all passed |
+| pgTAP (`npm run db:test`) | ✅ 233 assertions passed (54 new: permissions, upload policy, bucket privacy, tenant-filtered retrieval, re-index, delete cascade, audit) |
+| Integration (`npm run test:integration`: web 22 + worker 35, +1 with ClamAV) | ✅ 57 passed — 13 new: FAQ/file/website indexing, scan outcomes, SSRF refusal, provider errors, superseded revisions, **retrieval isolation**, **delete removes chunks and the stored file** |
+| Playwright e2e | ✅ 15 passed (3 new: add FAQ and file and see them indexed, delete; private-address refusal; agent is read-only) |
+| Builds (`next build`, worker bundle incl. PDF parsing) | ✅ |
+| Real ClamAV + EICAR (`npm run setup -- --with-clamav`, then the worker integration suite) | ✅ EICAR upload flagged `INFECTED` and never indexed; a clean file passes. This test skips automatically when clamd is not running (it does not run in CI) |
+
+**Deliberate Phase 5 scope decisions**
+- Retrieval testing UI ("ask a question, see the passages") is part of Phase 6, where the web app gets the AI engine.
+- One FAQ entry per source; no bulk FAQ import yet (CSV upload covers lists).
+- Scanned PDFs (images of text) are rejected with a clear message; OCR is out of scope.
+- A failed re-index keeps the previous chunks answering; editing an FAQ removes its old answer at once.
+- Websites: public pages on the same site only, at most 50 pages; no scheduled re-crawl yet.
 
 ## Phase 6 — AI engine
 Provider abstraction; language detection (Sinhala script range U+0D80–U+0DFF; Singlish heuristics + LLM fallback); same-language replies; RAG with citations; grounding check; escalation; injection defences; usage metering and quotas.

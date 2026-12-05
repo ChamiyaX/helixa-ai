@@ -179,6 +179,30 @@ Migration `20261205100000_phase4_inbox.sql`.
 | `search_conversations(tenant, query, limit)` | any member (invoker) | 2–100 characters, wildcards escaped |
 | `app.ai_begin_reply(conversation, version, body)` | worker only | returns null unless AI control, same version, not resolved, inside 24 hours |
 
+## 4.11 Added in Phase 5
+Migration `20261206100000_phase5_knowledge.sql` (extension `vector` in schema `extensions`). Section 4.5 was the plan; this is what exists.
+
+| Table | Notes |
+|---|---|
+| `knowledge_sources` | `type` file/url/faq with type-specific columns (file: path, name, kind, size, sha256, `scan_status` pending/clean/infected/not_scanned; url: `url`, `crawl_max_pages` 1–50; faq: question ≤500, answer ≤5000); `status` queued/processing/ready/failed; `revision` / `indexed_revision`; error code and message; `warnings` (skipped pages); counts, tokens, `embedding_model`. Unique per workspace: file checksum and URL. Users read everything except storage path and checksum (column grants) |
+| `knowledge_documents` | one per file / FAQ / crawled page; `url` for pages. Cascade from source |
+| `knowledge_chunks` | `content`, `tokens`, `title`, `location` (page or URL, used as the citation), `embedding vector(1536)` with **HNSW `vector_cosine_ops`**, `content_tsv` (`simple`, GIN). Cascade from source and document. Not readable by users |
+| `knowledge_storage_cleanup` | Storage objects the worker must delete (after a source delete or a discarded upload) |
+| Storage bucket `knowledge` | private, 20 MB, PDF/DOCX/text/markdown/CSV MIME types; insert-only policy via `app.can_upload_knowledge(name)` |
+
+| RPC | Who | Notes |
+|---|---|---|
+| `create_file_source(tenant, title, object_path, file_name, kind, size, sha256)` | owner/admin/supervisor | the object must exist in this workspace's folder and be the caller's upload; `HX018` duplicate file |
+| `create_url_source(tenant, url, max_pages, title?)` | owner/admin/supervisor | `HX018` duplicate website |
+| `create_faq_source(tenant, question, answer)` / `update_faq_source(source, question, answer)` | owner/admin/supervisor | an edit deletes the old chunks immediately |
+| `reindex_knowledge_source(source)` | owner/admin/supervisor | bumps `revision`; `HX019` while queued/processing or if infected |
+| `delete_knowledge_source(source)` | owner/admin/supervisor | documents and chunks cascade in the same transaction |
+| `discard_knowledge_upload(tenant, object_path)` | owner/admin/supervisor | own, unregistered uploads only |
+| `app.match_knowledge_chunks(embedding, limit, min_similarity, source_ids)` | worker only | tenant-bound cosine search (iterative HNSW scan) |
+| `app.knowledge_due_work()` | worker only | stuck/lost indexing and pending Storage deletes for the sweeper |
+
+Limits: 200 sources per workspace (`HX020`), 2000 chunks per source.
+
 ## 5. Data lifecycle & retention (defaults, configurable per plan)
 | Data | Retention | Deletion |
 |---|---|---|

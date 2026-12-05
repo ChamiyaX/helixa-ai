@@ -64,6 +64,29 @@ export async function sweep(deps: Deps): Promise<Record<string, number>> {
     }
   }
 
+  // Knowledge base: lost or stuck indexing jobs, and Storage files left after deletes.
+  const knowledge = await sql<(DueRow & { revision: number; attempts: number })[]>`
+    select kind, tenant_id, ref_id, revision, attempts from app.knowledge_due_work()
+  `;
+  for (const item of knowledge) {
+    counts[item.kind] = (counts[item.kind] ?? 0) + 1;
+    if (!item.tenant_id) continue;
+    if (item.kind === "knowledge_source") {
+      await enqueue.add("knowledge.index", {
+        tenantId: item.tenant_id,
+        sourceId: item.ref_id,
+        revision: item.revision,
+        attempt: item.attempts,
+      });
+    } else if (item.kind === "knowledge_cleanup") {
+      await enqueue.add("knowledge.cleanup", {
+        tenantId: item.tenant_id,
+        cleanupId: item.ref_id,
+        attempt: item.attempts,
+      });
+    }
+  }
+
   const purged = await sql`
     delete from public.webhook_events
     where status in ('processed', 'ignored')

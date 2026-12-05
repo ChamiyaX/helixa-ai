@@ -100,13 +100,38 @@ describe("Meta / worker env", () => {
       expect(message).toContain("ENCRYPTION_KEK_BASE64");
       expect(message).not.toContain(secret);
     }
-    const ok = parseWorkerEnv({
-      ...base,
-      META_USE_MOCK: "true",
-      WORKER_DATABASE_URL: "postgresql://u:p@127.0.0.1:54322/postgres",
-      ENCRYPTION_KEK_BASE64: Buffer.alloc(32, 1).toString("base64"),
-    });
+    const ok = parseWorkerEnv(workerBase);
     expect(ok.ENCRYPTION_KEK_VERSION).toBe(1);
     expect(ok.WORKER_HEALTH_PORT).toBe(8081);
+    expect(ok.AI_EMBEDDING_MODEL).toBe("text-embedding-3-small");
+  });
+
+  const workerBase = {
+    ...base,
+    META_USE_MOCK: "true",
+    AI_USE_MOCK: "true",
+    WORKER_DATABASE_URL: "postgresql://u:p@127.0.0.1:54322/postgres",
+    ENCRYPTION_KEK_BASE64: Buffer.alloc(32, 1).toString("base64"),
+    SUPABASE_URL: "http://127.0.0.1:54321",
+    SUPABASE_SERVICE_ROLE_KEY: "service-role-key-for-tests",
+  };
+
+  it("requires an OpenAI key unless mock embeddings are on", () => {
+    expect(() => parseWorkerEnv({ ...workerBase, AI_USE_MOCK: "false" })).toThrow(/OPENAI_API_KEY/);
+    expect(
+      parseWorkerEnv({ ...workerBase, AI_USE_MOCK: "false", OPENAI_API_KEY: "k" }).AI_USE_MOCK,
+    ).toBe(false);
+  });
+
+  it("refuses mock embeddings and a missing malware scanner when deployed", () => {
+    const prod = { ...workerBase, APP_ENV: "production", META_USE_MOCK: "false", META_APP_ID: "1" };
+    expect(() => parseWorkerEnv(prod)).toThrow(/AI_USE_MOCK/);
+    expect(() => parseWorkerEnv({ ...prod, AI_USE_MOCK: "false", OPENAI_API_KEY: "k" })).toThrow(
+      /CLAMAV_HOST/,
+    );
+    expect(
+      parseWorkerEnv({ ...prod, AI_USE_MOCK: "false", OPENAI_API_KEY: "k", CLAMAV_HOST: "clamav" })
+        .CLAMAV_PORT,
+    ).toBe(3310);
   });
 });

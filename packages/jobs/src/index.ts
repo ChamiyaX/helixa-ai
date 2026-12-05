@@ -5,7 +5,7 @@
  */
 import { Queue, type ConnectionOptions, type JobsOptions } from "bullmq";
 
-export const QUEUES = ["webhooks", "outbound", "connections", "maintenance"] as const;
+export const QUEUES = ["webhooks", "outbound", "connections", "knowledge", "maintenance"] as const;
 export type QueueName = (typeof QUEUES)[number];
 
 export type JobMap = {
@@ -17,6 +17,13 @@ export type JobMap = {
   "connection.finalize": { tenantId: string; connectionId: string; code: string };
   "connection.sync": { tenantId: string; connectionId: string };
   "connection.disconnect": { tenantId: string; connectionId: string };
+  /**
+   * Index one knowledge source revision. `attempt` (the source's attempt count when
+   * queued) keeps job IDs unique, so a re-queue after a failed run is not ignored.
+   */
+  "knowledge.index": { tenantId: string; sourceId: string; revision: number; attempt?: number };
+  /** Remove a deleted source's file from Storage. */
+  "knowledge.cleanup": { tenantId: string; cleanupId: string; attempt?: number };
   "maintenance.sweep": Record<string, never>;
 };
 export type JobName = keyof JobMap;
@@ -28,12 +35,14 @@ export const QUEUE_FOR: Record<JobName, QueueName> = {
   "connection.finalize": "connections",
   "connection.sync": "connections",
   "connection.disconnect": "connections",
+  "knowledge.index": "knowledge",
+  "knowledge.cleanup": "knowledge",
   "maintenance.sweep": "maintenance",
 };
 
 /** Deterministic job IDs make enqueueing idempotent (duplicates are ignored while queued). */
 export function jobIdFor<K extends JobName>(name: K, data: JobMap[K]): string | undefined {
-  const d = data as Record<string, string>;
+  const d = data as Record<string, string | number | undefined>;
   switch (name) {
     case "webhook.ingest":
       return `ingest-${d.bodySha256}`;
@@ -47,6 +56,10 @@ export function jobIdFor<K extends JobName>(name: K, data: JobMap[K]): string | 
       return `sync-${d.connectionId}`;
     case "connection.disconnect":
       return `disconnect-${d.connectionId}`;
+    case "knowledge.index":
+      return `knowledge-${d.sourceId}-r${d.revision}-a${d.attempt ?? 0}`;
+    case "knowledge.cleanup":
+      return `kcleanup-${d.cleanupId}-a${d.attempt ?? 0}`;
     default:
       return undefined;
   }
@@ -70,6 +83,9 @@ export const JOB_OPTIONS: Record<JobName, JobsOptions> = {
   },
   "connection.sync": { ...BASE, attempts: 3, backoff: { type: "exponential", delay: 5000 } },
   "connection.disconnect": { ...BASE, attempts: 5, backoff: { type: "exponential", delay: 5000 } },
+  // Parsing/embedding failures are recorded on the source; retries cover outages.
+  "knowledge.index": { ...BASE, attempts: 3, backoff: { type: "exponential", delay: 10_000 } },
+  "knowledge.cleanup": { ...BASE, attempts: 3, backoff: { type: "exponential", delay: 10_000 } },
   "maintenance.sweep": { removeOnComplete: true, removeOnFail: { count: 100 }, attempts: 1 },
 };
 

@@ -27,6 +27,10 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX015: "This contact has opted out of messages.",
   HX016: "The WhatsApp connection attempt expired. Please start again.",
   HX017: "WhatsApp is already connected. Disconnect it first to connect another number.",
+  HX018: "That is already in your knowledge base.",
+  HX019:
+    "This source can't be re-indexed right now (it is already being indexed, or failed the malware scan).",
+  HX020: "This workspace has reached its limit of 200 knowledge sources. Delete some first.",
   "22023": "Please check the details you entered.",
 };
 

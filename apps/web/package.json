@@ -14,9 +14,11 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@helixa/ai": "*",
     "@helixa/config": "*",
     "@helixa/core": "*",
     "@helixa/crypto": "*",
+    "@helixa/ingest": "*",
     "@helixa/jobs": "*",
     "@helixa/meta": "*",
     "@supabase/ssr": "^0.12.7",

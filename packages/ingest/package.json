@@ -1,0 +1,28 @@
+{
+  "name": "@helixa/ingest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./parse": "./src/parse.ts",
+    "./chunk": "./src/chunk.ts",
+    "./safe-fetch": "./src/safe-fetch.ts",
+    "./crawl": "./src/crawl.ts",
+    "./clamav": "./src/clamav.ts",
+    "./files": "./src/files.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@helixa/ai": "*",
+    "csv-parse": "^7.0.3",
+    "mammoth": "^1.13.0",
+    "node-html-parser": "^9.0.10",
+    "robots-parser": "^3.1.2",
+    "undici": "^8.14.1",
+    "unpdf": "^2.2.3"
+  }
+}
