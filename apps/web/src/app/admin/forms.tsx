@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { Field, Input, Select } from "@/components/ui/form-controls";
 import { FormMessage, SubmitButton, fieldError } from "@/components/shared";
 import {
+  cancelTenantDeletionAction,
   createInvoiceAction,
   grantSupportAction,
   recordPaymentAction,
@@ -39,6 +40,19 @@ export function TenantStatusForm({ tenantId, status }: { tenantId: string; statu
       </Field>
       <SubmitButton variant={suspend ? "destructive" : "default"} size="sm" pendingText="Saving…">
         {suspend ? "Suspend workspace" : "Reactivate workspace"}
+      </SubmitButton>
+    </form>
+  );
+}
+
+export function CancelTenantDeletionForm({ tenantId }: { tenantId: string }) {
+  const [state, action] = useActionState(cancelTenantDeletionAction, null);
+  return (
+    <form action={action} className="space-y-2" data-testid="admin-cancel-deletion-form">
+      <input type="hidden" name="tenantId" value={tenantId} />
+      <FormMessage state={state} />
+      <SubmitButton size="sm" pendingText="Canceling…">
+        Cancel the deletion
       </SubmitButton>
     </form>
   );

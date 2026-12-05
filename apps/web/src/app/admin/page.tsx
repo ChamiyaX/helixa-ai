@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, Badge } from "@/components/ui/feedback";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { formatDateTime } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Overview" };
 export const dynamic = "force-dynamic";
@@ -64,11 +65,19 @@ function Counts({ data, testId }: { data: Record<string, number> | null; testId?
 export default async function AdminOverviewPage() {
   await getPlatformContext("/admin");
   const supabase = await createClient();
-  const [{ data, error, ms: dbMs }, q, worker] = await Promise.all([
+  const [{ data, error, ms: dbMs }, q, worker, alerts] = await Promise.all([
     timed(() => supabase.rpc("admin_overview")),
     queues(),
     workerHealth(),
+    supabase
+      .from("system_alerts")
+      .select("key, severity, message, opened_at, last_seen_at")
+      .is("resolved_at", null)
+      .order("severity", { ascending: true })
+      .order("opened_at", { ascending: false })
+      .limit(50),
   ]);
+  const openAlerts = alerts.data ?? [];
   const o = (data ?? null) as Overview | null;
 
   return (
@@ -79,6 +88,37 @@ export default async function AdminOverviewPage() {
           Workspaces, billing and system health. No customer content.
         </p>
       </div>
+
+      <Card data-testid="alerts">
+        <CardHeader>
+          <CardTitle>Open alerts</CardTitle>
+          <CardDescription>
+            Checked by the worker every 5 minutes. Alerts close by themselves once the cause is
+            gone.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {alerts.error ? (
+            <Alert variant="error">Alerts could not be loaded.</Alert>
+          ) : openAlerts.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No open alerts.</p>
+          ) : (
+            <ul className="space-y-2">
+              {openAlerts.map((a) => (
+                <li key={a.key} className="flex flex-wrap items-start gap-2 text-sm">
+                  <Badge variant={a.severity === "critical" ? "danger" : "warning"}>
+                    {a.severity}
+                  </Badge>
+                  <span className="min-w-0 flex-1">{a.message}</span>
+                  <span className="text-xs text-muted-foreground">
+                    since {formatDateTime(a.opened_at)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

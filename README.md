@@ -2,7 +2,7 @@
 
 **Helixa AI** is a multi-tenant SaaS platform for AI-powered WhatsApp customer support. A business connects its **existing WhatsApp Business App number** through Meta's official **WhatsApp Business App Coexistence** onboarding. It then configures an assistant on its own knowledge (Sinhala, English and Singlish), and hands conversations to human agents when needed.
 
-> **Status:** Phases 1–2 (auth, workspaces, roles, RLS, dashboard, audit log), 4 (team inbox), 5 (knowledge base), 6 (AI engine), 7 (automation: business hours, welcome and out-of-hours replies, keyword rules, lead questions, consented follow-ups, STOP/START, templates) and 8 (plans and limits, trials, invoices with staff-recorded payments, usage and billing pages, platform admin area with two-step verification) are done locally. Online payments wait for a gateway choice. Phase 3 (WhatsApp coexistence) is **complete except live verification**. WhatsApp runs against a clearly labelled **local mock**, and AI against a labelled **mock** model, until the Meta setup and an OpenAI key exist. See [docs/implementation-roadmap.md](docs/implementation-roadmap.md) for progress, blockers and open items.
+> **Status:** Phases 1–2 (auth, workspaces, roles, RLS, dashboard, audit log), 4 (team inbox), 5 (knowledge base), 6 (AI engine), 7 (automation: business hours, welcome and out-of-hours replies, keyword rules, lead questions, consented follow-ups, STOP/START, templates) 8 (plans and limits, trials, invoices with staff-recorded payments, usage and billing pages, platform admin area with two-step verification) and 9 (rate limits, data export, workspace deletion, customer erasure, retention, alerts, Docker deployment, runbooks, load test and restore drill) are done locally. Online payments wait for a gateway choice. Phase 3 (WhatsApp coexistence) is **complete except live verification**. WhatsApp runs against a clearly labelled **local mock**, and AI against a labelled **mock** model, until the Meta setup and an OpenAI key exist. See [docs/implementation-roadmap.md](docs/implementation-roadmap.md) for progress, blockers and open items.
 
 ## Documentation
 | Doc | Contents |
@@ -13,6 +13,7 @@
 | [Meta Coexistence research](docs/meta-coexistence-research.md) | Verified Meta requirements, sources, open questions |
 | [Deployment](docs/deployment.md) | Local setup, environments, VPS deployment |
 | [Roadmap](docs/implementation-roadmap.md) | Phases, acceptance criteria, blockers |
+| [Runbooks](docs/runbooks/README.md) | Deploy, rollback, incidents, secret rotation, backup/restore drill, load test, data requests |
 
 ## Technology baseline
 Next.js (App Router, TypeScript) · Tailwind + shadcn/ui · Supabase (Postgres, Auth, Storage, Realtime) with RLS · pgvector · Redis + BullMQ · OpenAI through a provider abstraction · official Meta WhatsApp Business Platform APIs · Docker.
@@ -46,6 +47,8 @@ Locally, WhatsApp, embeddings and the AI assistant run against clearly labelled 
 | `npm run db:types` | Regenerate `apps/web/src/lib/database.types.ts` after a migration |
 | `npm run setup -- --with-clamav` | Also start the local ClamAV malware scanner (optional) |
 | `npm run eval -w @helixa/ai` | AI evaluation set (Sinhala/English/Singlish Q&A); uses OpenAI when `OPENAI_API_KEY` is set, else the mock |
+| `npx tsx scripts/load/webhook-burst.ts` | Load test: signed webhook burst + AI queue against the local stack (docs/runbooks/load-test.md) |
+| `bash scripts/drill/restore-drill.sh` | Backup and restore drill into a throwaway local stack (docs/runbooks/restore-drill.md) |
 | `npm run format` | Prettier |
 
 ### Repository layout
@@ -62,8 +65,11 @@ packages/billing    payment provider interface (manual provider), money formatti
 packages/meta       webhook verification/parsing, Graph client, state machine, LOCAL MOCK
 supabase/           config, migrations, seed, pgTAP tests, email templates
 scripts/setup.mjs   local setup
+scripts/load        webhook burst load test (local only)
+scripts/drill       backup/restore drill and storage policy capture
 docker-compose.yml  local Redis
-docs/               architecture, schema, security, Meta research, deployment, roadmap
+deploy/             production Compose stack, Caddyfile, env templates (Dockerfiles live in apps/web and apps/worker)
+docs/               architecture, schema, security, Meta research, deployment, roadmap, runbooks/
 ```
 
 ## Ground rules

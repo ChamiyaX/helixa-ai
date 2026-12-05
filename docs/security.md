@@ -1,6 +1,6 @@
 # Helixa AI — Security & Privacy
 
-_Last updated: 2026-12-04 (Phase 0). This document describes design intent; it is **not** a claim of legal or regulatory compliance. No compliance review has been performed._
+_Last updated: 2026-12-05 (Phase 9). This document describes design intent and implemented controls; it is **not** a claim of legal or regulatory compliance. No compliance review has been performed._
 
 ## 1. Assets
 Tenant conversation data and customer personal data · Meta business tokens · tenant knowledge files · AI provider keys · platform admin access · audit logs.
@@ -23,11 +23,11 @@ Browser ↔ web app · Meta ↔ webhook endpoint · web/worker ↔ Postgres/Redi
 | T10 | XSS | React escaping; no raw HTML for message/knowledge content; strict CSP with nonces; sanitised previews | Lint rule + tests |
 | T11 | CSRF | SameSite=Lax cookies; Next.js server action origin checks; CSRF token for non-action POSTs | Tests |
 | T12 | SQL injection | Parameterised queries / Supabase client only; Zod validation at every boundary | Code review |
-| T13 | Brute force / abuse | Redis rate limits (auth, invites, webhooks, AI, uploads); Supabase Auth limits; optional CAPTCHA on signup | Tests |
+| T13 | Brute force / abuse | Redis rate limits (auth, MFA, invites, invitation accept, knowledge, assistant test, bad webhook signatures); Supabase Auth limits; optional CAPTCHA on signup (not enabled) | Unit + Redis integration tests (Phase 9, §8h) |
 | T14 | Privileged admin misuse | Platform area requires MFA (AAL2); content access only through time-boxed `support_access_grants`; every admin action audited | Tests |
 | T15 | AI and human double replies | Conversation row lock + `version` check + `control_mode`; echo-triggered handover | Race test |
 | T16 | Unsolicited messaging | Opt-in/opt-out state; STOP keyword handling; templates outside the 24-hour window; follow-ups require consent | Tests |
-| T17 | Data loss | Managed backups with PITR; restore drill (Phase 9) | Drill record |
+| T17 | Data loss | Managed backups with PITR plus daily logical dumps; restore drill | Drill 2026-12-05 (`docs/runbooks/restore-drill.md`) |
 | T18 | Dependency compromise | Lockfile, `npm audit` in CI, Dependabot, minimal dependencies | CI |
 
 ## 4. Secrets management
@@ -123,5 +123,55 @@ Supabase Auth with HTTP-only cookies via `@supabase/ssr`. Email verification is 
 - **Service states:** a paused subscription stops AI, automation and follow-ups but never blocks agent replies or STOP handling; a suspended workspace sends nothing at all (opt-outs are still recorded).
 - **Billing data access:** invoices and payment events are readable by the workspace owner and platform staff only; plans by members of a workspace on the plan, public plans, and staff.
 
-## 9. Incident response (outline, completed in Phase 9)
-Detect (alerts) → contain (suspend tenant, revoke tokens, rotate secrets) → assess → notify affected tenants → post-mortem.
+## 8h. Controls added in Phase 9 (hardening)
+**Rate limits** (Redis, fixed window, keys are SHA-256 of the identifier, never the raw email or IP):
+| Action | Limit | Counts |
+|---|---|---|
+| Sign-in, per email | 10 / 15 min | failures only; reset on success |
+| Sign-in, per IP | 50 / 15 min | failures only |
+| Sign-up, per IP | 10 / hour | every attempt |
+| Password reset | 3 / hour per email, 10 / hour per IP | every attempt |
+| Two-step code (enrol and challenge), per user | 10 / 15 min | failures only |
+| Invitations, per workspace | 50 / hour | |
+| Accepting invitations, per user | 20 / 15 min | |
+| Knowledge changes (upload, website, FAQ), per workspace | 60 / hour | |
+| Assistant test console, per workspace | 30 / 10 min | |
+| Webhooks with a bad signature, per IP | 30 / 5 min, then 429 | valid signatures are never limited |
+- The client IP is the right-most `X-Forwarded-For` entry (Caddy overwrites it from the real peer). With no proxy (local dev) there is no address, or only a loopback one, so the IP counts as "unknown" and per-IP limits are skipped rather than shared by everyone.
+- **Fail open:** if Redis is down, requests are allowed and a warning is logged. Availability is chosen over the limit. The `redis.unreachable` alert fires, and Supabase Auth's own limits still apply.
+
+**Data lifecycle:** workspace export (owner only, private bucket, 60-second signed download, no secrets), workspace deletion (typed confirmation, 14-day grace, purge), customer erasure (owner/admin), per-workspace message retention, and fixed retention for other data (`docs/runbooks/data-requests.md`).
+- Append-only tables (`audit_logs`, `payment_events`, consents) can be changed only inside these purges. The `app.purge` flag is honoured only for the `postgres` owner in a security-definer function, so users and the worker role cannot set it to rewrite history.
+- Invoices and payment events survive a purge, unlinked, with the billing name.
+
+**Operations:** alerts (`system_alerts`, staff-only RLS), production images run as non-root, only Caddy is exposed, Redis has a password, and the worker health port stays private. KEK rotation has a re-encryption command that never logs values.
+
+## 8i. Security review — 2026-12-05 (Phase 9)
+Scope: the whole repository at this commit, by code reading and automated checks. It is **not** an external penetration test. Get one before launch with real customers.
+
+| Check | Result |
+|---|---|
+| `npm audit` (all dependencies, and production only) | 0 vulnerabilities |
+| Every `"use server"` action authorizes first (`authorizeTenantAction`, `authorizePlatformAction`, or a session check) | ✅ all 15 action files; inbox actions through one shared guard |
+| Route handlers (`/api/webhooks/meta`, `/api/health`, `/auth/confirm`, `/auth/sign-out`) | ✅ webhook verifies the HMAC on the raw body before anything else; health returns no configuration |
+| `dangerouslySetInnerHTML`, `sql.unsafe`, string-built SQL | none |
+| `SECURITY DEFINER` functions without a pinned `search_path = ''` | 0 |
+| `public` functions or tables usable by `anon` | 0 (18 `app` helpers are executable by anon but the `app` schema is not exposed by the Data API; most are trigger functions) |
+| Tables in `public` without RLS | 0 (pgTAP and restore drill) |
+| Service role key in the web app | not used; worker only, for Storage |
+| Client bundle env | only `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` |
+
+**Findings fixed in Phase 9**
+1. **Raw webhook payloads were kept forever** (customer names, numbers, message text). A workspace purge only unlinked them. Now: deleted after 30 days, deleted in the purge, and deleted by customer erasure when they name the customer (pgTAP).
+2. **Backups lacked storage policies.** `supabase db dump` leaves out policies on Supabase-managed storage tables, so a restore would have left the `exports` and `knowledge` buckets without their access rules. The drill found it; `scripts/drill/storage-policies.sql` is now part of the backup.
+3. **No way to retire an old KEK.** Added `node dist/reencrypt.js` (integration-tested).
+4. The admin's cancel-deletion error reused a billing message (HX032); it now has its own (HX037).
+
+**Accepted for now (tracked)**
+- Rate limits fail open when Redis is down (see above).
+- No CAPTCHA on sign-up; Supabase Auth and the per-IP limit apply. Revisit if abuse appears.
+- No external penetration test yet; none should be claimed.
+- Platform admins are added by SQL. Their two-step enforcement depends on MFA being enabled in the hosted project (B14).
+
+## 9. Incident response
+See `docs/runbooks/incident-response.md` (alert playbook, security containment, notification, post-mortem), with `rollback.md` and `secret-rotation.md`.

@@ -7,11 +7,12 @@
     "dev": "tsx watch --env-file-if-exists=.env.local src/main.ts",
     "start": "node --env-file-if-exists=.env.local dist/main.js",
     "start:dev": "tsx --env-file-if-exists=.env.local src/main.ts",
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist/main.js --packages=bundle --external:bullmq --external:postgres --external:pino --external:ioredis --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "build": "esbuild src/main.ts src/reencrypt.ts --bundle --platform=node --format=esm --target=node24 --outdir=dist --packages=bundle --external:bullmq --external:postgres --external:pino --external:ioredis --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --project unit",
-    "test:integration": "vitest run --project integration"
+    "test:integration": "vitest run --project integration",
+    "reencrypt": "node --env-file-if-exists=.env.local dist/reencrypt.js"
   },
   "dependencies": {
     "@helixa/ai": "*",

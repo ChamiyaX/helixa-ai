@@ -11,3 +11,6 @@ const PROTECTED_ROOTS = [
 export function isProtectedPath(pathname: string): boolean {
   return PROTECTED_ROOTS.some((root) => pathname === root || pathname.startsWith(`${root}/`));
 }
+
+/** Request header the proxy sets to the requested pathname (server-side use only). */
+export const REQUEST_PATH_HEADER = "x-helixa-path";

@@ -168,3 +168,22 @@ The test console calls `ai.test` through `runJobAndWait` (BullMQ QueueEvents, 60
 2. **Service state:** `app.service_state` is read by the AI, automation, follow-up and send workers and by `app.ai_due_work`. Paused stops automated sending only; suspended stops all sending.
 3. **Payments:** `packages/billing` defines `PaymentProvider`. Today only `ManualProvider` exists: staff record a bank transfer in `/admin`, which calls `admin_record_manual_payment` → `app.apply_payment_event` (`staff_attestation`). A future gateway adds an adapter with `verifyWebhook` and a webhook route that calls `app.apply_payment_event` with `gateway_signature` after verifying the signature (B9).
 4. **Platform area:** `/admin` (server components) checks `getPlatformContext` (staff + aal2) on every page; data comes from SECURITY DEFINER RPCs that check again. Queue counts come from BullMQ (`queueCounts`), worker health from `WORKER_HEALTH_URL`.
+
+## 15. As built in Phase 9 (production hardening)
+1. **Rate limits:** `@helixa/jobs/rate-limit` is a fixed-window Redis limiter (atomic Lua `INCR`/`EXPIRE`, hashed keys) used by server actions through `apps/web/src/lib/rate-limit.ts` and by the webhook route for bad signatures. It fails open when Redis is down. Limits are in `docs/security.md` §8h.
+2. **Lifecycle jobs** (worker, `apps/worker/src/lifecycle/`):
+   - `maintenance.retention` (hourly): runs `app.apply_retention`, expires exports and removes their files, and queues `tenant.purge` for workspaces past their grace period.
+   - `export.build` (queue `exports`, one at a time): streams keyset pages from `app.export_page` into a gzip JSON file in `/tmp`, uploads it to the private `exports` bucket and calls `app.finish_export`. Failures retry through the sweeper, up to 3 attempts.
+   - `tenant.purge`: disconnects WhatsApp (best effort; the token is revoked), removes the workspace's storage objects, then `app.purge_tenant` deletes it by cascade.
+   - `maintenance.alerts` (every 5 minutes): turns `app.ops_signals()` and queue counts into alerts (`alertsFrom`, pure and unit-tested), syncs them into `system_alerts` (opened and resolved transitions) and optionally posts them to `ALERT_WEBHOOK_URL`.
+3. **Web:**
+   - Settings → Data and privacy (owner): retention, exports and download, delete or cancel.
+   - A deletion banner on every workspace page.
+   - Customer erasure in the conversation details.
+   - `/admin`: open alerts; deletion state on the workspace list and detail, where an admin can cancel.
+   - `/api/health` checks Supabase Auth and Redis, and `?probe=live` gives container liveness.
+4. **Deployment:** web and worker Docker images; `deploy/docker-compose.prod.yml` (Caddy, web, worker, Redis, ClamAV); CI builds both images and starts the web one.
+5. **Operator commands:**
+   - `node dist/reencrypt.js` (worker image) re-encrypts tokens after a KEK rotation.
+   - `scripts/load/webhook-burst.ts` is the load test.
+   - `scripts/drill/restore-drill.sh` is the backup and restore drill.

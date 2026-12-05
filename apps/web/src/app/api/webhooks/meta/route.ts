@@ -14,6 +14,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SIGNATURE_HEADER, verifySignature, verifySubscription } from "@helixa/meta/signature";
 import { jobs } from "@/lib/jobs";
 import { metaEnv } from "@/lib/meta-env";
+import { RATE_RULES, clientIpFrom, recordFailure, blockedNow } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -43,6 +44,11 @@ export async function POST(request: NextRequest) {
   if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) return plain("Payload too large", 413);
 
   if (!verifySignature(raw, request.headers.get(SIGNATURE_HEADER), metaEnv().META_APP_SECRET)) {
+    // Only failed signatures count, so genuine Meta bursts are never limited.
+    const limit = [{ rule: RATE_RULES.webhookBadSignatureIp, id: clientIpFrom(request.headers) }];
+    const blocked = await blockedNow(limit);
+    await recordFailure(limit);
+    if (blocked) return plain("Too many requests", 429);
     console.warn("[webhooks/meta] rejected request with a missing or invalid signature");
     return plain("Invalid signature", 401);
   }

@@ -12,6 +12,10 @@ export const PERMISSIONS = [
   "tenant.read",
   "tenant.billing",
   "tenant.delete",
+  /** Download all workspace data (owner only; mirrors public.request_data_export). */
+  "tenant.export",
+  /** Erase a customer's data on request (mirrors public.erase_contact). */
+  "contacts.erase",
   "members.read",
   "members.manage",
   "invitations.manage",
@@ -32,7 +36,9 @@ const ALL = [...PERMISSIONS];
 
 const MATRIX: Record<TenantRole, readonly Permission[]> = {
   owner: ALL,
-  admin: ALL.filter((p) => p !== "tenant.billing" && p !== "tenant.delete"),
+  admin: ALL.filter(
+    (p) => p !== "tenant.billing" && p !== "tenant.delete" && p !== "tenant.export",
+  ),
   supervisor: [
     "tenant.read",
     "members.read",

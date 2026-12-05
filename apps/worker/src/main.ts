@@ -10,6 +10,7 @@ import {
   createEnqueuer,
   JOB_OPTIONS,
   QUEUES,
+  queueCounts,
   redisConnection,
   type JobMap,
   type QueueName,
@@ -32,6 +33,14 @@ import { disconnectConnection, finalizeConnection, retrySyncs } from "./processo
 import { sendMessage } from "./processors/send";
 import { sweep } from "./processors/sweep";
 import { automationInbound, sendFollowUp, syncTemplates } from "./processors/automation";
+import {
+  buildExport,
+  evaluateAlerts,
+  purgeTenant,
+  retention,
+  type LifecycleDeps,
+} from "./lifecycle/processors";
+import { createLifecycleStorage } from "./lifecycle/storage";
 
 const env = parseWorkerEnv(process.env);
 const log = createLogger(env.LOG_LEVEL);
@@ -89,6 +98,15 @@ const deps: Deps = {
   },
 };
 
+const lifecycle: LifecycleDeps = {
+  storage: createLifecycleStorage({
+    url: env.SUPABASE_URL,
+    serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+  }),
+  queueCounts: () => queueCounts(env.REDIS_URL),
+  alertWebhookUrl: env.ALERT_WEBHOOK_URL,
+};
+
 const isFinal = (job: Job) => job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
 
 async function handle(job: Job): Promise<unknown> {
@@ -126,6 +144,14 @@ async function handle(job: Job): Promise<unknown> {
       return syncTemplates(deps, job.data as JobMap["templates.sync"]);
     case "maintenance.sweep":
       return sweep(deps);
+    case "maintenance.retention":
+      return retention(deps, lifecycle);
+    case "maintenance.alerts":
+      return evaluateAlerts(deps, lifecycle);
+    case "export.build":
+      return buildExport(deps, lifecycle, job.data as JobMap["export.build"]);
+    case "tenant.purge":
+      return purgeTenant(deps, lifecycle, job.data as JobMap["tenant.purge"]);
     default:
       throw new Error(`Unknown job ${String(name)}`);
   }
@@ -169,10 +195,14 @@ const workers = QUEUES.map(
             : // Parsing and embedding are heavy: keep a small number in flight.
               queue === "knowledge"
               ? Math.min(env.WORKER_CONCURRENCY, 2)
-              : // Model calls: bounded to stay inside provider rate limits.
-                queue === "ai"
-                ? Math.min(env.WORKER_CONCURRENCY, 4)
-                : env.WORKER_CONCURRENCY,
+              : // Exports stream whole workspaces to disk: one at a time.
+                queue === "exports"
+                ? 1
+                : // Model calls wait on the network: bounded by AI_CONCURRENCY to stay
+                  // inside the provider's rate limits (see docs/runbooks/load-test.md).
+                  queue === "ai"
+                  ? env.AI_CONCURRENCY
+                  : env.WORKER_CONCURRENCY,
         // Coexistence numbers are limited to 20 msg/s (Meta). Global cap for now;
         // per-number limiting arrives with multi-number support.
         limiter: queue === "outbound" ? { max: 20, duration: 1000 } : undefined,
@@ -186,6 +216,16 @@ await maintenance.upsertJobScheduler(
   { every: 60_000 },
   { name: "maintenance.sweep", data: {}, opts: JOB_OPTIONS["maintenance.sweep"] },
 );
+await maintenance.upsertJobScheduler(
+  "retention-hourly",
+  { every: 60 * 60_000 },
+  { name: "maintenance.retention", data: {}, opts: JOB_OPTIONS["maintenance.retention"] },
+);
+await maintenance.upsertJobScheduler(
+  "alerts-every-5-minutes",
+  { every: 5 * 60_000 },
+  { name: "maintenance.alerts", data: {}, opts: JOB_OPTIONS["maintenance.alerts"] },
+);
 
 let healthy = true;
 const health = createServer(async (_req, res) => {
@@ -198,7 +238,7 @@ const health = createServer(async (_req, res) => {
     res.end(JSON.stringify({ status: "db_unavailable" }));
   }
 });
-health.listen(env.WORKER_HEALTH_PORT, "127.0.0.1");
+health.listen(env.WORKER_HEALTH_PORT, env.WORKER_HEALTH_HOST);
 
 log.info(
   {

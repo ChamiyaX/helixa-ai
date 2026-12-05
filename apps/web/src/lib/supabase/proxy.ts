@@ -2,13 +2,16 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { publicEnv } from "@/lib/env";
 import type { Database } from "@/lib/database.types";
-import { isProtectedPath } from "@/lib/routes";
+import { isProtectedPath, REQUEST_PATH_HEADER } from "@/lib/routes";
 
 /**
  * Refresh the Supabase session cookie on every request and redirect
  * unauthenticated users away from protected pages.
  */
 export async function updateSession(request: NextRequest, requestHeaders: Headers) {
+  // The requested path, for redirects back after sign-in steps (set here, so a
+  // client-sent value is always overwritten).
+  requestHeaders.set(REQUEST_PATH_HEADER, request.nextUrl.pathname);
   let response = NextResponse.next({ request: { headers: requestHeaders } });
 
   const supabase = createServerClient<Database>(

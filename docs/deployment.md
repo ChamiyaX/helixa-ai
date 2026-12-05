@@ -1,6 +1,6 @@
 # Helixa AI — Deployment
 
-_Last updated: 2026-12-04 (Phase 0 design; scripts and Dockerfiles are created in Phases 1 and 9)_
+_Last updated: 2026-12-05 (Phase 9: Docker images, production Compose stack and runbooks)_
 
 ## 1. Environments
 | Env | Database | Meta | Redis | Notes |
@@ -67,6 +67,13 @@ WhatsApp in development uses the labelled **local mock**: connect a mock number 
 - **Worker login** (Phase 3): `create role helixa_worker_login login password '<secret>' in role helixa_worker;` and use it in `WORKER_DATABASE_URL`. The worker sets `app.tenant_id` per transaction, so RLS still applies. (Locally, `seed.sql` creates `helixa_worker_local`; never in hosted projects.)
 - Never run `supabase/seed.sql` against a hosted project.
 
+## 2g. Production hardening (Phase 9)
+- **Images:** `apps/web/Dockerfile` (Next.js standalone, non-root, liveness `/api/health?probe=live`) and `apps/worker/Dockerfile` (esbuild bundle plus its four external packages, non-root, health on 8081). Build both from the repository root. The web image compiles `NEXT_PUBLIC_*` in, so build one per environment. CI builds both on every push and starts the web container, but does not push them yet (registry choice is open).
+- **Stack:** `deploy/docker-compose.prod.yml` with Caddy (TLS, 21 MB bodies), web, worker (60 s graceful stop, 2 GB `/tmp` for exports), Redis (AOF, password, `noeviction`) and ClamAV. Only Caddy publishes ports. Env templates: `deploy/stack.env.example`, `web.env.example`, `worker.env.example`.
+- **New worker env:** `WORKER_HEALTH_HOST` (`0.0.0.0` in Docker), `AI_CONCURRENCY` (default 4), optional `ALERT_WEBHOOK_URL`. The web app's `/api/health` now checks Supabase Auth **and Redis** (503 if either fails).
+- **Storage:** the migration creates the private `exports` bucket (gzip, owner-read policy). Exports are written by the worker with the service role key.
+- **Runbooks:** `docs/runbooks/` covers deploy, rollback, incident response, secret rotation (including `node dist/reencrypt.js` for KEK rotation), backup and restore (with the drill record), load test results, and data requests.
+
 ## 3. Production topology (VPS)
 ```
 Internet ──► Caddy (TLS, HTTP/2, rate limits)
@@ -78,7 +85,7 @@ worker ──► ClamAV (internal network only)
 worker ──► OpenAI / graph.facebook.com (egress)
 ```
 - Docker Compose on a VPS (minimum 2 vCPU / 4 GB RAM to start; ClamAV needs about 1.5 GB).
-- Images are built in CI, tagged with the git SHA and pushed to a registry. The VPS pulls by tag.
+- Images are tagged with the git SHA (web: per environment). CI builds them; pushing to a registry is not set up yet, so move them with `docker save | docker load` or a private registry (`docs/runbooks/deploy.md`).
 - Secrets come from server env files with `chmod 600` that are not in git, or a secret manager.
 - Firewall: only 80/443 (and SSH from restricted IPs) are open. Redis and ClamAV are not exposed.
 
@@ -92,9 +99,10 @@ worker ──► OpenAI / graph.facebook.com (egress)
 ## 5. Backups & recovery
 - Supabase Pro PITR for Postgres. Storage objects use bucket versioning or a scheduled copy to separate object storage.
 - Redis holds only queues and caches; jobs can be rebuilt from database state (webhook events are stored first).
-- A restore drill happens every quarter (first drill in Phase 9) and is recorded in `docs/runbooks/`.
+- A restore drill happens every quarter. The first one ran on 2026-12-05 (local, `scripts/drill/restore-drill.sh`) and is recorded in `docs/runbooks/restore-drill.md`. Storage policies need `scripts/drill/storage-policies.sql`, because `supabase db dump` leaves them out.
 
 ## 6. Monitoring
-- `/api/health` (web) and the worker heartbeat check DB, Redis and queue lag.
-- Alerts: webhook signature failures spike, queue depth or age, DLQ growth, AI error rate, Meta 4xx/5xx rate, connection disconnects, history-sync deadline at risk, certificate expiry.
-- Structured logs are shipped to a log store (choice deferred: Grafana Loki, Better Stack or similar).
+- `/api/health` (web: Supabase Auth and Redis) for an external uptime check; worker health on 8081. Container health checks restart nothing by themselves; `restart: unless-stopped` covers crashes.
+- **Alerts (built in Phase 9):** the worker evaluates signals every 5 minutes and keeps one open row per problem in `system_alerts`, shown on the `/admin` overview, with optional notifications to `ALERT_WEBHOOK_URL`. Covered: stuck outbound messages, webhook backlog and failures, connection permission issues, the 24-hour sync deadline, AI error rate, queue backlogs and failed jobs, Redis unreachable, stuck exports, overdue deletions. The playbook is `docs/runbooks/incident-response.md`.
+- **Dashboards:** the `/admin` overview (health, alerts, queue counts, counts by state), `/admin/usage` and `/admin/webhooks`. No external metrics stack yet. Logs are JSON on stdout (Docker `json-file`, rotated at 5 × 20 MB per container); shipping them to a log store is still open (Grafana Loki, Better Stack or similar).
+- Not alerted yet: TLS certificate expiry (Caddy renews automatically; add an external check) and Meta 4xx/5xx rates beyond what stuck or failed jobs show.

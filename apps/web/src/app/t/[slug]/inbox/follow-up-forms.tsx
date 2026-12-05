@@ -6,6 +6,7 @@ import { Field, Input, Select } from "@/components/ui/form-controls";
 import { FormMessage, SubmitButton, fieldError } from "@/components/shared";
 import {
   cancelFollowUpAction,
+  eraseCustomerAction,
   markOptedOutAction,
   recordConsentAction,
   scheduleFollowUpAction,
@@ -211,6 +212,32 @@ export function CancelFollowUpForm({ followUpId, ...ids }: Ids & { followUpId: s
       {state && !state.ok ? <FormMessage state={state} /> : null}
       <SubmitButton variant="ghost" size="sm" pendingText="…">
         Cancel
+      </SubmitButton>
+    </form>
+  );
+}
+
+/** Owner/admin: delete everything about this customer (their erasure request). */
+export function EraseCustomerForm(ids: Ids) {
+  const [state, action] = useActionState(eraseCustomerAction, null);
+  return (
+    <form action={action} className="space-y-2" data-testid="erase-customer-form">
+      <Hidden {...ids} />
+      <FormMessage state={state} />
+      <p className="text-sm text-muted-foreground">
+        Deletes this customer, all their conversations, messages, notes, leads and consent records.
+        It cannot be undone, and is recorded in the audit log (without their details). If they write
+        again, they start as a new customer.
+      </p>
+      <Field
+        id={`erase-${ids.conversationId}`}
+        label="Type ERASE to confirm"
+        error={fieldError(state, "confirm")}
+      >
+        <Input id={`erase-${ids.conversationId}`} name="confirm" autoComplete="off" />
+      </Field>
+      <SubmitButton variant="destructive" size="sm" pendingText="Erasing…">
+        Erase customer data
       </SubmitButton>
     </form>
   );

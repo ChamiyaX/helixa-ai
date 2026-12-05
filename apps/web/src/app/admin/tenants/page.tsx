@@ -23,8 +23,17 @@ export default async function AdminTenantsPage({
   await getPlatformContext("/admin/tenants");
   const { q } = await searchParams;
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("admin_tenants");
+  const [{ data, error }, { data: deletions }] = await Promise.all([
+    supabase.rpc("admin_tenants"),
+    supabase
+      .from("tenants")
+      .select("id, deletion_scheduled_for")
+      .not("deletion_scheduled_for", "is", null),
+  ]);
   if (error) throw new Error("Failed to load workspaces.");
+  const deletingOn = new Map(
+    (deletions ?? []).map((t) => [t.id, t.deletion_scheduled_for as string]),
+  );
   const needle = (q ?? "").trim().toLowerCase().slice(0, 80);
   const rows = (data ?? []).filter(
     (t) => !needle || t.name.toLowerCase().includes(needle) || t.slug.includes(needle),
@@ -90,6 +99,11 @@ export default async function AdminTenantsPage({
                     ) : (
                       <Badge variant="danger">{t.status}</Badge>
                     )}
+                    {deletingOn.has(t.id) ? (
+                      <div className="mt-1 text-xs text-destructive" data-testid="deletion-state">
+                        deleted after {formatDateTime(deletingOn.get(t.id)!)}
+                      </div>
+                    ) : null}
                     {t.service_state === "paused" ? (
                       <Badge variant="warning" className="ml-1">
                         paused

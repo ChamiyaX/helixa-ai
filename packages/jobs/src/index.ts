@@ -13,6 +13,7 @@ export const QUEUES = [
   "ai",
   "automation",
   "maintenance",
+  "exports",
 ] as const;
 export type QueueName = (typeof QUEUES)[number];
 
@@ -49,6 +50,14 @@ export type JobMap = {
   /** Refresh the connection's message templates from Meta. */
   "templates.sync": { tenantId: string; connectionId: string; requestId?: string };
   "maintenance.sweep": Record<string, never>;
+  /** Phase 9: hourly retention, export expiry and due workspace purges. */
+  "maintenance.retention": Record<string, never>;
+  /** Phase 9: evaluate alert conditions every few minutes. */
+  "maintenance.alerts": Record<string, never>;
+  /** Phase 9: build a workspace data export into private storage. */
+  "export.build": { tenantId: string; exportId: string; attempt?: number };
+  /** Phase 9: irreversibly delete a workspace whose grace period has ended. */
+  "tenant.purge": { tenantId: string };
 };
 export type JobName = keyof JobMap;
 
@@ -67,6 +76,10 @@ export const QUEUE_FOR: Record<JobName, QueueName> = {
   "automation.followup": "automation",
   "templates.sync": "automation",
   "maintenance.sweep": "maintenance",
+  "maintenance.retention": "maintenance",
+  "maintenance.alerts": "maintenance",
+  "export.build": "exports",
+  "tenant.purge": "maintenance",
 };
 
 /** Deterministic job IDs make enqueueing idempotent (duplicates are ignored while queued). */
@@ -99,6 +112,10 @@ export function jobIdFor<K extends JobName>(name: K, data: JobMap[K]): string | 
       return `fu-${d.followUpId}`;
     case "templates.sync":
       return `tsync-${d.connectionId}-${d.requestId ?? "auto"}`;
+    case "export.build":
+      return `export-${d.exportId}-a${d.attempt ?? 0}`;
+    case "tenant.purge":
+      return `purge-${d.tenantId}`;
     default:
       return undefined;
   }
@@ -156,6 +173,20 @@ export const JOB_OPTIONS: Record<JobName, JobsOptions> = {
     backoff: { type: "exponential", delay: 10_000 },
   },
   "maintenance.sweep": { removeOnComplete: true, removeOnFail: { count: 100 }, attempts: 1 },
+  "maintenance.retention": { removeOnComplete: true, removeOnFail: { count: 100 }, attempts: 1 },
+  "maintenance.alerts": { removeOnComplete: true, removeOnFail: { count: 100 }, attempts: 1 },
+  // Failed builds are dropped quickly so the sweeper can queue the export again.
+  "export.build": {
+    removeOnComplete: { age: 3600 },
+    removeOnFail: { age: 600 },
+    attempts: 1,
+  },
+  "tenant.purge": {
+    removeOnComplete: { age: 24 * 3600 },
+    removeOnFail: { age: 3600 },
+    attempts: 3,
+    backoff: { type: "exponential", delay: 60_000 },
+  },
 };
 
 export interface Enqueuer {

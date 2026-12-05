@@ -70,3 +70,36 @@ jobs:
           name: playwright-report
           path: apps/web/playwright-report
           retention-days: 7
+
+  images:
+    name: Production images (build only, not pushed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      # Placeholder public values: this job proves the Dockerfiles build and start.
+      # Release images are built per environment with that environment's values.
+      - name: Build web image
+        run: >
+          docker build -f apps/web/Dockerfile
+          --build-arg NEXT_PUBLIC_APP_URL=https://app.example.invalid
+          --build-arg NEXT_PUBLIC_SUPABASE_URL=https://project.example.invalid
+          --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=ci-placeholder-anon-key-not-a-secret
+          -t helixa-web:ci .
+      - name: Build worker image
+        run: docker build -f apps/worker/Dockerfile -t helixa-worker:ci .
+      - name: Web container starts and answers its liveness probe
+        run: |
+          docker run -d --name web -p 127.0.0.1:3000:3000 helixa-web:ci
+          for i in $(seq 1 30); do
+            curl -fsS "http://127.0.0.1:3000/api/health?probe=live" && exit 0
+            sleep 1
+          done
+          docker logs web
+          exit 1
+      - name: Worker bundle loads (refuses to start without configuration)
+        run: |
+          set +e
+          out=$(docker run --rm helixa-worker:ci 2>&1)
+          echo "$out" | tail -5
+          echo "$out" | grep -q "Invalid environment configuration"

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { safeErrorMessage, type ActionResult } from "@helixa/core/errors";
 import type { Permission } from "@helixa/core/rbac";
 import { zonedInstant } from "@helixa/core/hours";
@@ -321,4 +322,35 @@ export async function cancelFollowUpAction(_prev: State, formData: FormData): Pr
     const { error } = await supabase.rpc("cancel_follow_up", { p_id: id.data });
     return error ? fail(error.code) : { ok: true, message: "Follow-up cancelled." };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 9: erase a customer's data on request (owner/admin). Works in a
+// suspended workspace too: erasure requests must still be honoured.
+// ---------------------------------------------------------------------------
+
+export async function eraseCustomerAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "contacts.erase", {
+    allowInactive: true,
+  });
+  if (!auth.ok) return auth;
+  if (formString(formData, "confirm").trim().toUpperCase() !== "ERASE") {
+    return {
+      ok: false,
+      error: "Type ERASE to confirm.",
+      fieldErrors: { confirm: ["Type ERASE to confirm."] },
+    };
+  }
+  const conversationId = uuidSchema.safeParse(formString(formData, "conversationId"));
+  if (!conversationId.success) return { ok: false, error: "Conversation not found." };
+  const supabase = await createClient();
+  const contactId = await contactOf(supabase, auth.ctx.tenant.id, conversationId.data);
+  if (!contactId) return { ok: false, error: "Conversation not found." };
+  const { error } = await supabase.rpc("erase_contact", {
+    p_tenant: auth.ctx.tenant.id,
+    p_contact: contactId,
+  });
+  if (error) return fail(error.code);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/inbox`);
+  redirect(`/t/${auth.ctx.tenant.slug}/inbox?erased=1`);
 }

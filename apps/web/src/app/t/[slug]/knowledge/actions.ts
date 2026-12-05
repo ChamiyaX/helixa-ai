@@ -14,6 +14,7 @@ import { BlockedUrlError, validateUrl } from "@helixa/ingest/safe-fetch";
 import { authorizeTenantAction } from "@/lib/auth";
 import { formString, validationFailure } from "@/lib/form";
 import { jobs } from "@/lib/jobs";
+import { RATE_RULES, rateLimited } from "@/lib/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 
 type State = ActionResult<never> | null;
@@ -34,6 +35,12 @@ async function authorize(formData: FormData) {
   return authorizeTenantAction(formString(formData, "slug"), "knowledge.manage");
 }
 
+/** Adding or changing sources costs scanning, parsing and embedding work. */
+async function limitKnowledge(tenantId: string): Promise<State> {
+  const tooMany = await rateLimited([{ rule: RATE_RULES.knowledgeTenant, id: tenantId }]);
+  return tooMany ? { ok: false, error: tooMany } : null;
+}
+
 function done(slug: string, message: string): State {
   revalidatePath(`/t/${slug}/knowledge`);
   return { ok: true, message };
@@ -42,6 +49,8 @@ function done(slug: string, message: string): State {
 export async function uploadFileAction(_prev: State, formData: FormData): Promise<State> {
   const auth = await authorize(formData);
   if (!auth.ok) return auth;
+  const limited = await limitKnowledge(auth.ctx.tenant.id);
+  if (limited) return limited;
   const { tenant } = auth.ctx;
 
   const file = formData.get("file");
@@ -108,6 +117,8 @@ const urlSchema = z.object({
 export async function addWebsiteAction(_prev: State, formData: FormData): Promise<State> {
   const auth = await authorize(formData);
   if (!auth.ok) return auth;
+  const limited = await limitKnowledge(auth.ctx.tenant.id);
+  if (limited) return limited;
   const parsed = urlSchema.safeParse({
     url: formString(formData, "url"),
     maxPages: formString(formData, "maxPages") || "10",
@@ -145,6 +156,8 @@ const faqSchema = z.object({
 export async function addFaqAction(_prev: State, formData: FormData): Promise<State> {
   const auth = await authorize(formData);
   if (!auth.ok) return auth;
+  const limited = await limitKnowledge(auth.ctx.tenant.id);
+  if (limited) return limited;
   const parsed = faqSchema.safeParse({
     question: formString(formData, "question"),
     answer: formString(formData, "answer"),
@@ -177,6 +190,8 @@ async function ownSource(tenantId: string, sourceId: string) {
 export async function updateFaqAction(_prev: State, formData: FormData): Promise<State> {
   const auth = await authorize(formData);
   if (!auth.ok) return auth;
+  const limited = await limitKnowledge(auth.ctx.tenant.id);
+  if (limited) return limited;
   const src = await ownSource(auth.ctx.tenant.id, formString(formData, "sourceId"));
   if (!src || src.type !== "faq") return { ok: false, error: "That FAQ was not found." };
   const parsed = faqSchema.safeParse({

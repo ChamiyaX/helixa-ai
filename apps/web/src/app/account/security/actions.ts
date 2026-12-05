@@ -8,6 +8,7 @@ import { safeRedirectPath } from "@helixa/core/redirect";
 import { getAssurance, getUser } from "@/lib/auth";
 import { formString } from "@/lib/form";
 import { createClient } from "@/lib/supabase/server";
+import { RATE_RULES, blockedNow, recordFailure } from "@/lib/rate-limit";
 
 type Enrollment = { factorId: string; qrCode: string; secret: string };
 type EnrollState = ActionResult<Enrollment> | null;
@@ -53,16 +54,21 @@ export async function verifyEnrollmentAction(_prev: State, formData: FormData): 
     };
   const factorId = z.uuid().safeParse(formString(formData, "factorId"));
   if (!factorId.success) return { ok: false, error: "Start the setup again." };
+  const limit = [{ rule: RATE_RULES.mfaUser, id: user.id }];
+  const blocked = await blockedNow(limit);
+  if (blocked) return { ok: false, error: blocked };
   const supabase = await createClient();
   const { error } = await supabase.auth.mfa.challengeAndVerify({
     factorId: factorId.data,
     code: code.data,
   });
-  if (error)
+  if (error) {
+    await recordFailure(limit);
     return {
       ok: false,
       error: "That code did not work. Check the time on your phone and try again.",
     };
+  }
   revalidatePath("/", "layout");
   const next = formString(formData, "next");
   if (next) redirect(safeRedirectPath(next, "/account/security"));
@@ -102,16 +108,21 @@ export async function mfaChallengeAction(_prev: State, formData: FormData): Prom
     (f) => f.status === "verified" && f.factor_type === "totp",
   );
   if (!factor) return { ok: false, error: "No authenticator is set up for this account." };
+  const limit = [{ rule: RATE_RULES.mfaUser, id: user.id }];
+  const blocked = await blockedNow(limit);
+  if (blocked) return { ok: false, error: blocked };
   const supabase = await createClient();
   const { error } = await supabase.auth.mfa.challengeAndVerify({
     factorId: factor.id,
     code: code.data,
   });
-  if (error)
+  if (error) {
+    await recordFailure(limit);
     return {
       ok: false,
       error: "That code did not work. Check the time on your phone and try again.",
     };
+  }
   revalidatePath("/", "layout");
   redirect(safeRedirectPath(formString(formData, "next")));
 }

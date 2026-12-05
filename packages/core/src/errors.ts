@@ -46,6 +46,11 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX031: "This needs a Helixa platform account with two-step verification.",
   HX032: "That can't be done in the current billing state.",
   HX033: "Viewing customer content needs a support access grant for this workspace.",
+  HX034: "This workspace is scheduled for deletion. Cancel the deletion first.",
+  HX035:
+    "An export is already being prepared, or today's limit of 3 exports is reached. Try again later.",
+  HX036: "Type the workspace address exactly as shown to confirm.",
+  HX037: "No deletion is scheduled for this workspace.",
   "22023": "Please check the details you entered.",
 };
 

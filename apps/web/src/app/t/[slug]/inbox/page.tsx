@@ -22,7 +22,9 @@ export default async function InboxPage({
 }) {
   const { slug } = await params;
   const { tenant, user } = await getTenantContext(slug);
-  const filter = parseInboxFilter(await searchParams);
+  const sp = await searchParams;
+  const filter = parseInboxFilter(sp);
+  const erased = sp.erased === "1";
   const supabase = await createClient();
 
   // Search first (RLS-scoped RPC), then list only the matching conversations.
@@ -99,6 +101,11 @@ export default async function InboxPage({
 
   return (
     <>
+      {erased ? (
+        <Alert variant="success" data-testid="erased-notice">
+          The customer&apos;s data was erased.
+        </Alert>
+      ) : null}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Inbox</h1>

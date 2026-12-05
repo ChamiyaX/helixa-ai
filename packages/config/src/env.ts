@@ -127,7 +127,26 @@ export const workerEnvSchema = z
     /** Public app URL; the local mock delivers simulated status webhooks here. */
     APP_URL: z.url().default("http://localhost:3000"),
     WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65535).default(8081),
+    /**
+     * Health endpoint bind address. 127.0.0.1 by default; in Docker set 0.0.0.0 so
+     * the web container can reach it (keep the port off the public network).
+     */
+    WORKER_HEALTH_HOST: z.string().min(1).default("127.0.0.1"),
+    /**
+     * Optional: alert notifications are POSTed here as JSON ({ "text": ... },
+     * Slack-compatible). Alerts are always shown in /admin either way.
+     */
+    ALERT_WEBHOOK_URL: z
+      .url()
+      .optional()
+      .or(z.literal("").transform(() => undefined)),
     WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(8),
+    /**
+     * AI replies in flight per worker. Each waits seconds on the model, so this,
+     * not CPU, bounds AI throughput (about AI_CONCURRENCY / model latency per
+     * second). Raise it within the provider's rate limits.
+     */
+    AI_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(4),
     // Phase 5: knowledge base
     /** Local mock embeddings (keyword hashing, not an AI model). Development/test only. */
     AI_USE_MOCK: flag,

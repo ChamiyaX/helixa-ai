@@ -17,6 +17,7 @@ import {
   ConsentForm,
   FollowUpForm,
   OptOutForm,
+  EraseCustomerForm,
   type TemplateOption,
 } from "../follow-up-forms";
 import {
@@ -442,6 +443,16 @@ export default async function ConversationPage({
                     </div>
                   </details>
                 </div>
+              ) : null}
+              {can(role, "contacts.erase") ? (
+                <details className="mt-4 border-t border-border pt-4">
+                  <summary className="cursor-pointer text-sm text-muted-foreground">
+                    Customer asked for their data to be deleted?
+                  </summary>
+                  <div className="mt-2">
+                    <EraseCustomerForm {...ids} />
+                  </div>
+                </details>
               ) : null}
             </CardContent>
           </Card>

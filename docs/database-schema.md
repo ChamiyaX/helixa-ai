@@ -269,17 +269,47 @@ Migration `20261209100000_phase8_plans_admin.sql`. Money is stored in minor unit
 | `app.apply_payment_event` | service role | the only way an invoice becomes paid |
 | Triggers | — | seat limit on invitations and memberships, knowledge source and storage limits, default subscription on workspace creation |
 
-## 5. Data lifecycle & retention (defaults, configurable per plan)
+## 4.15 Added in Phase 9 (`20261210100000_phase9_hardening.sql`)
+- **Purge bypass:** `app.prevent_audit_mutation` allows DELETE/UPDATE on append-only tables only when `app.purge = 'on'` **and** `current_user = 'postgres'`, which is true only inside the security-definer purge functions.
+- **Retention:**
+  - `tenant_settings.message_retention_months` (3–120, null = keep), set by `public.set_message_retention` (owner, audited);
+  - `app.apply_retention(batch)` runs hourly in the worker (table in §5);
+  - index `webhook_events_received_idx`.
+- **Billing survives a purge:** `billing_invoices.bill_to_name` (backfilled; trigger `app.set_bill_to_name`). `billing_invoices.tenant_id` is nullable, and the invoice and payment event FKs are `on delete set null`.
+- **`data_exports`:**
+  - columns: status pending/running/ready/failed/expired, `file_path` (`tenant/<uuid>/exports/<uuid>.json.gz`), size, `row_counts`, error, attempts, `expires_at` (7 days);
+  - owner-read RLS; private bucket `exports` with policy `exports_owner_read`;
+  - RPCs `public.request_data_export` (HX035: one at a time, 3 per 24 h) and `public.record_export_download`, both audited;
+  - worker functions `app.start_export`, `app.export_page` (whitelisted columns, keyset pages), `app.finish_export`, `app.exports_due`, `app.expire_export`.
+- **Workspace deletion:**
+  - `tenants.deletion_requested_at`, `deletion_scheduled_for`, `deletion_requested_by`, `status_before_deletion`;
+  - trigger `app.guard_tenant_reactivation` (HX034);
+  - policy `tenants_select_staff` (staff at aal2 see workspace rows);
+  - `public.request_workspace_deletion(tenant, confirm)` (HX036) and `public.cancel_workspace_deletion` (owner, or a platform admin at aal2; HX037);
+  - worker functions `app.tenant_deletions_due`, `app.tenant_storage_objects`, `app.purge_tenant` (also deletes the workspace's raw webhook payloads; audit row `tenant.purged`).
+- **Customer erasure:** `public.erase_contact(tenant, contact)` (owner/admin, any workspace state). It cascades the contact's conversations, messages, notes, leads, follow-ups and consents, and deletes the raw webhook payloads naming the customer. The audit row `contact.erased` carries no personal data.
+- **Alerts:** `system_alerts` (one open row per key; staff-only RLS); `app.ops_signals()`; `app.sync_alerts(jsonb)`.
+- **Key rotation:** `app.credentials_to_reencrypt(active_version, limit)` (worker only).
+- New error codes: HX034 deletion scheduled, HX035 export busy or daily limit, HX036 typed confirmation, HX037 no deletion scheduled.
+
+## 5. Data lifecycle & retention (as built in Phase 9)
 | Data | Retention | Deletion |
 |---|---|---|
-| Messages, conversations | While the tenant is active; tenant-configurable purge (for example 24 months) | Purge job; tenant deletion cascades |
-| `webhook_events` raw payloads | 30 days, then payload nulled | Maintenance job |
-| `audit_logs` | 2 years | Kept after tenant deletion with personal data minimised |
-| Knowledge files and chunks | Until the source is deleted | Storage object + chunks deleted together |
-| Credentials | Until disconnect or revoke | Hard delete on disconnect |
-| AI usage records | 2 years (billing) | Aggregated, then purged |
+| Conversations and messages | Per workspace: keep (default) or 3–120 months after the last activity | Hourly retention job; customer erasure; workspace purge |
+| `webhook_events` raw payloads | 30 days | Hourly retention job; workspace purge; customer erasure (payloads naming the customer) |
+| `audit_logs` | 2 years, also after the workspace is purged (no FK; no message bodies; IPs hashed) | Hourly retention job |
+| `ai_usage_records` | 2 years | Hourly retention job |
+| Invitations (accepted, revoked, expired) | 90 days | Hourly retention job |
+| Embedded Signup sessions | 7 days after expiry | Hourly retention job |
+| Automation runs; finished follow-ups | 180 days | Hourly retention job |
+| Support access grants | 2 years after expiry | Hourly retention job |
+| Data exports | File 7 days; failed/expired rows 90 days | Worker expiry + retention job |
+| Resolved system alerts | 90 days | Hourly retention job |
+| Knowledge files and chunks | Until the source is deleted | Storage object + chunks together; workspace purge |
+| Credentials | Until disconnect or revoke | Revoked on disconnect; workspace purge |
+| Invoices, payment events | Kept after a purge (unlinked, with the billing name) | Not deleted by the product (accounting) |
 
-Tenant deletion is a 2-step flow: a request with a 14-day grace period, then an irreversible purge job. Data export produces a tenant JSON/CSV bundle (Phase 9).
+Workspace deletion: a request (typed address) suspends the workspace at once, and the purge runs 14 days later. Deleted data remains in backups until they age out (PITR window and 30-day logical dumps).
 
 ## 6. Personal data minimisation
 - Store a customer's phone number only when Meta provides it and it is needed; prefer the BSUID.

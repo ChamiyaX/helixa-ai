@@ -1,6 +1,6 @@
 # Helixa AI — Implementation Roadmap
 
-_Last updated: 2026-12-05 (Phase 8)_
+_Last updated: 2026-12-05 (Phase 9)_
 
 ## Status
 | Phase | Name | Status |
@@ -14,7 +14,7 @@ _Last updated: 2026-12-05 (Phase 8)_
 | 6 | AI engine | ✅ Done locally (2026-12-05) with the **labelled MOCK assistant and embeddings**. Real-model evaluation waits for B8. CI runs on next push |
 | 7 | Automation | ✅ Done locally (2026-12-05), against the local WhatsApp mock. Templates and marketing opt-out webhooks need live verification (B12). CI runs on next push |
 | 8 | SaaS plans & admin | ✅ Done locally (2026-12-05). Manual payments only until B9; placeholder prices (B13). CI runs on next push |
-| 9 | Production hardening | Not started |
+| 9 | Production hardening | ✅ Done locally (2026-12-05): drill, load test and runbooks recorded. Hosted drill, real-model load test and first VPS deploy wait for B7/B8/B15 |
 
 ## Blockers & open items (visible list — keep current)
 | # | Item | Owner | Blocks |
@@ -32,7 +32,9 @@ _Last updated: 2026-12-05 (Phase 8)_
 | B9 | Payment gateway choice | You | Phase 8 real payments (the manual provider works until then) |
 | B13 | Set real plan prices and limits (seeded LKR prices are placeholders), write the billing terms (trial, cancellation, refunds), set `BILLING_MANUAL_INSTRUCTIONS` | You | Invoicing real customers |
 | B14 | Production: add the first platform admin by SQL, and check that TOTP MFA is enabled in the hosted Supabase project (Auth → MFA) | You + us | Using /admin in production |
-| B10 | Legal/privacy review (Sri Lanka PDPA, terms, privacy policy) | You | Launch |
+| B10 | Legal/privacy review (Sri Lanka PDPA, terms, privacy policy); includes the data request wording and breach notification duties (`docs/runbooks/data-requests.md`, `incident-response.md`) | You | Launch |
+| B15 | Production infrastructure: VPS, domain/DNS, Supabase Pro project (PITR), off-platform backup storage, container registry, uptime monitor, alert channel (`ALERT_WEBHOOK_URL`) | You | First production deploy (`docs/runbooks/deploy.md`) |
+| B16 | Before launch: external penetration test; hosted restore drill on staging; re-run the load test with the real model (`AI_CONCURRENCY` sizing) and on the production VPS size | You + us | Launch with real customers |
 
 ## Definition of Done (every feature)
 - DB migrations implemented
@@ -345,6 +347,57 @@ Plans and limits enforced server-side; subscription lifecycle; `PaymentProvider`
 ## Phase 9 — Production hardening
 Security review; load tests (webhook burst, 20 msg/s per number, AI queue); backup/restore drill; dashboards and alerts; VPS deployment; rollback runbook; tenant data export and deletion.
 **AC:** drill documented; runbooks complete; load test results recorded.
+
+**Status: done locally (2026-12-05).** All acceptance criteria are met on the local stack: the drill is documented, the runbooks are complete, and the load test results are recorded. The hosted versions wait for infrastructure (B15) and an OpenAI key (B8); see B16.
+
+**Delivered**
+- **Security review** (`docs/security.md` §8i). Fixed:
+  - raw webhook payloads kept forever (now 30 days, and removed by purge and erasure);
+  - storage policies missing from backups;
+  - no way to retire an old KEK (`reencrypt` command);
+  - a misleading error code.
+  `npm audit`: 0 vulnerabilities.
+- **Rate limits** on sign-in, sign-up, password reset, two-step codes, invitations, knowledge changes, the assistant test console and bad webhook signatures (Redis, fails open).
+- **Data lifecycle:**
+  - workspace export (gzip JSON, owner only, 7 days, 3 per day);
+  - workspace deletion (typed confirmation, immediate suspension, 14-day grace, cancel by owner or platform admin, purge that keeps invoices);
+  - customer erasure (owner/admin);
+  - per-workspace message retention;
+  - fixed retention for logs and other data.
+- **Observability:** `system_alerts` evaluated every 5 minutes (11 alert types), shown on `/admin`, with optional Slack-compatible notifications. `/api/health` checks Supabase Auth and Redis.
+- **Deployment:** web and worker Dockerfiles (non-root, health checks); `deploy/docker-compose.prod.yml` (Caddy TLS, Redis with AOF and password, ClamAV); CI job that builds both images and starts the web container. `AI_CONCURRENCY` and `WORKER_HEALTH_HOST` settings.
+- **Runbooks** (`docs/runbooks/`): deploy, rollback, incident response, secret rotation, backup/restore with drill record, load test results, data requests.
+
+**Load test (production images, one worker, local)** — `docs/runbooks/load-test.md`
+| Run | Result |
+|---|---|
+| 20 msg/s × 60 s (1200 messages) | all HTTP 200 (p99 28 ms); stored p95 239 ms; AI decision p95 4.7 s (including the deliberate 2.5 s wait); 0 lost, 0 duplicated |
+| 50 msg/s × 30 s (1500 messages) | all HTTP 200 (p99 28 ms); backlog up to 26 s; 0 lost, 0 duplicated → scale workers above about 20 msg/s |
+| Real model (estimate, not measured) | about `AI_CONCURRENCY` ÷ model latency replies/s per worker (4 ÷ 3 s ≈ 1.3/s), hence the new setting (B16) |
+
+**Backup/restore drill (local, 2026-12-05)** — `docs/runbooks/restore-drill.md`. Backup 13 s, fresh stack 21 s, restore 2 s. Row counts, 66 RLS policies, 68 `app` functions, the worker role and tenant isolation were identical after restore. The storage policies were missing on the first run; this is fixed and verified.
+
+**Result (2026-12-05, local Windows + Docker Desktop)**
+| Check | Result |
+|---|---|
+| Prettier, ESLint, TypeScript (10 workspaces) | ✅ clean |
+| Unit tests | ✅ 290 passed (6 new: rate limiter, including fail-open and loopback handling; RBAC assertions for export and erasure added to the existing matrix test) |
+| pgTAP | ✅ 525 assertions passed (80 new: purge bypass, retention including webhook payloads, exports (roles, worker functions, pagination, storage RLS), erasure, deletion and purge, staff visibility, alerts, worker-only grants) |
+| Integration | ✅ 99 passed (web 22 + worker 77; 1 skipped without ClamAV). New: Redis rate limiter (4), lifecycle (9: export without secrets, expiry, erasure, retention, deletion and cancel, purge keeping invoices, alerts, key rotation) |
+| Playwright e2e (from a freshly reset database) | ✅ 24 passed. 2 new: the owner exports (worker builds it, gzip JSON downloaded, no secrets), deletes with the typed address, sees the banner, and a platform admin sees and cancels it; an admin erases a customer from the inbox |
+| Builds (turbo) and production images | ✅ (web 394 MB, worker 395 MB); both containers healthy against the local stack |
+
+**Bugs found and fixed by the Phase 9 end-to-end tests**
+- After an export download, the page's other actions stayed stuck ("Preparing…", "Scheduling…"). The action redirected to a file download, so it never finished, and Next runs a page's actions one at a time. The action now returns the signed link and the browser starts the download.
+- A Phase 8 bug: two-step verification sent staff to `/admin` instead of the admin page they opened, because the layout's check won the race. The proxy now passes the requested path.
+- In local development every client counted as the loopback address for per-IP limits. Loopback now counts as "unknown", as with no proxy.
+
+**Deliberate Phase 9 scope decisions**
+- Rate limits fail open when Redis is down, skip per-IP checks without a proxy, and count failures only for sign-in and two-step codes. The lockout is covered by tests against Redis, not in the browser: Supabase's local sign-in limit of 30 per 5 minutes would make an e2e test flaky.
+- No user account deletion yet. Workspaces and customers can be deleted, but a person's own login cannot be deleted by them (follow-up).
+- Images are built in CI but not pushed until a registry is chosen (B15).
+- Dashboards are the `/admin` pages; there is no external metrics stack. Logs are JSON on stdout, and log shipping is open.
+- The export is one JSON file, not CSV. It holds no knowledge files (the source list only) and no tokens.
 
 ## Risks
 1. Meta verification and review lead time (weeks): start B3–B5 now.

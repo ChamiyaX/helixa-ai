@@ -8,6 +8,7 @@ import { runJobAndWait } from "@helixa/jobs";
 import { authorizeTenantAction } from "@/lib/auth";
 import { formString, validationFailure } from "@/lib/form";
 import { metaEnv } from "@/lib/meta-env";
+import { RATE_RULES, rateLimited } from "@/lib/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 
 type State = ActionResult<never> | null;
@@ -134,6 +135,11 @@ export async function testAssistantAction(
       fieldErrors: { question: ["Too long."] },
     };
   }
+
+  const tooMany = await rateLimited([
+    { rule: RATE_RULES.assistantTestTenant, id: auth.ctx.tenant.id },
+  ]);
+  if (tooMany) return { ok: false, error: tooMany };
 
   // Test questions cost real tokens: a simple per-user cap.
   const supabase = await createClient();

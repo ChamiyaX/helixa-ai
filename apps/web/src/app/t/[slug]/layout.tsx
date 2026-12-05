@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatDateTime } from "@/lib/utils";
 import { ArrowLeftRight, UserRound } from "lucide-react";
 import { ROLE_LABELS, can } from "@helixa/core/rbac";
 import { SERVICE_STATE_TEXT } from "@helixa/billing";
@@ -43,7 +44,11 @@ export default async function TenantLayout({
     />
   );
   const supabase = await createClient();
-  const { data: svc } = await supabase.rpc("workspace_service", { p_tenant: tenant.id });
+  const [{ data: svc }, { data: deletion }] = await Promise.all([
+    supabase.rpc("workspace_service", { p_tenant: tenant.id }),
+    supabase.from("tenants").select("deletion_scheduled_for").eq("id", tenant.id).maybeSingle(),
+  ]);
+  const deletionAt = deletion?.deletion_scheduled_for ?? null;
   const service = (svc ?? null) as {
     service: "active" | "paused" | "suspended";
     subscription_state: string;
@@ -101,7 +106,22 @@ export default async function TenantLayout({
 
       <main className="min-w-0 flex-1 px-4 py-6 md:px-10 md:py-8">
         <div className="mx-auto max-w-5xl space-y-6">
-          {tenant.status !== "active" ? (
+          {deletionAt ? (
+            <Alert variant="warning" data-testid="workspace-banner">
+              This workspace is scheduled for deletion on {formatDateTime(deletionAt)}. Nothing is
+              sent to customers until then.{" "}
+              {role === "owner" ? (
+                <Link
+                  href={`/t/${tenant.slug}/settings`}
+                  className="font-medium text-primary hover:underline"
+                >
+                  Export your data or cancel the deletion
+                </Link>
+              ) : (
+                "Ask the workspace owner if this is a mistake."
+              )}
+            </Alert>
+          ) : tenant.status !== "active" ? (
             <Alert variant="warning" data-testid="workspace-banner">
               This workspace is {tenant.status}. Nothing is sent to customers and changes are
               disabled. Contact Helixa support if you believe this is a mistake.

@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./rate-limit": "./src/rate-limit.ts"
   },
   "scripts": {
     "lint": "eslint .",
@@ -14,5 +15,6 @@
   "dependencies": {
     "bullmq": "^6.7.12",
     "ioredis": "^6.1.1"
-  }
+  },
+  "devDependencies": {}
 }

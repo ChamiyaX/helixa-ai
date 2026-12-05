@@ -87,6 +87,12 @@ export const getTenantContext = cache(async (slug: string): Promise<TenantContex
 export async function authorizeTenantAction(
   slug: string,
   permission: Permission,
+  /**
+   * Allow in a suspended workspace (e.g. scheduled for deletion). Only for
+   * actions people must always be able to take: export their data, cancel a
+   * deletion, honour a customer's erasure request. SQL re-checks each one.
+   */
+  opts: { allowInactive?: boolean } = {},
 ): Promise<{ ok: true; ctx: TenantContext } | { ok: false; error: string }> {
   const parsed = slugSchema.safeParse(slug);
   if (!parsed.success) return { ok: false, error: "Workspace not found." };
@@ -104,7 +110,9 @@ export async function authorizeTenantAction(
     .eq("slug", parsed.data)
     .maybeSingle();
   if (!tenant) return { ok: false, error: "Workspace not found." };
-  if (tenant.status !== "active") return { ok: false, error: "This workspace is not active." };
+  if (tenant.status !== "active" && !opts.allowInactive) {
+    return { ok: false, error: "This workspace is not active." };
+  }
 
   const { data: membership } = await supabase
     .from("tenant_memberships")

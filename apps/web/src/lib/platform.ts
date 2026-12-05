@@ -1,6 +1,9 @@
 import "server-only";
 import { cache } from "react";
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { safeRedirectPath } from "@helixa/core/redirect";
+import { REQUEST_PATH_HEADER } from "@/lib/routes";
 import { createClient } from "@/lib/supabase/server";
 import { getAssurance, getUser, requireUser } from "@/lib/auth";
 
@@ -25,7 +28,14 @@ export const getPlatformRole = cache(async (): Promise<PlatformRole | null> => {
  * it up; staff with it must have entered a code this session (aal2). The
  * database checks aal2 again on every admin RPC.
  */
-export const getPlatformContext = cache(async (nextPath = "/admin") => {
+export const getPlatformContext = cache(async (fallbackPath = "/admin") => {
+  // The layout and the page both call this, in no fixed order. Send people back
+  // to the page they actually asked for, not to whichever caller ran first.
+  const requested = (await headers()).get(REQUEST_PATH_HEADER);
+  const nextPath = safeRedirectPath(
+    requested?.startsWith("/admin") ? requested : fallbackPath,
+    fallbackPath,
+  );
   const user = await requireUser(nextPath, { allowStepUp: true });
   const role = await getPlatformRole();
   if (!role) notFound();

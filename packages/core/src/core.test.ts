@@ -21,6 +21,8 @@ describe("rbac", () => {
     for (const role of TENANT_ROLES) {
       expect(can(role, "tenant.billing")).toBe(role === "owner");
       expect(can(role, "tenant.delete")).toBe(role === "owner");
+      expect(can(role, "tenant.export")).toBe(role === "owner");
+      expect(can(role, "contacts.erase")).toBe(role === "owner" || role === "admin");
     }
   });
 

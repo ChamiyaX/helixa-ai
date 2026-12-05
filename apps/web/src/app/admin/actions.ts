@@ -404,3 +404,16 @@ export async function viewWebhookPayloadAction(
   if (error) return { ok: false, error: safeErrorMessage(error.code) };
   return { ok: true, data: JSON.stringify(redactSecrets(data), null, 2) };
 }
+
+export async function cancelTenantDeletionAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizePlatformAction();
+  if (!auth.ok) return auth;
+  const tenantId = uuidSchema.safeParse(formString(formData, "tenantId"));
+  if (!tenantId.success) return { ok: false, error: "Not found." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("cancel_workspace_deletion", { p_tenant: tenantId.data });
+  if (error) return fail(error);
+  revalidatePath(tenantPath(tenantId.data));
+  revalidatePath("/admin/tenants");
+  return { ok: true, message: "Deletion canceled. The workspace has its earlier status again." };
+}

@@ -25,6 +25,7 @@ import {
   type Usage,
 } from "@/components/usage";
 import {
+  CancelTenantDeletionForm,
   InvoiceForm,
   PaymentForm,
   RevokeSupportForm,
@@ -98,6 +99,7 @@ export default async function AdminTenantPage({
     { data: grants },
     { data: staff },
     { data: events },
+    { data: deletion },
   ] = await Promise.all([
     supabase.rpc("admin_tenant_detail", { p_tenant: id.data }),
     supabase
@@ -125,6 +127,11 @@ export default async function AdminTenantPage({
       p_status: null as unknown as string,
       p_limit: 20,
     }),
+    supabase
+      .from("tenants")
+      .select("deletion_requested_at, deletion_scheduled_for")
+      .eq("id", id.data)
+      .maybeSingle(),
   ]);
   if (error) throw new Error("Failed to load workspace.");
   if (!data) notFound();
@@ -176,6 +183,26 @@ export default async function AdminTenantPage({
         </div>
       </div>
       {!isAdmin ? <Alert>You have support (read-only) access.</Alert> : null}
+      {deletion?.deletion_scheduled_for ? (
+        <Card className="border-destructive/40" data-testid="admin-deletion">
+          <CardHeader>
+            <CardTitle>Deletion scheduled</CardTitle>
+            <CardDescription>
+              The owner asked to delete this workspace
+              {deletion.deletion_requested_at
+                ? ` on ${formatDateTime(deletion.deletion_requested_at)}`
+                : ""}
+              . It is suspended now, and everything except invoices is deleted permanently after{" "}
+              {formatDateTime(deletion.deletion_scheduled_for)}.
+            </CardDescription>
+          </CardHeader>
+          {isAdmin ? (
+            <CardContent>
+              <CancelTenantDeletionForm tenantId={d.tenant.id} />
+            </CardContent>
+          ) : null}
+        </Card>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="min-w-0">
@@ -454,7 +481,7 @@ export default async function AdminTenantPage({
         </CardContent>
       </Card>
 
-      {isAdmin ? (
+      {isAdmin && !deletion?.deletion_scheduled_for ? (
         <Card className="border-destructive/40">
           <CardHeader>
             <CardTitle>

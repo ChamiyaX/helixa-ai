@@ -8,6 +8,14 @@ import { safeRedirectPath } from "@helixa/core/redirect";
 import { createClient } from "@/lib/supabase/server";
 import { appUrl } from "@/lib/env";
 import { formString, validationFailure } from "@/lib/form";
+import {
+  RATE_RULES,
+  blockedNow,
+  clientIp,
+  rateLimitReset,
+  rateLimited,
+  recordFailure,
+} from "@/lib/rate-limit";
 
 type State = ActionResult<never> | null;
 
@@ -18,6 +26,9 @@ export async function signUpAction(_prev: State, formData: FormData): Promise<St
     password: formString(formData, "password"),
   });
   if (!parsed.success) return validationFailure(parsed.error);
+
+  const tooMany = await rateLimited([{ rule: RATE_RULES.signUpIp, id: await clientIp() }]);
+  if (tooMany) return { ok: false, error: tooMany };
 
   const next = safeRedirectPath(formString(formData, "next"));
   const supabase = await createClient();
@@ -52,10 +63,18 @@ export async function signInAction(_prev: State, formData: FormData): Promise<St
   });
   if (!parsed.success) return validationFailure(parsed.error);
 
+  const limits = [
+    { rule: RATE_RULES.signInEmail, id: parsed.data.email },
+    { rule: RATE_RULES.signInIp, id: await clientIp() },
+  ];
+  const blocked = await blockedNow(limits);
+  if (blocked) return { ok: false, error: blocked };
+
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword(parsed.data);
 
   if (error) {
+    await recordFailure(limits);
     if (error.code === "email_not_confirmed") {
       return { ok: false, error: "Please confirm your email address first. Check your inbox." };
     }
@@ -65,6 +84,8 @@ export async function signInAction(_prev: State, formData: FormData): Promise<St
     return { ok: false, error: "Incorrect email or password." };
   }
 
+  // A successful sign-in clears this address's failures (not the IP's).
+  await rateLimitReset([limits[0]!]);
   redirect(safeRedirectPath(formString(formData, "next")));
 }
 
@@ -73,6 +94,13 @@ export async function forgotPasswordAction(_prev: State, formData: FormData): Pr
     .object({ email: emailSchema })
     .safeParse({ email: formString(formData, "email") });
   if (!parsed.success) return validationFailure(parsed.error);
+
+  // Applies whether or not the account exists, so it reveals nothing.
+  const tooMany = await rateLimited([
+    { rule: RATE_RULES.resetEmail, id: parsed.data.email },
+    { rule: RATE_RULES.resetIp, id: await clientIp() },
+  ]);
+  if (tooMany) return { ok: false, error: tooMany };
 
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {

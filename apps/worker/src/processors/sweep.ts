@@ -117,6 +117,19 @@ export async function sweep(deps: Deps): Promise<Record<string, number>> {
     }
   }
 
+  // Data exports whose build job was lost or needs another attempt.
+  const exports = await sql<{ export_id: string; tenant_id: string; attempts: number }[]>`
+    select export_id, tenant_id, attempts from app.exports_due() where kind = 'build'
+  `;
+  for (const e of exports) {
+    counts.export_build = (counts.export_build ?? 0) + 1;
+    await enqueue.add("export.build", {
+      tenantId: e.tenant_id,
+      exportId: e.export_id,
+      attempt: e.attempts,
+    });
+  }
+
   const purged = await sql`
     delete from public.webhook_events
     where status in ('processed', 'ignored')

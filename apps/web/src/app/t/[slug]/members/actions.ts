@@ -8,6 +8,7 @@ import { authorizeTenantAction } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { appUrl } from "@/lib/env";
 import { formString, validationFailure } from "@/lib/form";
+import { RATE_RULES, rateLimited } from "@/lib/rate-limit";
 
 // The tenant is always resolved server-side from the slug + the caller's membership;
 // no tenant id is accepted from the browser. SQL RPCs re-check authorization.
@@ -25,6 +26,9 @@ export async function inviteMemberAction(
     role: formString(formData, "role"),
   });
   if (!parsed.success) return validationFailure(parsed.error);
+
+  const tooMany = await rateLimited([{ rule: RATE_RULES.inviteTenant, id: auth.ctx.tenant.id }]);
+  if (tooMany) return { ok: false, error: tooMany };
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("create_invitation", {
