@@ -3,7 +3,8 @@
 --   Password for every seeded user: HelixaDev2026!
 --
 -- Tenant "Acme Lanka" (slug acme-lanka): owner/admin/supervisor/agent/viewer @acme.test
--- Tenant "Beta Stores" (slug beta-stores): owner@beta.test
+-- Tenant "Beta Stores" (slug beta-stores): owner@beta.test (on the free trial)
+-- Platform admin: platform@helixa.test (must set up MFA before /admin opens)
 
 do $$
 declare
@@ -17,7 +18,8 @@ begin
       ('00000000-0000-4000-a000-00000000a003'::uuid, 'supervisor@acme.test', 'Sachini Supervisor'),
       ('00000000-0000-4000-a000-00000000a004'::uuid, 'agent@acme.test',      'Kasun Agent'),
       ('00000000-0000-4000-a000-00000000a005'::uuid, 'viewer@acme.test',     'Nimali Viewer'),
-      ('00000000-0000-4000-a000-00000000b001'::uuid, 'owner@beta.test',      'Bimal Owner')
+      ('00000000-0000-4000-a000-00000000b001'::uuid, 'owner@beta.test',      'Bimal Owner'),
+      ('00000000-0000-4000-a000-00000000c001'::uuid, 'platform@helixa.test', 'Pasan Platform')
     ) as t(id, email, display_name)
   loop
     insert into auth.users (
@@ -67,6 +69,23 @@ cross join unnest(array[
   'workspace_created', 'team_invited', 'whatsapp_connected',
   'assistant_configured', 'knowledge_added', 'test_conversation'
 ]) as s(step);
+
+-- Acme is a paying Growth customer (a manual, already-paid period); Beta keeps the trial.
+update public.subscriptions
+   set plan_id = 'growth', status = 'active', trial_ends_at = null,
+       current_period_start = now() - interval '5 days', current_period_end = now() + interval '25 days'
+ where tenant_id = '00000000-0000-4000-b000-00000000000a';
+
+insert into public.platform_admins (user_id, role) values
+  ('00000000-0000-4000-a000-00000000c001', 'platform_admin');
+
+-- LOCAL SEED ONLY: a verified TOTP factor for the platform admin, so the admin
+-- area (which needs two-step verification) can be tested. The key is a public
+-- test value (also in apps/web/tests/e2e/totp.ts); add it to an authenticator
+-- app to sign in by hand. The local stack stores factor keys unencrypted.
+insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret)
+values ('00000000-0000-4000-a000-0000000f0001', '00000000-0000-4000-a000-00000000c001',
+        'Seed authenticator', 'totp', 'verified', now(), now(), 'JBSWY3DPEHPK3PXPHELIXALOCALTEST2');
 
 insert into public.audit_logs (tenant_id, actor_type, action, target_type, target_id, metadata)
 select id, 'system', 'tenant.seeded', 'tenant', id::text, jsonb_build_object('source', 'seed.sql')

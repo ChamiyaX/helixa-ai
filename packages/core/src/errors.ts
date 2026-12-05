@@ -30,7 +30,8 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX018: "That is already in your knowledge base.",
   HX019:
     "This source can't be re-indexed right now (it is already being indexed, or failed the malware scan).",
-  HX020: "This workspace has reached its limit of 200 knowledge sources. Delete some first.",
+  HX020:
+    "This workspace has reached its plan's limit of knowledge sources. Delete some first, or upgrade your plan.",
   HX021: "This workspace has reached its limit of 50 keyword rules.",
   HX022:
     "Follow-ups are turned off. An owner, admin or supervisor can turn them on under Automation.",
@@ -39,6 +40,12 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX025:
     "This customer has not agreed to follow-up messages. Outside the 24-hour window, a template needs recorded consent.",
   HX026: "This customer turned off marketing messages. Use a utility template instead.",
+  HX027:
+    "Your plan has no free seats. Remove a member or revoke an invitation, or upgrade your plan.",
+  HX029: "Your plan's storage is full. Delete some files, or upgrade your plan.",
+  HX031: "This needs a Helixa platform account with two-step verification.",
+  HX032: "That can't be done in the current billing state.",
+  HX033: "Viewing customer content needs a support access grant for this workspace.",
   "22023": "Please check the details you entered.",
 };
 

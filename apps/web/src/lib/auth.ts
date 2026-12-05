@@ -14,10 +14,32 @@ export const getUser = cache(async () => {
   return user;
 });
 
-export async function requireUser(nextPath?: string) {
+/**
+ * Two-step verification state for this session. `current` comes from the
+ * verified access token (aal1/aal2); `hasFactor` from the validated user. A user
+ * with a verified authenticator must enter a code (step up to aal2) before
+ * using the app.
+ */
+export const getAssurance = cache(async () => {
+  const user = await getUser();
+  if (!user) return null;
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  const current = data?.claims?.aal === "aal2" ? ("aal2" as const) : ("aal1" as const);
+  const hasFactor = (user.factors ?? []).some((f) => f.status === "verified");
+  return { current, hasFactor, needsStepUp: hasFactor && current !== "aal2" };
+});
+
+export async function requireUser(nextPath?: string, opts: { allowStepUp?: boolean } = {}) {
   const user = await getUser();
   if (!user) {
     redirect(nextPath ? `/sign-in?next=${encodeURIComponent(nextPath)}` : "/sign-in");
+  }
+  if (!opts.allowStepUp) {
+    const assurance = await getAssurance();
+    if (assurance?.needsStepUp) {
+      redirect(nextPath ? `/mfa?next=${encodeURIComponent(nextPath)}` : "/mfa");
+    }
   }
   return user;
 }
@@ -71,6 +93,9 @@ export async function authorizeTenantAction(
 
   const user = await getUser();
   if (!user) return { ok: false, error: "Your session has expired. Please sign in again." };
+  if ((await getAssurance())?.needsStepUp) {
+    return { ok: false, error: "Enter the code from your authenticator app first." };
+  }
 
   const supabase = await createClient();
   const { data: tenant } = await supabase

@@ -2,7 +2,7 @@
 
 **Helixa AI** is a multi-tenant SaaS platform for AI-powered WhatsApp customer support. A business connects its **existing WhatsApp Business App number** through Meta's official **WhatsApp Business App Coexistence** onboarding. It then configures an assistant on its own knowledge (Sinhala, English and Singlish), and hands conversations to human agents when needed.
 
-> **Status:** Phases 1–2 (auth, workspaces, roles, RLS, dashboard, audit log), 4 (team inbox), 5 (knowledge base), 6 (AI engine) and 7 (automation: business hours, welcome and out-of-hours replies, keyword rules, lead questions, consented follow-ups, STOP/START, templates) are done locally. Phase 3 (WhatsApp coexistence) is **complete except live verification**. WhatsApp runs against a clearly labelled **local mock**, and AI against a labelled **mock** model, until the Meta setup and an OpenAI key exist. See [docs/implementation-roadmap.md](docs/implementation-roadmap.md) for progress, blockers and open items.
+> **Status:** Phases 1–2 (auth, workspaces, roles, RLS, dashboard, audit log), 4 (team inbox), 5 (knowledge base), 6 (AI engine), 7 (automation: business hours, welcome and out-of-hours replies, keyword rules, lead questions, consented follow-ups, STOP/START, templates) and 8 (plans and limits, trials, invoices with staff-recorded payments, usage and billing pages, platform admin area with two-step verification) are done locally. Online payments wait for a gateway choice. Phase 3 (WhatsApp coexistence) is **complete except live verification**. WhatsApp runs against a clearly labelled **local mock**, and AI against a labelled **mock** model, until the Meta setup and an OpenAI key exist. See [docs/implementation-roadmap.md](docs/implementation-roadmap.md) for progress, blockers and open items.
 
 ## Documentation
 | Doc | Contents |
@@ -33,7 +33,7 @@ Locally, WhatsApp, embeddings and the AI assistant run against clearly labelled 
 | App | http://localhost:3000 |
 | Local email inbox (confirmations, resets) | http://127.0.0.1:54324 |
 | Supabase Studio | http://127.0.0.1:54323 |
-| Seeded logins (local only) | `owner@acme.test`, `admin@acme.test`, `supervisor@acme.test`, `agent@acme.test`, `viewer@acme.test`, `owner@beta.test`, password `HelixaDev2026!` |
+| Seeded logins (local only) | `owner@acme.test`, `admin@acme.test`, `supervisor@acme.test`, `agent@acme.test`, `viewer@acme.test`, `owner@beta.test`, platform admin `platform@helixa.test` (needs the seeded authenticator: see docs/deployment.md §2f), password `HelixaDev2026!` |
 
 ### Commands
 | Command | Purpose |
@@ -57,7 +57,8 @@ packages/core       RBAC matrix, Zod schemas, safe redirects, error mapping
 packages/crypto     envelope encryption, key rotation, log redaction
 packages/ai         chat + embeddings (OpenAI adapters + LOCAL MOCKs), language detection, prompts, grounding guard, eval set
 packages/ingest     file detection, parsers, chunker, SSRF-safe crawler, ClamAV client
-packages/jobs       typed BullMQ queues and job IDs
+packages/jobs       typed BullMQ queues, job IDs and queue counts
+packages/billing    payment provider interface (manual provider), money formatting, subscription states
 packages/meta       webhook verification/parsing, Graph client, state machine, LOCAL MOCK
 supabase/           config, migrations, seed, pgTAP tests, email templates
 scripts/setup.mjs   local setup

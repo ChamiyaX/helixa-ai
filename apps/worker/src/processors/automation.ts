@@ -77,6 +77,7 @@ type ContextRow = {
   customer_name: string | null;
   business_name: string;
   timezone: string;
+  service_state: string;
 };
 
 type LeadRow = {
@@ -134,7 +135,8 @@ export async function automationInbound(
              ct.opted_out_at is not null as opted_out,
              ct.follow_up_consent_at is not null as has_consent,
              coalesce(ct.app_contact_name, ct.profile_name) as customer_name,
-             t.name as business_name, coalesce(s.timezone, 'UTC') as timezone
+             t.name as business_name, coalesce(s.timezone, 'UTC') as timezone,
+             app.service_state(c.tenant_id) as service_state
         from public.conversations c
         join public.contacts ct on ct.id = c.contact_id
         join public.tenants t on t.id = c.tenant_id
@@ -179,14 +181,22 @@ export async function automationInbound(
       const [r] = await tx<{ changed: boolean }[]>`
         select app.worker_set_opt_out(${ctx.contact_id}, true, 'customer_keyword', ${messageId}) as changed
       `;
-      if (r?.changed && (await record(`optout:${messageId}`, "opt_out", "opted_out"))) {
+      // A suspended workspace sends nothing (the opt-out is still recorded).
+      if (
+        r?.changed &&
+        (await record(`optout:${messageId}`, "opt_out", "opted_out")) &&
+        ctx.service_state !== "suspended"
+      ) {
         await say(OPT_OUT_CONFIRMATION, "opt_out_confirmation");
       }
       return finish("opted_out", false);
     }
     if (command === "opt_in" && ctx.opted_out) {
       await tx`select app.worker_set_opt_out(${ctx.contact_id}, false, 'customer_keyword', ${messageId})`;
-      if (await record(`optin:${messageId}`, "opt_in", "opted_in")) {
+      if (
+        (await record(`optin:${messageId}`, "opt_in", "opted_in")) &&
+        ctx.service_state !== "suspended"
+      ) {
         await say(OPT_IN_CONFIRMATION, "opt_in_confirmation");
       }
       return finish("opted_in", false);
@@ -194,6 +204,9 @@ export async function automationInbound(
 
     // 2. Nothing else ever goes to an opted-out contact (the AI included).
     if (ctx.opted_out) return finish("opted_out", false);
+
+    // 3. Suspended workspace or lapsed subscription: no automation and no AI.
+    if (ctx.service_state !== "active") return finish(`service_${ctx.service_state}`, false);
 
     const [settings] = await tx<SettingsRow[]>`
       select enabled, welcome_enabled, welcome_message, out_of_hours_enabled, out_of_hours_message,
@@ -423,6 +436,17 @@ export async function sendFollowUp(
   job: JobMap["automation.followup"],
 ): Promise<string> {
   const row = await withTenant(deps.sql, job.tenantId, async (tx) => {
+    const [svc] = await tx<{ state: string }[]>`select app.service_state(${job.tenantId}) as state`;
+    if (svc?.state !== "active") {
+      // Not sent while the workspace is suspended or its subscription has lapsed.
+      const reason = svc?.state === "suspended" ? "SUSPENDED" : "SERVICE_PAUSED";
+      const skipped = await tx`
+        update public.scheduled_messages set status = 'skipped', reason = ${reason}, processed_at = now()
+         where id = ${job.followUpId} and status = 'scheduled' and send_at <= now() + interval '30 seconds'
+        returning id
+      `;
+      return { outcome: skipped.length ? `skipped:${reason}` : "noop", message_id: null };
+    }
     const [r] = await tx<{ outcome: string; message_id: string | null }[]>`
       select outcome, message_id from app.claim_follow_up(${job.followUpId})
     `;

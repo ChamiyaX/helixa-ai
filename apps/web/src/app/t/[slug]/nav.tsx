@@ -25,7 +25,15 @@ type NavItem = {
   visible?: boolean;
 };
 
-export function TenantNav({ slug, canReadAudit }: { slug: string; canReadAudit: boolean }) {
+export function TenantNav({
+  slug,
+  canReadAudit,
+  canSeeBilling,
+}: {
+  slug: string;
+  canReadAudit: boolean;
+  canSeeBilling: boolean;
+}) {
   const pathname = usePathname();
   const base = `/t/${slug}`;
   const items: NavItem[] = [
@@ -37,7 +45,12 @@ export function TenantNav({ slug, canReadAudit }: { slug: string; canReadAudit: 
     { label: "Automation", href: `${base}/automation`, icon: Workflow },
     { label: "Leads", href: `${base}/leads`, icon: UserPlus },
     { label: "Team", href: `${base}/members`, icon: Users },
-    { label: "Usage & billing", icon: CreditCard, soon: true },
+    {
+      label: "Usage & billing",
+      href: `${base}/billing`,
+      icon: CreditCard,
+      visible: canSeeBilling,
+    },
     { label: "Audit log", href: `${base}/audit`, icon: ClipboardList, visible: canReadAudit },
     { label: "Settings", href: `${base}/settings`, icon: Settings },
   ];

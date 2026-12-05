@@ -1,6 +1,6 @@
 # Helixa AI — Implementation Roadmap
 
-_Last updated: 2026-12-05 (Phase 7)_
+_Last updated: 2026-12-05 (Phase 8)_
 
 ## Status
 | Phase | Name | Status |
@@ -13,7 +13,7 @@ _Last updated: 2026-12-05 (Phase 7)_
 | 5 | Knowledge base | ✅ Done locally (2026-12-05) with **labelled MOCK embeddings** until B8 (OpenAI key). CI runs on next push |
 | 6 | AI engine | ✅ Done locally (2026-12-05) with the **labelled MOCK assistant and embeddings**. Real-model evaluation waits for B8. CI runs on next push |
 | 7 | Automation | ✅ Done locally (2026-12-05), against the local WhatsApp mock. Templates and marketing opt-out webhooks need live verification (B12). CI runs on next push |
-| 8 | SaaS plans & admin | Not started |
+| 8 | SaaS plans & admin | ✅ Done locally (2026-12-05). Manual payments only until B9; placeholder prices (B13). CI runs on next push |
 | 9 | Production hardening | Not started |
 
 ## Blockers & open items (visible list — keep current)
@@ -30,6 +30,8 @@ _Last updated: 2026-12-05 (Phase 7)_
 | B8 | OpenAI API account (then set `OPENAI_API_KEY`, `AI_USE_MOCK=false` on the worker, re-index, and run `npm run eval -w @helixa/ai`) | You | Real embeddings (Phase 5); real AI replies and the real-model evaluation (Phase 6) |
 | B12 | Live check of Phase 7 Meta features with a real number: template sync and template sends, `message_template_status_update` and `user_preferences` webhooks (subscribe both fields; `user_preferences` is being rolled out gradually) | You + us | Relying on templates and marketing opt-outs in production |
 | B9 | Payment gateway choice | You | Phase 8 real payments (the manual provider works until then) |
+| B13 | Set real plan prices and limits (seeded LKR prices are placeholders), write the billing terms (trial, cancellation, refunds), set `BILLING_MANUAL_INSTRUCTIONS` | You | Invoicing real customers |
+| B14 | Production: add the first platform admin by SQL, and check that TOTP MFA is enabled in the hosted Supabase project (Auth → MFA) | You + us | Using /admin in production |
 | B10 | Legal/privacy review (Sri Lanka PDPA, terms, privacy policy) | You | Launch |
 
 ## Definition of Done (every feature)
@@ -299,6 +301,46 @@ Business hours; out-of-hours replies; welcome messages; keyword triggers; lead c
 ## Phase 8 — Plans & admin
 Plans and limits enforced server-side; subscription lifecycle; `PaymentProvider` + manual provider; usage reports (AI, WhatsApp and storage separate); Meta billing explanation per tenant; platform admin area (MFA, tenants, suspend/reactivate, health, queues, webhook inspector, support grants).
 **AC:** limit enforcement tests; no payment marked paid without a verified provider event; all admin actions audited.
+
+**Status: done locally (2026-12-05).** Payments are **manual only** (bank transfer recorded by staff) until a gateway is chosen (B9). The seeded prices are placeholders (B13).
+
+**Delivered**
+- Migration `20261209100000_phase8_plans_admin.sql`:
+  - `plans` with limits (seats, AI replies and tokens per month, knowledge sources, storage), one default plan;
+  - `subscriptions` (one per workspace; new workspaces start the default 14-day trial);
+  - `billing_invoices` (`HX-YYYY-NNNNNN`);
+  - `payment_events` (append-only; unique per provider event);
+  - `app.subscription_state` / `app.service_state`, `app.tenant_limits`, `app.tenant_usage`;
+  - limit triggers (seats on invitations and memberships, knowledge sources, storage);
+  - owner/admin billing RPCs;
+  - platform admin RPCs (all audited, mutations need `platform_admin` and a two-step verified session).
+- `packages/billing`: `PaymentProvider` interface (with an optional webhook verifier for a future gateway), `ManualProvider`, money formatting and parsing in minor units, state labels.
+- Worker: AI replies use the lower of plan and assistant limits. A **paused** service (trial ended, overdue, canceled, expired) stops AI, automation and follow-ups; agents can still reply and STOP is still confirmed. A **suspended** workspace sends nothing.
+- Web:
+  - Two-step verification (TOTP) at `/account/security` and the `/mfa` challenge. Anyone with an authenticator must pass it at each sign-in.
+  - Workspace **Usage & billing** page (owner and admin; invoices and receipts owner only; cancel / undo cancel), with service and trial banners.
+  - Platform area `/admin`: overview and system health with queue counts; workspaces; workspace detail with subscription, invoices, payments, support grants, webhook metadata and suspension; plans; usage and cost; webhook inspector (payload only with a support grant, secret-like keys redacted); admin audit log.
+
+**Safeguards**
+- An invoice becomes paid only through `app.apply_payment_event`. It accepts only `gateway_signature` (a future verified gateway webhook) or `staff_attestation` (staff ticked "I have checked that this money has arrived" and gave a reference). Staff payments are labelled as such on the receipt, never as a gateway confirmation. Duplicate events apply once; wrong amounts or currencies are recorded but not applied.
+- The platform area returns 404 to non-staff and requires two-step verification (aal2), also in every RPC. Support staff are read-only.
+- Customer content (webhook payloads) needs a time-boxed support grant (1–72 h, reason required). Grants and every payload view are audited.
+
+**Result (2026-12-05, local Windows + Docker Desktop)**
+| Check | Result |
+|---|---|
+| Prettier, ESLint, TypeScript (10 workspaces) | ✅ clean |
+| Unit tests | ✅ 284 passed (billing 7 new; web route cases) |
+| pgTAP | ✅ 445 assertions passed (95 new: trial start, seat/source/storage limits, subscription and service states, RLS on every new table, billing RPC roles, admin RPCs refused without MFA or to support staff, suspension audit, plans, invoices and payment verification, duplicates and mismatches, support grants and payload access, usage report, worker access) |
+| Integration | ✅ 86 passed (web 22 + worker 64; 1 skipped without ClamAV). 5 new: trial in service; lapsed subscription pauses AI and automation while agent replies and STOP still work; follow-ups skipped; suspended sends nothing; plan reply limit |
+| Playwright e2e (from a freshly reset database) | ✅ 22 passed. 3 new: platform area is 404 for workspace users; turn on two-step verification and pass it at the next sign-in; admin passes the challenge, issues an invoice, records a confirmed payment, the owner sees the staff-recorded receipt, suspend (owner sees the banner) and reactivate, audit log |
+| Builds | ✅ |
+
+**Deliberate Phase 8 scope decisions**
+- No online payments and no payment webhook route until a gateway is chosen (B9). Customers change plans by asking Helixa; staff move them.
+- WhatsApp usage is reported, not limited: Meta bills each business directly (`tenant_direct`), as explained on the billing page.
+- Platform admins are added with SQL (`insert into public.platform_admins …`), not from the UI, so the first admin cannot be created by a web request.
+- Usage months follow each workspace's time zone. The admin workspace list uses the calendar month in UTC.
 
 ## Phase 9 — Production hardening
 Security review; load tests (webhook burst, 20 msg/s per number, AI queue); backup/restore drill; dashboards and alerts; VPS deployment; rollback runbook; tenant data export and deletion.

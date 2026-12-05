@@ -52,6 +52,12 @@ WhatsApp in development uses the labelled **local mock**: connect a mock number 
 - Templates are created and approved in WhatsApp Manager, then synced from the Automation page.
 - Each workspace sets its time zone (Settings) before using business hours.
 
+## 2f. Plans, billing and platform admin (Phase 8)
+- Web environment: `BILLING_MANUAL_INSTRUCTIONS` (how to pay, shown on open invoices; `{{invoice_number}}` is replaced) and optionally `WORKER_HEALTH_URL` (e.g. the worker's `http://127.0.0.1:8081/health` when it runs on the same host). `PAYMENT_PROVIDER` stays `manual` until B9.
+- Set real plan prices and limits in `/admin/plans` before invoicing (the seeded prices are placeholders, B13).
+- **First platform admin:** the user signs up normally, then run in the SQL editor: `insert into public.platform_admins (user_id, role) select id, 'platform_admin' from auth.users where email = '<email>';` They must set up an authenticator app before `/admin` opens. Use `platform_support` for read-only staff.
+- Locally, `platform@helixa.test` (password as the other seeded logins) has a seeded authenticator with the public test key `JBSWY3DPEHPK3PXPHELIXALOCALTEST2` (add it to an authenticator app, or compute the code as `apps/web/tests/e2e/totp.ts` does). Never in hosted projects.
+
 ### Hosted Supabase project checklist (staging/production)
 - Apply migrations: `npx supabase link --project-ref <ref>` then `npx supabase db push`.
 - **Auth → URL configuration:** Site URL = the app URL; Redirect URLs = `https://<app-domain>/**`.

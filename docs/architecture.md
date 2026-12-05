@@ -162,3 +162,9 @@ The test console calls `ai.test` through `runJobAndWait` (BullMQ QueueEvents, 60
 4. **Templates:** `templates.sync` pages through `GET /<WABA>/message_templates` and upserts; `message_template_status_update` webhooks update status. Sends use `type: template` with positional body parameters.
 5. **Marketing preferences:** `user_preferences` webhooks (`marketing_messages` stop/resume) update existing contacts and cancel scheduled MARKETING follow-ups.
 6. **Recovery:** `app.automation_due_work` (in the sweeper) finds inbound messages 1–30 minutes old without a decision and due follow-ups still scheduled, and re-queues them; failed jobs are kept 10 minutes so the same job id can be re-added.
+
+## 14. As built in Phase 8 (plans, billing, platform admin)
+1. **Limits:** `app.tenant_limits` (plan) is checked by database triggers (seats, knowledge sources, storage) and by the AI worker (replies and tokens, lower of plan and assistant settings). Server actions map the errors (HX027, HX029, HX020) to messages.
+2. **Service state:** `app.service_state` is read by the AI, automation, follow-up and send workers and by `app.ai_due_work`. Paused stops automated sending only; suspended stops all sending.
+3. **Payments:** `packages/billing` defines `PaymentProvider`. Today only `ManualProvider` exists: staff record a bank transfer in `/admin`, which calls `admin_record_manual_payment` → `app.apply_payment_event` (`staff_attestation`). A future gateway adds an adapter with `verifyWebhook` and a webhook route that calls `app.apply_payment_event` with `gateway_signature` after verifying the signature (B9).
+4. **Platform area:** `/admin` (server components) checks `getPlatformContext` (staff + aal2) on every page; data comes from SECURITY DEFINER RPCs that check again. Queue counts come from BullMQ (`queueCounts`), worker health from `WORKER_HEALTH_URL`.

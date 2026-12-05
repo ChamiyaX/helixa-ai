@@ -320,6 +320,91 @@ export type Database = {
           },
         ];
       };
+      billing_invoices: {
+        Row: {
+          amount_minor: number;
+          created_at: string;
+          created_by: string | null;
+          currency: string;
+          description: string;
+          due_at: string;
+          id: string;
+          issued_at: string;
+          number: string;
+          paid_at: string | null;
+          paid_verification: string | null;
+          period_end: string;
+          period_start: string;
+          plan_id: string | null;
+          provider: string;
+          status: string;
+          tenant_id: string;
+          updated_at: string;
+          void_reason: string | null;
+          voided_at: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_minor: number;
+          created_at?: string;
+          created_by?: string | null;
+          currency: string;
+          description: string;
+          due_at: string;
+          id?: string;
+          issued_at?: string;
+          number: string;
+          paid_at?: string | null;
+          paid_verification?: string | null;
+          period_end: string;
+          period_start: string;
+          plan_id?: string | null;
+          provider?: string;
+          status?: string;
+          tenant_id: string;
+          updated_at?: string;
+          void_reason?: string | null;
+          voided_at?: string | null;
+        };
+        Update: {
+          amount_minor?: number;
+          created_at?: string;
+          created_by?: string | null;
+          currency?: string;
+          description?: string;
+          due_at?: string;
+          id?: string;
+          issued_at?: string;
+          number?: string;
+          paid_at?: string | null;
+          paid_verification?: string | null;
+          period_end?: string;
+          period_start?: string;
+          plan_id?: string | null;
+          provider?: string;
+          status?: string;
+          tenant_id?: string;
+          updated_at?: string;
+          void_reason?: string | null;
+          voided_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "billing_invoices_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "plans";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "billing_invoices_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       contact_consents: {
         Row: {
           actor_user_id: string | null;
@@ -1220,6 +1305,140 @@ export type Database = {
           },
         ];
       };
+      payment_events: {
+        Row: {
+          amount_minor: number | null;
+          currency: string | null;
+          id: string;
+          invoice_id: string | null;
+          note: string | null;
+          provider: string;
+          provider_event_id: string;
+          received_at: string;
+          recorded_by: string | null;
+          reference: string | null;
+          result: string;
+          tenant_id: string | null;
+          type: string;
+          verification: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_minor?: number | null;
+          currency?: string | null;
+          id?: string;
+          invoice_id?: string | null;
+          note?: string | null;
+          provider: string;
+          provider_event_id: string;
+          received_at?: string;
+          recorded_by?: string | null;
+          reference?: string | null;
+          result: string;
+          tenant_id?: string | null;
+          type: string;
+          verification: string;
+        };
+        Update: {
+          amount_minor?: number | null;
+          currency?: string | null;
+          id?: string;
+          invoice_id?: string | null;
+          note?: string | null;
+          provider?: string;
+          provider_event_id?: string;
+          received_at?: string;
+          recorded_by?: string | null;
+          reference?: string | null;
+          result?: string;
+          tenant_id?: string | null;
+          type?: string;
+          verification?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "payment_events_invoice_id_fkey";
+            columns: ["invoice_id"];
+            isOneToOne: false;
+            referencedRelation: "billing_invoices";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "payment_events_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      plans: {
+        Row: {
+          billing_interval: string;
+          created_at: string;
+          currency: string;
+          description: string;
+          id: string;
+          is_active: boolean;
+          is_default: boolean;
+          is_public: boolean;
+          max_ai_replies_month: number | null;
+          max_ai_tokens_month: number | null;
+          max_knowledge_sources: number | null;
+          max_seats: number | null;
+          max_storage_mb: number | null;
+          name: string;
+          position: number;
+          price_minor: number;
+          trial_days: number;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          billing_interval?: string;
+          created_at?: string;
+          currency?: string;
+          description?: string;
+          id: string;
+          is_active?: boolean;
+          is_default?: boolean;
+          is_public?: boolean;
+          max_ai_replies_month?: number | null;
+          max_ai_tokens_month?: number | null;
+          max_knowledge_sources?: number | null;
+          max_seats?: number | null;
+          max_storage_mb?: number | null;
+          name: string;
+          position?: number;
+          price_minor?: number;
+          trial_days?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          billing_interval?: string;
+          created_at?: string;
+          currency?: string;
+          description?: string;
+          id?: string;
+          is_active?: boolean;
+          is_default?: boolean;
+          is_public?: boolean;
+          max_ai_replies_month?: number | null;
+          max_ai_tokens_month?: number | null;
+          max_knowledge_sources?: number | null;
+          max_seats?: number | null;
+          max_storage_mb?: number | null;
+          name?: string;
+          position?: number;
+          price_minor?: number;
+          trial_days?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
       platform_admins: {
         Row: {
           created_at: string;
@@ -1368,6 +1587,76 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "whatsapp_templates";
             referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      subscriptions: {
+        Row: {
+          cancel_at_period_end: boolean;
+          canceled_at: string | null;
+          created_at: string;
+          current_period_end: string | null;
+          current_period_start: string | null;
+          id: string;
+          plan_id: string;
+          provider: string;
+          provider_customer_ref: string | null;
+          provider_subscription_ref: string | null;
+          status: string;
+          tenant_id: string;
+          trial_ends_at: string | null;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          cancel_at_period_end?: boolean;
+          canceled_at?: string | null;
+          created_at?: string;
+          current_period_end?: string | null;
+          current_period_start?: string | null;
+          id?: string;
+          plan_id: string;
+          provider?: string;
+          provider_customer_ref?: string | null;
+          provider_subscription_ref?: string | null;
+          status: string;
+          tenant_id: string;
+          trial_ends_at?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          cancel_at_period_end?: boolean;
+          canceled_at?: string | null;
+          created_at?: string;
+          current_period_end?: string | null;
+          current_period_start?: string | null;
+          id?: string;
+          plan_id?: string;
+          provider?: string;
+          provider_customer_ref?: string | null;
+          provider_subscription_ref?: string | null;
+          status?: string;
+          tenant_id?: string;
+          trial_ends_at?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "subscriptions_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "plans";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "subscriptions_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: true;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
           },
         ];
       };
@@ -1821,6 +2110,124 @@ export type Database = {
     Functions: {
       accept_invitation: { Args: { p_token: string }; Returns: Json };
       add_internal_note: { Args: { p_body: string; p_conversation: string }; Returns: string };
+      admin_create_invoice: {
+        Args: {
+          p_amount_minor: number;
+          p_currency: string;
+          p_description: string;
+          p_due_at: string;
+          p_period_end: string;
+          p_period_start: string;
+          p_plan: string;
+          p_tenant: string;
+        };
+        Returns: string;
+      };
+      admin_grant_support_access: {
+        Args: { p_admin_user: string; p_hours: number; p_reason: string; p_tenant: string };
+        Returns: string;
+      };
+      admin_overview: { Args: Record<PropertyKey, never>; Returns: Json };
+      admin_record_manual_payment: {
+        Args: {
+          p_amount_minor: number;
+          p_currency: string;
+          p_invoice: string;
+          p_note: string;
+          p_reference: string;
+          p_request_key: string;
+        };
+        Returns: string;
+      };
+      admin_revoke_support_access: { Args: { p_grant: string }; Returns: undefined };
+      admin_save_plan: {
+        Args: {
+          p_billing_interval: string;
+          p_currency: string;
+          p_description: string;
+          p_id: string;
+          p_is_active: boolean;
+          p_is_public: boolean;
+          p_max_ai_replies_month: number;
+          p_max_ai_tokens_month: number;
+          p_max_knowledge_sources: number;
+          p_max_seats: number;
+          p_max_storage_mb: number;
+          p_name: string;
+          p_position: number;
+          p_price_minor: number;
+          p_trial_days: number;
+        };
+        Returns: undefined;
+      };
+      admin_set_tenant_status: {
+        Args: { p_reason: string; p_status: string; p_tenant: string };
+        Returns: undefined;
+      };
+      admin_tenant_detail: { Args: { p_month?: string; p_tenant: string }; Returns: Json };
+      admin_tenants: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          ai_cost_usd_month: number;
+          ai_replies_month: number;
+          connection_error: string;
+          connection_is_mock: boolean;
+          connection_status: string;
+          created_at: string;
+          id: string;
+          last_webhook_at: string;
+          members: number;
+          name: string;
+          open_invoices: number;
+          plan_id: string;
+          plan_name: string;
+          service_state: string;
+          slug: string;
+          status: string;
+          subscription_state: string;
+          wa_outbound_month: number;
+        }[];
+      };
+      admin_update_subscription: {
+        Args: {
+          p_cancel_at_period_end: boolean;
+          p_current_period_end: string;
+          p_plan: string;
+          p_reason: string;
+          p_status: string;
+          p_tenant: string;
+          p_trial_ends_at: string;
+        };
+        Returns: undefined;
+      };
+      admin_usage_report: {
+        Args: { p_month: string };
+        Returns: {
+          name: string;
+          plan_id: string;
+          slug: string;
+          tenant_id: string;
+          usage: Json;
+        }[];
+      };
+      admin_void_invoice: { Args: { p_invoice: string; p_reason: string }; Returns: undefined };
+      admin_webhook_event_payload: { Args: { p_event: string }; Returns: Json };
+      admin_webhook_events: {
+        Args: { p_limit?: number; p_status: string; p_tenant: string };
+        Returns: {
+          attempts: number;
+          field: string;
+          id: string;
+          last_error: string;
+          payload_bytes: number;
+          phone_number_id: string;
+          processed_at: string;
+          received_at: string;
+          status: string;
+          tenant_id: string;
+          tenant_slug: string;
+        }[];
+      };
       ai_usage_summary: {
         Args: { p_tenant: string };
         Returns: {
@@ -1843,6 +2250,7 @@ export type Database = {
         };
         Returns: string;
       };
+      billing_overview: { Args: { p_month?: string; p_tenant: string }; Returns: Json };
       cancel_follow_up: { Args: { p_id: string }; Returns: undefined };
       create_faq_source: {
         Args: { p_answer: string; p_question: string; p_tenant: string };
@@ -1925,6 +2333,10 @@ export type Database = {
         Args: { p_conversation: string; p_status: string };
         Returns: undefined;
       };
+      set_subscription_cancellation: {
+        Args: { p_cancel: boolean; p_tenant: string };
+        Returns: undefined;
+      };
       start_whatsapp_signup: { Args: { p_tenant: string }; Returns: string };
       take_over_conversation: { Args: { p_conversation: string }; Returns: number };
       transfer_ownership: { Args: { p_new_owner: string; p_tenant: string }; Returns: undefined };
@@ -1993,6 +2405,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      workspace_service: { Args: { p_tenant: string }; Returns: Json };
     };
     Enums: {
       platform_role: "platform_admin" | "platform_support";

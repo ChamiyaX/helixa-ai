@@ -224,3 +224,30 @@ export async function runJobAndWait<K extends JobName>(
     await Promise.allSettled([events.close(), queue.close()]);
   }
 }
+
+export type QueueCounts = Record<"waiting" | "active" | "delayed" | "failed" | "completed", number>;
+
+/** Job counts per queue (platform admin health page). Fails fast if Redis is down. */
+export async function queueCounts(redisUrl: string): Promise<Record<QueueName, QueueCounts>> {
+  const connection = redisConnection(redisUrl);
+  const queues = QUEUES.map((name) => new Queue(name, { connection }));
+  try {
+    const counts = await Promise.all(
+      queues.map((q) => q.getJobCounts("waiting", "active", "delayed", "failed", "completed")),
+    );
+    return Object.fromEntries(
+      QUEUES.map((name, i) => [
+        name,
+        {
+          waiting: counts[i]!.waiting ?? 0,
+          active: counts[i]!.active ?? 0,
+          delayed: counts[i]!.delayed ?? 0,
+          failed: counts[i]!.failed ?? 0,
+          completed: counts[i]!.completed ?? 0,
+        },
+      ]),
+    ) as Record<QueueName, QueueCounts>;
+  } finally {
+    await Promise.allSettled(queues.map((q) => q.close()));
+  }
+}

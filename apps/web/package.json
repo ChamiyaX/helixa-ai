@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@helixa/ai": "*",
+    "@helixa/billing": "*",
     "@helixa/config": "*",
     "@helixa/core": "*",
     "@helixa/crypto": "*",

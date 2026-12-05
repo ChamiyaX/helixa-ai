@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { requireUser } from "@/lib/auth";
+import { getPlatformRole } from "@/lib/platform";
 import { createClient } from "@/lib/supabase/server";
 import { Wordmark } from "@/components/wordmark";
 import { SignOutButton } from "@/components/user-menu";
@@ -20,6 +21,8 @@ export default async function AccountPage() {
     .eq("id", user.id)
     .maybeSingle();
   if (error) throw new Error("Failed to load profile.");
+  const hasFactor = (user.factors ?? []).some((f) => f.status === "verified");
+  const platformRole = await getPlatformRole();
 
   return (
     <div className="min-h-dvh bg-muted/40">
@@ -67,11 +70,30 @@ export default async function AccountPage() {
             <p className="text-muted-foreground">
               To change your password, we email you a secure reset link.
             </p>
-            <Link href="/forgot-password" className={buttonVariants({ variant: "outline" })}>
-              Change password
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/forgot-password" className={buttonVariants({ variant: "outline" })}>
+                Change password
+              </Link>
+              <Link href="/account/security" className={buttonVariants({ variant: "outline" })}>
+                Two-step verification {hasFactor ? "(on)" : "(off)"}
+              </Link>
+            </div>
           </CardContent>
         </Card>
+
+        {platformRole ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Helixa platform</CardTitle>
+              <CardDescription>You are Helixa staff.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Link href="/admin" className={buttonVariants({ variant: "outline" })}>
+                Open the platform admin area
+              </Link>
+            </CardContent>
+          </Card>
+        ) : null}
       </main>
     </div>
   );

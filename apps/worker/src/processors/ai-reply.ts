@@ -45,6 +45,7 @@ type ConfigRow = {
   handover_message: string | null;
   monthly_reply_limit: number;
   monthly_token_limit: string;
+  service_state: string;
   business_name: string;
   default_language: Language;
 };
@@ -65,12 +66,17 @@ async function loadConfig(tx: Tx): Promise<ConfigRow | null> {
   const [row] = await tx<ConfigRow[]>`
     select a.enabled, a.display_name, a.tone, a.reply_language_mode, a.fixed_language,
            a.business_description, a.tenant_instructions, a.weak_context_action,
-           a.send_handover_message, a.handover_message, a.monthly_reply_limit,
-           a.monthly_token_limit::text, t.name as business_name,
+           a.send_handover_message, a.handover_message,
+           -- The lower of the assistant's platform default and the plan's limit.
+           least(a.monthly_reply_limit, l.max_ai_replies_month) as monthly_reply_limit,
+           least(a.monthly_token_limit, l.max_ai_tokens_month)::text as monthly_token_limit,
+           app.service_state(a.tenant_id) as service_state,
+           t.name as business_name,
            coalesce(s.default_language, 'en') as default_language
       from public.assistant_configurations a
       join public.tenants t on t.id = a.tenant_id
       left join public.tenant_settings s on s.tenant_id = a.tenant_id
+      left join lateral app.tenant_limits(a.tenant_id) l on true
      where a.tenant_id = app.worker_tenant()
   `;
   return row ?? null;
@@ -215,6 +221,8 @@ export async function aiReply(
 
   const { config, conv } = state;
   if (!config?.enabled) return "skipped:disabled";
+  // Suspended workspace or lapsed subscription: no AI replies.
+  if (config.service_state !== "active") return `skipped:service_${config.service_state}`;
   if (!conv) return "skipped:no_conversation";
   if (state.decided) return "skipped:done";
   if (state.gate === null) return "skipped:no_automation_decision";

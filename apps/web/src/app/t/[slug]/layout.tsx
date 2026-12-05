@@ -1,13 +1,20 @@
 import Link from "next/link";
 import { ArrowLeftRight, UserRound } from "lucide-react";
 import { ROLE_LABELS, can } from "@helixa/core/rbac";
+import { SERVICE_STATE_TEXT } from "@helixa/billing";
 import { getTenantContext } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
 import { Wordmark } from "@/components/wordmark";
 import { SignOutButton } from "@/components/user-menu";
 import { Alert, Badge } from "@/components/ui/feedback";
 import { buttonVariants } from "@/components/ui/button";
 import { TenantNav } from "./nav";
 import { MobileNav } from "./mobile-nav";
+
+/** Whole days from now until a time (rounded up). */
+function daysUntil(iso: string): number {
+  return Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000);
+}
 
 export default async function TenantLayout({
   children,
@@ -28,7 +35,35 @@ export default async function TenantLayout({
       <ArrowLeftRight className="size-4 text-muted-foreground" aria-label="Switch workspace" />
     </Link>
   );
-  const nav = <TenantNav slug={tenant.slug} canReadAudit={can(role, "audit.read")} />;
+  const nav = (
+    <TenantNav
+      slug={tenant.slug}
+      canReadAudit={can(role, "audit.read")}
+      canSeeBilling={can(role, "settings.manage")}
+    />
+  );
+  const supabase = await createClient();
+  const { data: svc } = await supabase.rpc("workspace_service", { p_tenant: tenant.id });
+  const service = (svc ?? null) as {
+    service: "active" | "paused" | "suspended";
+    subscription_state: string;
+    trial_ends_at: string | null;
+  } | null;
+  const trialDaysLeft =
+    service?.subscription_state === "trialing" && service.trial_ends_at
+      ? daysUntil(service.trial_ends_at)
+      : null;
+  const billingLink = can(role, "settings.manage") ? (
+    <>
+      {" "}
+      <Link href={`/t/${tenant.slug}/billing`} className="font-medium text-primary hover:underline">
+        See usage &amp; billing
+      </Link>
+      .
+    </>
+  ) : (
+    " Ask the workspace owner."
+  );
   const footer = (
     <div className="border-t border-border p-3">
       <p className="truncate text-xs text-muted-foreground">{user.email}</p>
@@ -67,9 +102,19 @@ export default async function TenantLayout({
       <main className="min-w-0 flex-1 px-4 py-6 md:px-10 md:py-8">
         <div className="mx-auto max-w-5xl space-y-6">
           {tenant.status !== "active" ? (
-            <Alert variant="warning">
-              This workspace is {tenant.status}. Some actions are unavailable. Contact support if
-              you believe this is a mistake.
+            <Alert variant="warning" data-testid="workspace-banner">
+              This workspace is {tenant.status}. Nothing is sent to customers and changes are
+              disabled. Contact Helixa support if you believe this is a mistake.
+            </Alert>
+          ) : service?.service === "paused" ? (
+            <Alert variant="warning" data-testid="workspace-banner">
+              {SERVICE_STATE_TEXT.paused}
+              {billingLink}
+            </Alert>
+          ) : trialDaysLeft !== null && trialDaysLeft <= 3 ? (
+            <Alert data-testid="workspace-banner">
+              Your free trial ends in {trialDaysLeft} {trialDaysLeft === 1 ? "day" : "days"}.
+              {billingLink}
             </Alert>
           ) : null}
           {children}

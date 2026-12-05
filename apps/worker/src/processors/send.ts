@@ -32,6 +32,7 @@ type SendRow = {
   phone_number_id: string;
   wa_id: string | null;
   opted_out_at: Date | null;
+  service_state: string;
   ciphertext: string | null;
 };
 
@@ -57,7 +58,7 @@ export async function sendMessage(
       select m.id, m.status, m.body, m.source, m.type, m.purpose, m.template, m.conversation_version, m.conversation_id, c.connection_id,
              c.control_mode, c.version as current_version,
              w.status as connection_status, w.is_mock, w.phone_number_id,
-             ct.wa_id, ct.opted_out_at,
+             ct.wa_id, ct.opted_out_at, app.service_state(m.tenant_id) as service_state,
              (select k.ciphertext from public.encrypted_credentials k
                where k.connection_id = w.id and k.kind = 'meta_business_token' and k.revoked_at is null
                order by k.created_at desc limit 1) as ciphertext
@@ -86,6 +87,16 @@ export async function sendMessage(
   if (!row) return "skipped";
   if (row === "superseded") return "failed:SUPERSEDED";
 
+  if (row.service_state === "suspended")
+    return fail("SUSPENDED", "Not sent: this workspace is suspended.");
+  if (
+    row.service_state !== "active" &&
+    row.source !== "agent" &&
+    row.purpose !== "opt_out_confirmation" &&
+    row.purpose !== "opt_in_confirmation"
+  ) {
+    return fail("SERVICE_PAUSED", "Not sent: the subscription is not active.");
+  }
   if (row.connection_status !== "connected")
     return fail("NOT_CONNECTED", "WhatsApp is not connected.");
   if (row.is_mock !== deps.mock)

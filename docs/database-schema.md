@@ -246,6 +246,29 @@ Migration `20261208100000_phase7_automation.sql`. Members read every table below
 | `app.automation_message`, `app.automation_handover`, `app.claim_follow_up`, `app.worker_set_opt_out`, `app.worker_set_follow_up_consent`, `app.worker_set_marketing_preference`, `app.automation_due_work` | worker | opt-out and window checks under row locks; `claim_follow_up` re-checks everything at send time |
 | `app.ai_due_work` | worker | now also requires an inbound automation decision with `ai_allowed` |
 
+## 4.14 Added in Phase 8
+Migration `20261209100000_phase8_plans_admin.sql`. Money is stored in minor units (`amount_minor`, `price_minor`) with an ISO currency.
+
+| Table | Notes |
+|---|---|
+| `plans` | id (`^[a-z0-9_]{2,32}$`), name, description, price, currency, interval month/year, `trial_days`, `is_public`, `is_active`, `is_default` (one; must be active and free or with a trial), limits `max_seats`, `max_ai_replies_month`, `max_ai_tokens_month`, `max_knowledge_sources`, `max_storage_mb` (null = no limit). Seeded: trial, starter, growth, business (placeholder LKR prices) |
+| `subscriptions` | one per workspace (created by trigger on the default plan): status trialing/active/past_due/canceled/expired, `trial_ends_at`, current period, `cancel_at_period_end`, `canceled_at`, provider (`manual`) |
+| `billing_invoices` | number `HX-YYYY-NNNNNN`, plan, amount, period, issued/due/paid/voided, status open/paid/void, `paid_verification` gateway_signature/staff_attestation; owner and staff read |
+| `payment_events` | append-only; unique (provider, provider_event_id); verification, result applied/duplicate/amount_mismatch/invoice_not_open/recorded, reference, note, recorded_by |
+| `support_access_grants` | now used: staff, workspace, reason, expiry, revoked |
+
+| Function | Who | Notes |
+|---|---|---|
+| `app.subscription_state(tenant)` | internal | trialing, trial_ended, active, past_due (14-day grace after period end), overdue, canceling, canceled, expired, none |
+| `app.service_state(tenant)` | worker, RPCs | active / paused / suspended |
+| `app.tenant_limits(tenant)`, `app.tenant_usage(tenant, month)` | members, worker | usage in the workspace's time zone: seats, AI (replies, tokens, estimated cost), WhatsApp (in, API out, templates, failed, Business App), storage |
+| `billing_overview`, `set_subscription_cancellation`, `workspace_service` | owner/admin; owner; members | audited where they change anything |
+| `admin_overview`, `admin_tenants`, `admin_tenant_detail`, `admin_usage_report`, `admin_webhook_events` | platform staff (aal2) | metadata only |
+| `admin_set_tenant_status`, `admin_update_subscription`, `admin_save_plan`, `admin_create_invoice`, `admin_void_invoice`, `admin_record_manual_payment`, `admin_grant_support_access`, `admin_revoke_support_access` | platform admin (aal2) | all audited |
+| `admin_webhook_event_payload` | staff with a support grant (admins for unrouted events) | audited on every view |
+| `app.apply_payment_event` | service role | the only way an invoice becomes paid |
+| Triggers | — | seat limit on invitations and memberships, knowledge source and storage limits, default subscription on workspace creation |
+
 ## 5. Data lifecycle & retention (defaults, configurable per plan)
 | Data | Retention | Deletion |
 |---|---|---|

@@ -48,6 +48,10 @@ describe("isProtectedPath", () => {
     "/workspaces",
     "/workspaces/new",
     "/account",
+    "/account/security",
+    "/mfa",
+    "/admin",
+    "/admin/tenants/x",
     "/reset-password",
   ])("protects %s", (p) => expect(isProtectedPath(p)).toBe(true));
 

@@ -114,5 +114,14 @@ Supabase Auth with HTTP-only cookies via `@supabase/ssr`. Email verification is 
 - **Webhooks:** `user_preferences` changes apply only to existing contacts in the workspace that owns the number; template status updates only touch that workspace's templates.
 - **Roles:** supervisors+ change automation and record consent; agents can schedule follow-ups and record opt-outs; all changes are audited.
 
+## 8g. Controls added in Phase 8 (plans, billing, platform admin)
+- **Two-step verification:** TOTP through Supabase Auth MFA. Anyone who has turned it on must pass the challenge (aal2) before any page or action. The platform area and every admin RPC require **aal2** (`app.is_platform_staff()`); staff without an authenticator are sent to set one up. Removing an authenticator needs an aal2 session.
+- **Platform area isolation:** `/admin` returns 404 to non-staff. `platform_support` is read-only; changes need `platform_admin`. Platform admins are added only by SQL. Every admin action writes an `audit_logs` row with `actor_type = 'platform_admin'` (the admin audit log page).
+- **Customer content:** admin pages show metadata and counts only. Webhook payloads (which contain customer messages) need a **support access grant** for that workspace: time-boxed (1–72 h), with a reason, audited when granted, revoked and on **every view**. Keys that look like secrets are redacted before display.
+- **Payment verification:** an invoice is paid only via `app.apply_payment_event` (service role only), which accepts only `gateway_signature` (a verified gateway webhook; none exists yet, B9) or `staff_attestation` (staff confirmed the money arrived and gave a reference). The kind of confirmation is stored and shown; a staff-recorded payment is never presented as a gateway confirmation. Events are idempotent per provider event id; wrong amounts or currencies are recorded but not applied; `payment_events` is append-only.
+- **Limits are enforced in the database:** seats (members + pending invitations, under a tenant row lock), knowledge sources (plan limit, hard cap 1000), storage, and AI replies and tokens in the worker (lower of plan and assistant limits). WhatsApp usage is reported, not limited (Meta bills the business directly).
+- **Service states:** a paused subscription stops AI, automation and follow-ups but never blocks agent replies or STOP handling; a suspended workspace sends nothing at all (opt-outs are still recorded).
+- **Billing data access:** invoices and payment events are readable by the workspace owner and platform staff only; plans by members of a workspace on the plan, public plans, and staff.
+
 ## 9. Incident response (outline, completed in Phase 9)
 Detect (alerts) → contain (suspend tenant, revoke tokens, rotate secrets) → assess → notify affected tenants → post-mortem.
