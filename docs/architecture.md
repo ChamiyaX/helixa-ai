@@ -146,7 +146,7 @@ worker ◄───────────────────────�
 
 ## 12. As built in Phase 6 (AI engine)
 Section 5.2 was the plan; this is what runs.
-1. **Trigger:** a fresh inbound customer message (after its webhook transaction commits) enqueues `ai.reply` on the `ai` queue (job id `ai-<message id>`, 2.5 s delay so a burst is answered once). Lost enqueues are found by `app.ai_due_work` in the sweeper.
+1. **Trigger:** a fresh inbound customer message (after its webhook transaction commits) enqueues `ai.reply` on the `ai` queue (job id `ai-<message id>`, 1 s delay so a burst is answered once; 2.5 s until 2026-12-06). Lost enqueues are found by `app.ai_due_work` in the sweeper.
 2. **Read** (tenant-bound): assistant config, conversation (control mode, version, status, 24 h window, connection, opt-out), whether this message already has a decision, recent messages, last reply language. Skip unless the assistant is on, the AI is in control and this is the newest customer message.
 3. **Limits:** `app.ai_month_usage` against the platform limits → over the limit: hand over.
 4. **Decide** (`packages/ai` `decideReply`, shared by the worker, the test console and the evaluation harness): detect language → choose reply language → embed the burst → `app.match_knowledge_chunks` (top 6, minimum similarity 0.25 real / 0.05 mock) → drop instruction-like passages → layered prompt → model with a strict JSON schema (`action` answer/clarify/handover, `kind`, `reply`, `language`, `citations`, `handover_reason`) → **grounding guard**.
@@ -180,7 +180,7 @@ The test console calls `ai.test` through `runJobAndWait` (BullMQ QueueEvents, 60
    - Settings → Data and privacy (owner): retention, exports and download, delete or cancel.
    - A deletion banner on every workspace page.
    - Customer erasure in the conversation details.
-   - `/admin`: open alerts; deletion state on the workspace list and detail, where an admin can cancel.
+   - `/admin`: open alerts; deletion state on the workspace list and detail, where an admin can cancel, or delete a workspace (typed address and reason; in 14 days, or now, which cannot be undone).
    - `/api/health` checks Supabase Auth and Redis, and `?probe=live` gives container liveness.
 4. **Deployment:** web and worker Docker images; `deploy/docker-compose.prod.yml` (Caddy, web, worker, Redis, ClamAV); CI builds both images and starts the web one.
 5. **Operator commands:**
@@ -206,5 +206,5 @@ Migration `20261212100000_ai_assist_after_handover.sql`. Per workspace (`assista
 
 ## 18. Automation on by default and a simpler WhatsApp page (2026-12-06)
 - Migration `20261213100000_automation_defaults_on.sql`: new workspaces get `automation_settings` and `assistant_configurations` rows at creation (trigger `tenants_default_automation`) with automation, welcome, out-of-hours, lead questions (two default questions; still started by a keyword rule), follow-ups and the assistant **on**. A new WhatsApp Web link starts with automated replies on (`app.baileys_automation_default`). Existing workspaces and live links were switched on once, recorded as `automation.defaults_on` in the audit log. Opt-out, the 24-hour window, template and consent rules for follow-ups, and limits are unchanged.
-- WhatsApp page: when the QR (WhatsApp Web) option is available and no Official API connection is live, "Link with a QR code" is first and the Official WhatsApp Business API sits in a folded "Other option" section. The notice is a short scrollable box (version `2026-12-2`) with one combined statement; the consent still records both ownership and risk. With an Official API connection live, or with the QR option off, the page is as before.
+- WhatsApp page: when the QR (WhatsApp Web) option is available and no Official API connection is live, "Link with a QR code" is first and the Official WhatsApp Business API sits in a folded "Other option" section. The notice is a short scrollable box (version `2026-12-3`) with one combined statement; the consent still records both ownership and risk. With an Official API connection live, or with the QR option off, the page is as before.
 - Business hours: a day ticked "Closed" saves as no opening range, and "Closed dates" save to `closures`; the worker treats both as closed (covered by `apps/worker/tests/automation.test.ts`).

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { brand } from "@helixa/config/brand";
 import { safeRedirectPath } from "@helixa/core/redirect";
 import { googleSignInEnabled } from "@/lib/google-auth";
 import { SignUpForm } from "../forms";
@@ -24,6 +25,17 @@ export default async function SignUpPage({
       </div>
       {googleSignInEnabled() ? <GoogleSignIn next={safeNext} label="Sign up with Google" /> : null}
       <SignUpForm next={safeNext} />
+      <p className="text-center text-xs text-muted-foreground" data-testid="signup-legal">
+        By creating an account you agree to the{" "}
+        <Link href={brand.legal.termsUrl} className="text-accent hover:underline">
+          Terms of Service
+        </Link>{" "}
+        and{" "}
+        <Link href={brand.legal.privacyUrl} className="text-accent hover:underline">
+          Privacy Policy
+        </Link>
+        .
+      </p>
       <p className="text-center text-sm text-muted-foreground">
         Already have an account?{" "}
         <Link

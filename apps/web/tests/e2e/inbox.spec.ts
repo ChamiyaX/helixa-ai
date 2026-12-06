@@ -33,6 +33,20 @@ async function customerWrites(page: Page, slug: string, name: string, phone: str
 
 const phoneFor = (run: number) => `9476${String(run).slice(-6)}5`;
 
+test.beforeAll(async ({ browser }) => {
+  // Workspaces now start with the assistant on. These tests drive the inbox by
+  // hand, so keep the AI from handing conversations over on its own.
+  const page = await browser.newPage();
+  await signIn(page, "owner@beta.test", "/t/beta-stores/assistant");
+  const box = page.getByLabel("Let the assistant reply to customers");
+  if (await box.isChecked()) {
+    await box.uncheck();
+    await page.getByRole("button", { name: "Save assistant" }).click();
+    await expect(page.getByTestId("assistant-status")).toContainText("Off");
+  }
+  await page.close();
+});
+
 test("owner works a conversation: search, take over, note, assign, resolve, resume AI", async ({
   page,
 }) => {

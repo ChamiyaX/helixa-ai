@@ -2392,6 +2392,10 @@ export type Database = {
         };
         Returns: string;
       };
+      admin_delete_workspace: {
+        Args: { p_confirm: string; p_immediate?: boolean; p_reason: string; p_tenant: string };
+        Returns: string;
+      };
       admin_grant_support_access: {
         Args: { p_admin_user: string; p_hours: number; p_reason: string; p_tenant: string };
         Returns: string;

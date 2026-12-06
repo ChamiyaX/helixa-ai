@@ -348,7 +348,7 @@ describe("OpenAI Responses adapter (fake server)", () => {
     expect(sent).toMatchObject({
       model: "gpt-5.4-mini",
       store: false,
-      text: { format: { type: "json_schema", strict: true, name: "s" } },
+      text: { format: { type: "json_schema", strict: true, name: "s" }, verbosity: "low" },
     });
     expect(sent).not.toHaveProperty("temperature");
     expect(r.output).toMatchObject({ reply: "Rs. 350" });

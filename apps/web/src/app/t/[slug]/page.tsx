@@ -20,12 +20,6 @@ const STEPS: {
     description: "Done — welcome aboard.",
   },
   {
-    step: "team_invited",
-    label: "Invite your team",
-    description: "Add agents and supervisors who will handle conversations.",
-    href: (s) => `/t/${s}/members`,
-  },
-  {
     step: "whatsapp_connected",
     label: "Connect WhatsApp",
     description: "Link your existing WhatsApp Business App number (available in a later release).",

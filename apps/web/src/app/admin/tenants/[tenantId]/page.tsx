@@ -26,6 +26,7 @@ import {
 } from "@/components/usage";
 import {
   CancelTenantDeletionForm,
+  DeleteTenantForm,
   InvoiceForm,
   PaymentForm,
   RevokeSupportForm,
@@ -188,7 +189,7 @@ export default async function AdminTenantPage({
           <CardHeader>
             <CardTitle>Deletion scheduled</CardTitle>
             <CardDescription>
-              The owner asked to delete this workspace
+              Deletion of this workspace was requested
               {deletion.deletion_requested_at
                 ? ` on ${formatDateTime(deletion.deletion_requested_at)}`
                 : ""}
@@ -197,8 +198,16 @@ export default async function AdminTenantPage({
             </CardDescription>
           </CardHeader>
           {isAdmin ? (
-            <CardContent>
+            <CardContent className="space-y-4">
               <CancelTenantDeletionForm tenantId={d.tenant.id} />
+              <details className="rounded-md border border-border p-3">
+                <summary className="cursor-pointer text-sm font-medium">
+                  Delete it now instead
+                </summary>
+                <div className="mt-3">
+                  <DeleteTenantForm tenantId={d.tenant.id} slug={d.tenant.slug} scheduled />
+                </div>
+              </details>
             </CardContent>
           ) : null}
         </Card>
@@ -324,7 +333,17 @@ export default async function AdminTenantPage({
                         {formatMoney(i.amount_minor, i.currency)}
                       </span>
                     </span>
-                    <span>
+                    <span className="flex flex-wrap items-center gap-3">
+                      {isAdmin ? (
+                        <a
+                          href={`/admin/invoices/${i.id}/pdf`}
+                          download
+                          className="text-accent hover:underline"
+                          data-testid="invoice-pdf"
+                        >
+                          Download PDF
+                        </a>
+                      ) : null}
                       {i.status === "paid" ? (
                         <Badge variant="success">
                           paid{" "}
@@ -495,6 +514,22 @@ export default async function AdminTenantPage({
           </CardHeader>
           <CardContent>
             <TenantStatusForm tenantId={d.tenant.id} status={d.tenant.status} />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {isAdmin && !deletion?.deletion_scheduled_for ? (
+        <Card className="border-destructive/40" data-testid="admin-delete">
+          <CardHeader>
+            <CardTitle>Delete workspace</CardTitle>
+            <CardDescription>
+              The workspace is suspended at once. Then its conversations, contacts, knowledge,
+              settings and WhatsApp link are deleted permanently. Invoices and payment records are
+              kept for accounting.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <DeleteTenantForm tenantId={d.tenant.id} slug={d.tenant.slug} scheduled={false} />
           </CardContent>
         </Card>
       ) : null}

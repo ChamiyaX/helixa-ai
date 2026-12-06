@@ -172,6 +172,8 @@ const workers = QUEUES.map(
               job: job.name,
               id: job.id,
               ms: Date.now() - started,
+              // Time spent queued after the job was due (planned delays excluded).
+              wait_ms: Math.max(0, started - job.timestamp - (job.opts.delay ?? 0)),
               result: typeof result === "string" ? result : undefined,
             },
             "job done",

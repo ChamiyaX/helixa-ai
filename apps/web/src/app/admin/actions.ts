@@ -405,6 +405,42 @@ export async function viewWebhookPayloadAction(
   return { ok: true, data: JSON.stringify(redactSecrets(data), null, 2) };
 }
 
+export async function deleteTenantAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizePlatformAction();
+  if (!auth.ok) return auth;
+  const parsed = z
+    .object({
+      tenantId: uuidSchema,
+      confirm: z.string().trim().min(1, "Type the workspace address to confirm."),
+      reason: reasonSchema,
+      when: z.enum(["grace", "now"]),
+    })
+    .safeParse({
+      tenantId: formString(formData, "tenantId"),
+      confirm: formString(formData, "confirm"),
+      reason: formString(formData, "reason"),
+      when: formString(formData, "when"),
+    });
+  if (!parsed.success) return validationFailure(parsed.error);
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("admin_delete_workspace", {
+    p_tenant: parsed.data.tenantId,
+    p_confirm: parsed.data.confirm,
+    p_reason: parsed.data.reason,
+    p_immediate: parsed.data.when === "now",
+  });
+  if (error) return fail(error);
+  revalidatePath(tenantPath(parsed.data.tenantId));
+  revalidatePath("/admin/tenants");
+  return {
+    ok: true,
+    message:
+      parsed.data.when === "now"
+        ? "The workspace is suspended and will be deleted permanently within the hour."
+        : "The workspace is suspended and will be deleted in 14 days unless the deletion is canceled.",
+  };
+}
+
 export async function cancelTenantDeletionAction(_prev: State, formData: FormData): Promise<State> {
   const auth = await authorizePlatformAction();
   if (!auth.ok) return auth;

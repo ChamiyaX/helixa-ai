@@ -18,7 +18,7 @@
 | --- | --- |
 | Off unless the operator turns it on | `app.baileys_settings.enabled` (database), `WHATSAPP_BAILEYS_ENABLED` (web + service) |
 | At most N live links across all workspaces | `app.baileys_settings.pilot_limit` (database) and `WHATSAPP_BAILEYS_PILOT_LIMIT` (service) |
-| Owner/admin only, after agreeing to the notice (one combined statement from notice 2026-12-2) | `start_baileys_connection` RPC + `whatsapp_connection_consents` (versioned, append-only) |
+| Owner/admin only, after agreeing to the notice (one combined statement since notice 2026-12-2; current notice 2026-12-3) | `start_baileys_connection` RPC + `whatsapp_connection_consents` (versioned, append-only) |
 | No switch away from a Cloud API connection | RPC refuses (HX040) while any Cloud API connection is live |
 | Replies only, within 24 h of the customer's last message | Baileys send processor (`WINDOW_CLOSED`) |
 | Text only; no templates, follow-ups, bulk or broadcast | trigger on `scheduled_messages` (HX042) + send processor |
@@ -42,7 +42,7 @@
    ```
    WHATSAPP_BAILEYS_ENABLED=true
    WHATSAPP_BAILEYS_AUTOMATION_DEFAULT=false
-   WHATSAPP_BAILEYS_DISCLOSURE_VERSION=2026-12-2
+   WHATSAPP_BAILEYS_DISCLOSURE_VERSION=2026-12-3
    ```
 5. Deploy the migration `20261211100000_baileys_provider.sql`
    (`npx supabase db push --remote`), then recreate web and start the service:

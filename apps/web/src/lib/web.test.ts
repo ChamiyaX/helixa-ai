@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buildCsp, generateNonce } from "./csp";
 import { isProtectedPath } from "./routes";
+import { PDFDocument } from "pdf-lib";
 import { OAUTH_NEXT_COOKIE, oauthNextCookie } from "./oauth";
+import { buildInvoicePdf, invoiceFileName, pdfSafe, type InvoicePdfData } from "./invoice-pdf";
 import { auditHref, dateBounds, describeAuditEntry, referencedUserIds } from "./audit";
 
 describe("buildCsp", () => {
@@ -66,6 +68,8 @@ describe("isProtectedPath", () => {
     "/workspaces-evil",
     "/accounts",
     "/terms",
+    "/legal/privacy",
+    "/legal/terms",
   ])("leaves %s public", (p) => expect(isProtectedPath(p)).toBe(false));
 });
 
@@ -116,6 +120,41 @@ describe("audit helpers", () => {
     expect(auditHref("acme", { before: "2026-12-04T10:00:00.1+00:00", beforeId: "abc" })).toBe(
       "/t/acme/audit?before=2026-12-04T10%3A00%3A00.1%2B00%3A00&beforeId=abc",
     );
+  });
+});
+
+describe("invoice PDF", () => {
+  const data: InvoicePdfData = {
+    number: "HX-2026-000123",
+    status: "paid",
+    amount: "LKR 1,250.50",
+    description: "Starter plan – December 2026",
+    periodStart: "2026-12-01T00:00:00+05:30",
+    periodEnd: "2026-12-31T23:59:00+05:30",
+    issuedAt: "2026-12-01T09:00:00+05:30",
+    dueAt: "2026-12-08T09:00:00+05:30",
+    paidAt: "2026-12-05T09:00:00+05:30",
+    paidVerification: "staff_attestation",
+    paymentReference: "BANK-REF-1",
+    from: { name: "Helixa AI", email: "" },
+    to: { name: "කඩේ", slug: "kade" },
+  };
+
+  it("builds a one-page PDF", async () => {
+    const bytes = await buildInvoicePdf(data);
+    expect(Buffer.from(bytes.subarray(0, 5)).toString()).toBe("%PDF-");
+    const doc = await PDFDocument.load(bytes);
+    expect(doc.getPageCount()).toBe(1);
+    expect(doc.getTitle()).toBe("Receipt HX-2026-000123");
+  });
+
+  it("keeps text the standard fonts can draw", () => {
+    expect(pdfSafe("Plan – “Pro” කඩේ")).toBe('Plan - "Pro" ???');
+  });
+
+  it("names the file safely", () => {
+    expect(invoiceFileName("HX-2026-000123", "open")).toBe("invoice-HX-2026-000123.pdf");
+    expect(invoiceFileName('x"; evil', "paid")).toBe("receipt-xevil.pdf");
   });
 });
 

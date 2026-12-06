@@ -88,7 +88,7 @@ export function BaileysCard({
               {label.label}
             </Badge>
           ) : null}
-          <Badge variant="neutral">Unofficial</Badge>
+          <Badge variant="neutral">WhatsApp Web</Badge>
         </div>
         <CardDescription>
           {linked

@@ -286,6 +286,7 @@ Migration `20261209100000_phase8_plans_admin.sql`. Money is stored in minor unit
   - trigger `app.guard_tenant_reactivation` (HX034);
   - policy `tenants_select_staff` (staff at aal2 see workspace rows);
   - `public.request_workspace_deletion(tenant, confirm)` (HX036) and `public.cancel_workspace_deletion` (owner, or a platform admin at aal2; HX037);
+  - `public.admin_delete_workspace(tenant, confirm, reason, immediate)` (platform admin at aal2): the same suspend-then-purge path with a 14-day grace, or due at once when `immediate` (purged by the next hourly run; can also bring an owner's scheduled deletion forward). Audited as `tenant.deletion_requested` with the reason;
   - worker functions `app.tenant_deletions_due`, `app.tenant_storage_objects`, `app.purge_tenant` (also deletes the workspace's raw webhook payloads; audit row `tenant.purged`).
 - **Customer erasure:** `public.erase_contact(tenant, contact)` (owner/admin, any workspace state). It cascades the contact's conversations, messages, notes, leads, follow-ups and consents, and deletes the raw webhook payloads naming the customer. The audit row `contact.erased` carries no personal data.
 - **Alerts:** `system_alerts` (one open row per key; staff-only RLS); `app.ops_signals()`; `app.sync_alerts(jsonb)`.

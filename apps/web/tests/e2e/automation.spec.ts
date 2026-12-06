@@ -77,7 +77,9 @@ test("owner sets up automation; customers get a welcome, STOP is honoured, follo
   await signIn(page, "owner@acme.test", `/t/${SLUG}/automation`);
   await expect(page.getByRole("heading", { name: "Automation", level: 1 })).toBeVisible();
 
-  // Settings: on, with a welcome message and follow-ups.
+  // Settings: on, with a welcome message and follow-ups. Workspaces start with
+  // automation on, so switch it off first to get a real "turned on" change.
+  await setAutomation(page, false);
   await setAutomation(page, true, `Welcome to {{business_name}} ${run}!`);
   await expect(page.getByText("Saved. Automation is on.")).toBeVisible();
 

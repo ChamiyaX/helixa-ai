@@ -42,4 +42,21 @@ export const BAILEYS_DISCLOSURES: Record<string, Disclosure> = {
     agreement:
       "This is my number (or I have permission to link it), and I understand it is an unofficial connection.",
   },
+  // Calmer wording (no "unofficial" label, no secondary-number advice). It
+  // still says plainly that the link is not Meta's Business API and that
+  // WhatsApp may limit the number; that fact must stay in every version.
+  "2026-12-3": {
+    points: [
+      "Your number is linked the same way WhatsApp Web works. You keep using WhatsApp on your phone as usual.",
+      "Automatic replies (AI, welcome and away messages) start on. You can turn them off here at any time.",
+      "Helixa only replies to customers who message you, within 24 hours of their last message. No bulk or marketing messages are sent, and anyone who sends STOP is not messaged again.",
+      "This link does not use Meta's WhatsApp Business API, so WhatsApp may limit the number at any time.",
+      "The link's keys are stored encrypted and deleted when you unlink. Scan the QR code only with your own phone.",
+      "For WhatsApp's official business service, use the Official WhatsApp Business API option below.",
+    ],
+    ownership: "I own this WhatsApp number, or I am authorised by its owner to link it.",
+    risk: "I understand this link does not use Meta's WhatsApp Business API and that WhatsApp may limit this number.",
+    agreement:
+      "This is my number (or I have permission to link it), and I understand WhatsApp may limit it.",
+  },
 };

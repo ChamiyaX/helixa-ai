@@ -144,7 +144,18 @@ export default async function LandingPage() {
           <span>
             © {new Date().getFullYear()} {brand.productName}
           </span>
-          <span>WhatsApp is a trademark of Meta Platforms, Inc.</span>
+          <nav className="flex flex-wrap gap-4">
+            <Link href={brand.legal.privacyUrl} className="hover:text-foreground">
+              Privacy Policy
+            </Link>
+            <Link href={brand.legal.termsUrl} className="hover:text-foreground">
+              Terms of Service
+            </Link>
+            <a href="https://helacode.lk" rel="noopener" className="hover:text-foreground">
+              Developed by helacode.lk
+            </a>
+          </nav>
+          <span className="w-full text-xs">WhatsApp is a trademark of Meta Platforms, Inc.</span>
         </div>
       </footer>
     </div>

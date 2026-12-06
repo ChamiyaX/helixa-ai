@@ -143,7 +143,7 @@ export function jobIdFor<K extends JobName>(name: K, data: JobMap[K]): string | 
 }
 
 /** How long an AI reply waits for more messages from the same customer. */
-export const AI_REPLY_DELAY_MS = 2500;
+export const AI_REPLY_DELAY_MS = 1000;
 
 const BASE: JobsOptions = {
   removeOnComplete: { age: 3600, count: 1000 },

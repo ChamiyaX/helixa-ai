@@ -257,8 +257,11 @@ export async function aiReply(
     return "skipped:newer";
 
   // The burst: the customer's messages since the last business message.
+  // Automated messages (welcome, out-of-hours) do not answer the customer's
+  // question, so they do not end the burst.
   const burst: MessageRow[] = [];
   for (const m of state.recent) {
+    if (m.direction === "outbound" && m.source === "system") continue;
     if (m.direction !== "inbound" || burst.length >= BURST_LIMIT) break;
     burst.unshift(m);
   }
@@ -369,6 +372,17 @@ export async function aiReply(
       return { messageId: sys?.id ?? null };
     });
 
+  // Start the knowledge search now, alongside the limit check below (it is the
+  // slow network step). Its result is only used once the checks pass.
+  const retrieveStarted = Date.now();
+  const retrieval = customerText
+    ? retrieve(deps, ai, tenantId, customerText).then((r) => ({
+        ...r,
+        ms: Date.now() - retrieveStarted,
+      }))
+    : null;
+  retrieval?.catch(() => {}); // handled where it is awaited
+
   // 2. Limits (platform-managed): over the limit → a human takes it.
   const [used] = await withTenant(
     deps.sql,
@@ -414,7 +428,8 @@ export async function aiReply(
   let embeddingTokens = 0;
   let result: ReplyOutcome;
   try {
-    ({ passages, embeddingTokens } = await retrieve(deps, ai, tenantId, customerText));
+    let retrieveMs: number;
+    ({ passages, embeddingTokens, ms: retrieveMs } = await retrieval!);
     result = await decideReply({
       chat: ai.chat,
       profile: profileOf(config),
@@ -423,6 +438,10 @@ export async function aiReply(
       history,
       customerText,
     });
+    deps.log.info(
+      { tenantId, conversationId, retrieve_ms: retrieveMs, model_ms: result.latencyMs },
+      "ai reply timing",
+    );
   } catch (e) {
     const { code, retryable } = errorCode(e);
     if (retryable && !opts.final) throw e;

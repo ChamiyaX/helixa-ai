@@ -2,7 +2,9 @@
  * Central brand configuration. Change the product name, wordmark, support
  * contacts or legal links here — nowhere else.
  *
- * No logo asset has been approved yet, so the UI renders a text wordmark.
+ * The logo (apps/web/public/brand/logo.png, transparent background) sits
+ * beside the product name; apps/web/src/app/icon.png and apple-icon.png are the
+ * browser and home-screen icons.
  */
 export const brand = {
   productName: "Helixa AI",
@@ -10,9 +12,9 @@ export const brand = {
   tagline: "AI-powered WhatsApp customer support for growing businesses",
   description:
     "Connect your existing WhatsApp Business number, train an assistant on your own knowledge, and hand conversations to your team whenever needed.",
-  /** Path to an approved logo in apps/web/public, or null to use the text wordmark. */
-  logoPath: null as string | null,
-  faviconPath: "/favicon.ico",
+  /** Path to the logo in apps/web/public, or null to use the text wordmark. */
+  logoPath: "/brand/logo.png" as string | null,
+  faviconPath: "/icon.png",
   supportEmail: process.env.SUPPORT_EMAIL ?? "",
   legal: {
     privacyUrl: "/legal/privacy",

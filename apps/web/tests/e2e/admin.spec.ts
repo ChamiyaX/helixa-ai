@@ -107,6 +107,14 @@ test("platform admin invoices, records a verified payment, suspends and reactiva
   await expect(invoice).toContainText("LKR 1,250.50");
   await expect(invoice).toContainText("open");
 
+  // The invoice downloads as a PDF.
+  const download = page.waitForEvent("download");
+  await invoice.getByTestId("invoice-pdf").click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^invoice-HX-\d{4}-\d{6}\.pdf$/);
+  const bytes = await (await import("node:fs/promises")).readFile((await file.path())!);
+  expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+
   // Recording a payment needs an explicit check that the money arrived.
   await invoice.getByText("Record payment or void").click();
   const payment = invoice.getByTestId("payment-form");
@@ -148,6 +156,25 @@ test("platform admin invoices, records a verified payment, suspends and reactiva
     await expect(again.getByText("Workspace reactivated.")).toBeVisible();
   }
 
+  // Schedule a deletion (14-day grace), then always cancel it.
+  const del = page.getByTestId("admin-delete-form");
+  await del.getByLabel("Reason (kept in the audit log)").fill("E2E deletion check");
+  await del.getByLabel(`Type ${SLUG} to confirm`).fill("wrong-address");
+  await del.getByRole("button", { name: "Delete workspace" }).click();
+  await expect(del.getByRole("alert")).toContainText("workspace address");
+  // (A submitted form is reset, so fill it again.)
+  await del.getByLabel("Reason (kept in the audit log)").fill("E2E deletion check");
+  await del.getByLabel(`Type ${SLUG} to confirm`).fill(SLUG);
+  await del.getByRole("button", { name: "Delete workspace" }).click();
+  try {
+    await expect(page.getByTestId("admin-deletion")).toBeVisible();
+    await expect(page.getByTestId("admin-tenant-status")).toContainText("suspended");
+  } finally {
+    await page.reload();
+    await page.getByTestId("admin-cancel-deletion-form").getByRole("button").click();
+    await expect(page.getByTestId("admin-tenant-status")).toContainText("active");
+  }
+
   // Every action is in the admin audit log.
   await page.goto("/admin/audit");
   const audit = page.getByTestId("admin-audit");
@@ -156,6 +183,8 @@ test("platform admin invoices, records a verified payment, suspends and reactiva
     "billing.payment_applied",
     "tenant.suspended",
     "tenant.reactivated",
+    "tenant.deletion_requested",
+    "tenant.deletion_canceled",
   ]) {
     await expect(audit.getByText(action).first()).toBeVisible();
   }

@@ -306,6 +306,20 @@ describe("AI replies", () => {
     expect(await aiReply(deps, ai, second.job, { final: false })).toBe("sent");
   });
 
+  it("still answers after an automated welcome message", async () => {
+    await admin`update public.automation_settings
+                   set enabled = true, welcome_enabled = true, out_of_hours_enabled = false
+                 where tenant_id = ${A.tenantId}`;
+    try {
+      const { job } = await customerSays(A, "How much is delivery to Kandy?");
+      expect(await aiReply(deps, ai, job, { final: false })).toBe("sent");
+      const sources = (await state(A, job.conversationId)).messages.map((m) => m.source);
+      expect(sources).toEqual(["system", "ai"]);
+    } finally {
+      await admin`update public.automation_settings set enabled = false where tenant_id = ${A.tenantId}`;
+    }
+  });
+
   it("hands over (sending only the notice) when the knowledge has no answer", async () => {
     const { job } = await customerSays(A, "Do you sell microwave ovens?");
     expect(await aiReply(deps, ai, job, { final: false })).toBe("handover");

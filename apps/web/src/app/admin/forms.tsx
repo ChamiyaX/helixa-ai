@@ -6,6 +6,7 @@ import { FormMessage, SubmitButton, fieldError } from "@/components/shared";
 import {
   cancelTenantDeletionAction,
   createInvoiceAction,
+  deleteTenantAction,
   grantSupportAction,
   recordPaymentAction,
   revokeSupportAction,
@@ -53,6 +54,58 @@ export function CancelTenantDeletionForm({ tenantId }: { tenantId: string }) {
       <FormMessage state={state} />
       <SubmitButton size="sm" pendingText="Canceling…">
         Cancel the deletion
+      </SubmitButton>
+    </form>
+  );
+}
+
+export function DeleteTenantForm({
+  tenantId,
+  slug,
+  scheduled,
+}: {
+  tenantId: string;
+  slug: string;
+  /** A deletion is already scheduled: only "delete now" is offered. */
+  scheduled: boolean;
+}) {
+  const [state, action] = useActionState(deleteTenantAction, null);
+  const [when, setWhen] = useState<"grace" | "now">(scheduled ? "now" : "grace");
+  return (
+    <form action={action} className="space-y-3" data-testid="admin-delete-form">
+      <input type="hidden" name="tenantId" value={tenantId} />
+      <FormMessage state={state} />
+      {scheduled ? (
+        <input type="hidden" name="when" value="now" />
+      ) : (
+        <Field id="del-when" label="When">
+          <Select
+            id="del-when"
+            name="when"
+            value={when}
+            onChange={(e) => setWhen(e.target.value === "now" ? "now" : "grace")}
+          >
+            <option value="grace">In 14 days (can be canceled until then)</option>
+            <option value="now">Now (cannot be undone)</option>
+          </Select>
+        </Field>
+      )}
+      <Field
+        id="del-reason"
+        label="Reason (kept in the audit log)"
+        error={fieldError(state, "reason")}
+      >
+        <Input id="del-reason" name="reason" maxLength={300} required />
+      </Field>
+      <Field
+        id="del-confirm"
+        label={`Type ${slug} to confirm`}
+        error={fieldError(state, "confirm")}
+      >
+        <Input id="del-confirm" name="confirm" autoComplete="off" required />
+      </Field>
+      <SubmitButton variant="destructive" size="sm" pendingText="Deleting…">
+        {when === "now" ? "Delete permanently now" : "Delete workspace"}
       </SubmitButton>
     </form>
   );

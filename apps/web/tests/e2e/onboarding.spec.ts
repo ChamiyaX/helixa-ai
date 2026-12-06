@@ -114,3 +114,17 @@ test("Google sign-in stays hidden and closed until it is configured", async ({ p
     expect(res.status()).toBe(404);
   }
 });
+
+test("the privacy policy and terms are public and linked from sign-up", async ({ page }) => {
+  await page.goto("/sign-up");
+  await page.getByTestId("signup-legal").getByRole("link", { name: "Terms of Service" }).click();
+  await expect(page).toHaveURL(/\/legal\/terms$/);
+  await expect(page.getByTestId("legal-title")).toHaveText("Terms of Service");
+  await page.getByRole("navigation").getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL(/\/legal\/privacy$/);
+  await expect(page.getByTestId("legal-title")).toHaveText("Privacy Policy");
+  await expect(page.getByRole("link", { name: "helacode.lk" }).first()).toHaveAttribute(
+    "href",
+    "https://helacode.lk",
+  );
+});

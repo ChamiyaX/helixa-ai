@@ -217,7 +217,7 @@ export function parseWorkerEnv(source: Record<string, string | undefined>): Work
 const disclosureVersion = z
   .string()
   .regex(/^[A-Za-z0-9._-]{1,32}$/, "letters, digits, dot, dash or underscore (max 32)")
-  .default("2026-12-2");
+  .default("2026-12-3");
 
 /** Web app: whether to show the unofficial option, and which disclosure text version it shows. */
 export const baileysWebEnvSchema = z.object({

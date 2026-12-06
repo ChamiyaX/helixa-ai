@@ -116,6 +116,8 @@ export class OpenAIChat implements ChatProvider {
               schema: req.schema.schema,
               strict: true,
             },
+            // Short answers suit WhatsApp and come back faster (GPT-5 family only).
+            ...(/^gpt-5/.test(this.model) ? { verbosity: "low" } : {}),
           },
           max_output_tokens: req.maxOutputTokens ?? 1200,
           // Customer conversations are not stored at the provider for later retrieval.
