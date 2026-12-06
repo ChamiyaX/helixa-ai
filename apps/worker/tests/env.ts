@@ -52,7 +52,10 @@ export async function freshOwner(label: string) {
     auth: { persistSession: false },
   });
   const email = `itest-${label}-${Date.now()}-${randomBytes(3).toString("hex")}@example.test`;
-  const password = randomBytes(18).toString("base64url");
+  // Random part plus a fixed tail so the password always has a lower-case letter,
+  // an upper-case letter and a digit (Supabase's password policy); random base64url
+  // alone lacks a digit about 1.7% of the time, which made CI flaky.
+  const password = `${randomBytes(18).toString("base64url")}aA1`;
   const { error: e1 } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
   if (e1) throw new Error(e1.message);
   const client = createClient(env.supabaseUrl, env.anonKey, { auth: { persistSession: false } });
