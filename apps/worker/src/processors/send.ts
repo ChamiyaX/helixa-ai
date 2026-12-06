@@ -52,6 +52,22 @@ export async function sendMessage(
          where id = ${job.messageId}`,
     ).then(() => `failed:${code}`);
 
+  // The optional WhatsApp Web (Baileys) provider sends from its own service.
+  // Its messages never reach the Cloud API path below.
+  const [provider] = await withTenant(
+    sql,
+    job.tenantId,
+    (tx) => tx<{ provider: string }[]>`
+      select w.provider from public.messages m
+        join public.conversations c on c.id = m.conversation_id
+        join public.whatsapp_connections w on w.id = c.connection_id
+       where m.id = ${job.messageId}`,
+  );
+  if (provider?.provider === "baileys") {
+    await deps.enqueue.add("baileys.send", job);
+    return "routed:baileys";
+  }
+
   // Claim the message.
   const row = await withTenant(sql, job.tenantId, async (tx) => {
     const [r] = await tx<SendRow[]>`

@@ -179,11 +179,13 @@ export async function aiReply(
         recent: boolean;
         connection_status: string;
         opted_out: boolean;
+        baileys_automation_off: boolean;
       }[]
     >`
       select c.version, c.control_mode, c.status,
              coalesce(c.last_inbound_at > now() - interval '24 hours', false) as recent,
-             w.status as connection_status, ct.opted_out_at is not null as opted_out
+             w.status as connection_status, ct.opted_out_at is not null as opted_out,
+             (w.provider = 'baileys' and not w.automation_enabled) as baileys_automation_off
         from public.conversations c
         join public.whatsapp_connections w on w.id = c.connection_id
         join public.contacts ct on ct.id = c.contact_id
@@ -231,6 +233,8 @@ export async function aiReply(
   if (conv.opted_out) return "skipped:opted_out";
   if (!conv.recent) return "skipped:window_closed";
   if (conv.connection_status !== "connected") return "skipped:not_connected";
+  // Optional WhatsApp Web (Baileys) link: no AI replies unless the owner switched automation on.
+  if (conv.baileys_automation_off) return "skipped:automation_off";
   const latestInbound = state.recent.find((m) => m.direction === "inbound");
   // A newer customer message has its own job: answer the burst once, there.
   if (latestInbound?.id !== messageId || latestInbound.source !== "customer")

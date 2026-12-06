@@ -173,5 +173,34 @@ Scope: the whole repository at this commit, by code reading and automated checks
 - No external penetration test yet; none should be claimed.
 - Platform admins are added by SQL. Their two-step enforcement depends on MFA being enabled in the hosted project (B14).
 
+## 8j. Optional WhatsApp Web (Baileys) provider — 2026-12-06
+An optional, **unofficial and experimental** second provider, off by default
+(`docs/runbooks/baileys-pilot.md`). Baileys is not a Meta API and is not
+approved by Meta; WhatsApp may restrict or ban numbers that use it. Helixa does
+not claim otherwise, and does not try to avoid detection (no proxies or IP
+rotation, no fingerprint changes, no randomised delays, no warm-up, no bulk
+sending, no reconnect loops after WhatsApp ends a link).
+
+**Isolation from the Official Cloud API**
+- Separate process (`dist/baileys/main.js`, compose profile `baileys`, 512 MB / 0.5 CPU, read-only root, no published port; health on 127.0.0.1) and its own queue (`baileys`), which the main worker never consumes.
+- Baileys rows carry no Meta IDs and are never subscribed (`whatsapp_connections_baileys_isolated`), so `app.route_whatsapp` cannot route Cloud webhooks to them; the Cloud sweeper ignores them. Starting a link is refused while a Cloud connection is live (HX040); nothing is switched automatically.
+
+**Consent and access**
+- Owner/admin only (RPCs and `whatsapp.manage`). Two unticked statements (ownership; unofficial with ban risk) stored append-only in `whatsapp_connection_consents` with the disclosure version; every new link needs a new consent.
+- Operator switch in the database (`app.baileys_settings`, not reachable through the API) plus the env flags; a global pilot cap.
+
+**Secrets**
+- The session ("creds") is an `encrypted_credentials` row (kind `baileys_session`) and every signal key is a `baileys_auth_keys` row, each AES-256-GCM encrypted with the KEK and bound to tenant, connection and key id. Users have no access; the worker is tenant-bound by RLS.
+- On disconnect — by the owner, by WhatsApp logging the device out, or by a Cloud signup replacing the row — a trigger deletes the keys and nulls the session ciphertext in the same transaction. Writes take a share lock on the live row, so a closing socket cannot write secrets back.
+- Key rotation covers these secrets (`node dist/reencrypt.js`).
+
+**QR codes:** only in Redis, as a module matrix with a 60-second TTL, deleted when the link opens, fails or is cancelled; returned only to owners/admins through a server action and drawn as SVG in memory. Never in Postgres, URLs, browser storage or logs. *Accepted risk:* Redis AOF may hold an expired code on disk until the next rewrite; codes are single-use and worthless after linking.
+
+**Messaging limits:** replies only (24 h after the customer's last message), text only, no templates/follow-ups (trigger, HX042), opt-outs respected, automation off by default, per-link caps (fail closed with `RATE_LIMITED`), a failure burst pauses automation, bounded reconnects. Logs hold metadata only (integration test checks no `hx1.`, phone numbers or message text).
+
+**Dependencies:** `baileys@7.1.0` and `qrcode@1.5.4` pinned exactly (MIT); `npm audit` 0 vulnerabilities at install. Baileys' own logger is silenced (its debug output can contain message data).
+
+**Not done:** a legal review of using an unofficial client, and an external security test of this provider. Neither should be claimed.
+
 ## 9. Incident response
 See `docs/runbooks/incident-response.md` (alert playbook, security containment, notification, post-mortem), with `rollback.md` and `secret-rotation.md`.

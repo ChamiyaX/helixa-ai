@@ -209,3 +209,61 @@ export function parseWorkerEnv(source: Record<string, string | undefined>): Work
   if (!result.success) throw new EnvValidationError(format(result.error));
   return result.data;
 }
+
+// ---------------------------------------------------------------------------
+// Optional, experimental WhatsApp Web (Baileys) provider. Off unless enabled.
+// Not an official Meta API: see docs/runbooks/baileys-pilot.md.
+// ---------------------------------------------------------------------------
+const disclosureVersion = z
+  .string()
+  .regex(/^[A-Za-z0-9._-]{1,32}$/, "letters, digits, dot, dash or underscore (max 32)")
+  .default("2026-12-1");
+
+/** Web app: whether to show the unofficial option, and which disclosure text version it shows. */
+export const baileysWebEnvSchema = z.object({
+  WHATSAPP_BAILEYS_ENABLED: flag,
+  /** Switch automation on for new Baileys links. Leave false: owners opt in per link. */
+  WHATSAPP_BAILEYS_AUTOMATION_DEFAULT: flag,
+  WHATSAPP_BAILEYS_DISCLOSURE_VERSION: disclosureVersion,
+});
+export type BaileysWebEnv = z.infer<typeof baileysWebEnvSchema>;
+
+export function parseBaileysWebEnv(source: Record<string, string | undefined>): BaileysWebEnv {
+  const result = baileysWebEnvSchema.safeParse(source);
+  if (!result.success) throw new EnvValidationError(format(result.error));
+  return result.data;
+}
+
+/** The separate baileys service process. */
+export const baileysServiceEnvSchema = z.object({
+  APP_ENV: appEnvSchema.default("development"),
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
+  WHATSAPP_BAILEYS_ENABLED: flag,
+  /** Most links this process will hold open (the database enforces its own pilot cap too). */
+  WHATSAPP_BAILEYS_PILOT_LIMIT: z.coerce.number().int().min(0).max(100).default(3),
+  WORKER_DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\/.+/, "must be a postgres:// URL"),
+  REDIS_URL: z.string().regex(/^rediss?:\/\/.+/, "must be a redis:// or rediss:// URL"),
+  ENCRYPTION_KEK_BASE64: z
+    .string()
+    .refine((v) => Buffer.from(v, "base64").length === 32, "must be 32 bytes, base64"),
+  ENCRYPTION_KEK_VERSION: z.coerce.number().int().positive().default(1),
+  ENCRYPTION_KEK_PREVIOUS: z.string().optional().default(""),
+  BAILEYS_HEALTH_PORT: z.coerce.number().int().min(1).max(65535).default(8082),
+  BAILEYS_HEALTH_HOST: z.string().min(1).default("127.0.0.1"),
+  /** Outbound cap per link. Over it, messages fail with RATE_LIMITED (never delayed to look human). */
+  BAILEYS_SEND_PER_MINUTE: z.coerce.number().int().min(1).max(120).default(20),
+  BAILEYS_SEND_PER_DAY: z.coerce.number().int().min(1).max(5000).default(300),
+  /** Reconnect attempts after a dropped link before it is marked connection_lost. */
+  BAILEYS_MAX_RECONNECTS: z.coerce.number().int().min(0).max(10).default(5),
+  /** Send failures within 10 minutes that pause automation on that link. */
+  BAILEYS_ERROR_SPIKE: z.coerce.number().int().min(2).max(100).default(5),
+});
+export type BaileysServiceEnv = z.infer<typeof baileysServiceEnvSchema>;
+
+export function parseBaileysServiceEnv(
+  source: Record<string, string | undefined>,
+): BaileysServiceEnv {
+  const result = baileysServiceEnvSchema.safeParse(source);
+  if (!result.success) throw new EnvValidationError(format(result.error));
+  return result.data;
+}

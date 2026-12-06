@@ -92,7 +92,7 @@ export default async function ConversationPage({
   const { data: conv } = await supabase
     .from("conversations")
     .select(
-      "id, status, control_mode, assigned_user_id, unread_count, last_inbound_at, contact_id, contacts (profile_name, app_contact_name, wa_id, username, bsuid, opted_out_at, in_app_contacts, follow_up_consent_at, marketing_opted_out_at), whatsapp_connections (status, is_mock)",
+      "id, status, control_mode, assigned_user_id, unread_count, last_inbound_at, contact_id, contacts (profile_name, app_contact_name, wa_id, username, bsuid, opted_out_at, in_app_contacts, follow_up_consent_at, marketing_opted_out_at), whatsapp_connections (status, is_mock, provider)",
     )
     .eq("tenant_id", tenant.id)
     .eq("id", conversationId)
@@ -274,6 +274,9 @@ export default async function ConversationPage({
                 {CONVERSATION_STATUS_LABELS[conv.status] ?? conv.status}
               </Badge>
               {conv.whatsapp_connections?.is_mock ? <Badge variant="warning">MOCK</Badge> : null}
+              {conv.whatsapp_connections?.provider === "baileys" ? (
+                <Badge variant="warning">WhatsApp Web · unofficial</Badge>
+              ) : null}
             </div>
           </CardHeader>
           <CardContent className="space-y-4">

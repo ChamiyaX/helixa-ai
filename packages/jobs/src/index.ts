@@ -15,7 +15,13 @@ export const QUEUES = [
   "maintenance",
   "exports",
 ] as const;
-export type QueueName = (typeof QUEUES)[number];
+/**
+ * The optional, experimental WhatsApp Web (Baileys) provider has its own queue,
+ * consumed only by the separate baileys service (never by the main worker, which
+ * runs every queue in QUEUES). The live WhatsApp Web sockets exist only there.
+ */
+export const BAILEYS_QUEUE = "baileys" as const;
+export type QueueName = (typeof QUEUES)[number] | typeof BAILEYS_QUEUE;
 
 export type JobMap = {
   /** Raw, signature-verified webhook body. Stored and split by the worker. */
@@ -58,6 +64,12 @@ export type JobMap = {
   "export.build": { tenantId: string; exportId: string; attempt?: number };
   /** Phase 9: irreversibly delete a workspace whose grace period has ended. */
   "tenant.purge": { tenantId: string };
+  /** Baileys: open the link for a connection the owner just started (QR flow). */
+  "baileys.start": { tenantId: string; connectionId: string };
+  /** Baileys: log the linked device out and drop the socket (secrets are already deleted). */
+  "baileys.stop": { tenantId: string; connectionId: string };
+  /** Baileys: send one queued text message over the linked device. */
+  "baileys.send": { tenantId: string; messageId: string };
 };
 export type JobName = keyof JobMap;
 
@@ -80,6 +92,9 @@ export const QUEUE_FOR: Record<JobName, QueueName> = {
   "maintenance.alerts": "maintenance",
   "export.build": "exports",
   "tenant.purge": "maintenance",
+  "baileys.start": BAILEYS_QUEUE,
+  "baileys.stop": BAILEYS_QUEUE,
+  "baileys.send": BAILEYS_QUEUE,
 };
 
 /** Deterministic job IDs make enqueueing idempotent (duplicates are ignored while queued). */
@@ -116,6 +131,12 @@ export function jobIdFor<K extends JobName>(name: K, data: JobMap[K]): string | 
       return `export-${d.exportId}-a${d.attempt ?? 0}`;
     case "tenant.purge":
       return `purge-${d.tenantId}`;
+    case "baileys.start":
+      return `bstart-${d.connectionId}`;
+    case "baileys.stop":
+      return `bstop-${d.connectionId}`;
+    case "baileys.send":
+      return `bsend-${d.messageId}`;
     default:
       return undefined;
   }
@@ -186,6 +207,21 @@ export const JOB_OPTIONS: Record<JobName, JobsOptions> = {
     removeOnFail: { age: 3600 },
     attempts: 3,
     backoff: { type: "exponential", delay: 60_000 },
+  },
+  // One attempt: a failed link is shown to the owner, who starts again (no retry loops).
+  "baileys.start": { removeOnComplete: true, removeOnFail: { age: 600 }, attempts: 1 },
+  "baileys.stop": {
+    removeOnComplete: true,
+    removeOnFail: { age: 3600 },
+    attempts: 3,
+    backoff: { type: "exponential", delay: 5000 },
+  },
+  // Dropped quickly on failure so the outbound sweeper can queue the message again.
+  "baileys.send": {
+    removeOnComplete: { age: 3600, count: 1000 },
+    removeOnFail: { age: 600 },
+    attempts: 3,
+    backoff: { type: "exponential", delay: 5000 },
   },
 };
 

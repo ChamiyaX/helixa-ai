@@ -9,3 +9,4 @@
 | [restore-drill.md](restore-drill.md) | Backing up, restoring, or running the quarterly drill (record of the 2026-12-05 drill) |
 | [load-test.md](load-test.md) | Measuring webhook and AI queue capacity (results of 2026-12-05) |
 | [data-requests.md](data-requests.md) | Export, workspace deletion, customer erasure, retention |
+| [baileys-pilot.md](baileys-pilot.md) | Running, testing or ending the optional, unofficial WhatsApp Web (Baileys) pilot |

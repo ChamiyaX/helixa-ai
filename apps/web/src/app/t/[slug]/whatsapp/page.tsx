@@ -4,6 +4,7 @@ import { can } from "@helixa/core/rbac";
 import { MOCK_LABEL } from "@helixa/meta/mock";
 import { STATE_INFO, explainReason, type ConnectionState } from "@helixa/meta/state";
 import { getTenantContext } from "@/lib/auth";
+import { baileysEnv } from "@/lib/baileys-env";
 import { metaEnv } from "@/lib/meta-env";
 import { createClient } from "@/lib/supabase/server";
 import { formatDateTime } from "@/lib/utils";
@@ -12,6 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Alert, Badge } from "@/components/ui/feedback";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { buttonVariants } from "@/components/ui/button";
+import { BaileysCard } from "./baileys-card";
 import { EmbeddedSignupButton } from "./embedded-signup";
 import { DisconnectForm, MockConnectForm, SimulateForm } from "./forms";
 
@@ -44,13 +46,19 @@ export default async function WhatsAppPage({ params }: { params: Promise<{ slug:
   const { data: rows, error } = await supabase
     .from("whatsapp_connections")
     .select(
-      "id, status, status_reason, is_mock, messaging_account_id, phone_number_id, business_id, display_phone_number, verified_name, is_on_biz_app, contacts_sync_status, history_sync_status, history_progress, sync_deadline_at, connected_at, last_webhook_at, last_error_code, last_error_message, created_at",
+      "id, provider, baileys_state, baileys_phone, automation_enabled, status, status_reason, is_mock, messaging_account_id, phone_number_id, business_id, display_phone_number, verified_name, is_on_biz_app, contacts_sync_status, history_sync_status, history_progress, sync_deadline_at, connected_at, last_webhook_at, last_error_code, last_error_message, created_at",
     )
     .eq("tenant_id", tenant.id)
     .order("created_at", { ascending: false })
     .limit(5);
   if (error) throw new Error("Failed to load WhatsApp connection.");
-  const conn = rows?.find((r) => r.status !== "disconnected") ?? rows?.[0] ?? null;
+  // The Official Cloud API card shows Cloud API rows only; the optional
+  // WhatsApp Web (Baileys) link has its own card below.
+  const cloudRows = rows?.filter((r) => r.provider === "cloud_api") ?? [];
+  const baileysLive =
+    rows?.find((r) => r.provider === "baileys" && r.status !== "disconnected") ?? null;
+  const benv = baileysEnv();
+  const conn = cloudRows.find((r) => r.status !== "disconnected") ?? cloudRows[0] ?? null;
   const live = conn && conn.status !== "disconnected" ? conn : null;
   const state: ConnectionState = conn ? (conn.status as ConnectionState) : "not_connected";
   const info = STATE_INFO[state];
@@ -66,7 +74,11 @@ export default async function WhatsAppPage({ params }: { params: Promise<{ slug:
     : { data: [] };
 
   const canStartSignup =
-    canManage && tenant.status === "active" && state !== "connected" && state !== "onboarding";
+    canManage &&
+    tenant.status === "active" &&
+    state !== "connected" &&
+    state !== "onboarding" &&
+    !baileysLive;
   const waiting = state === "onboarding" || conn?.status_reason === "SYNC_PENDING";
 
   return (
@@ -148,6 +160,12 @@ export default async function WhatsAppPage({ params }: { params: Promise<{ slug:
             </Alert>
           ) : null}
 
+          {baileysLive && !live ? (
+            <p className="text-sm text-muted-foreground">
+              A WhatsApp Web link is active or being set up. Disconnect it first to connect with the
+              Official WhatsApp Cloud API; connections are never switched automatically.
+            </p>
+          ) : null}
           {canStartSignup ? (
             env.META_USE_MOCK ? (
               <MockConnectForm slug={tenant.slug} />
@@ -170,6 +188,21 @@ export default async function WhatsAppPage({ params }: { params: Promise<{ slug:
           ) : null}
         </CardContent>
       </Card>
+
+      {benv.WHATSAPP_BAILEYS_ENABLED || baileysLive ? (
+        <>
+          {baileysLive?.baileys_state === "reconnecting" ? <AutoRefresh seconds={5} /> : null}
+          <BaileysCard
+            slug={tenant.slug}
+            canManage={canManage}
+            enabled={benv.WHATSAPP_BAILEYS_ENABLED}
+            version={benv.WHATSAPP_BAILEYS_DISCLOSURE_VERSION}
+            row={baileysLive}
+            otherLive={Boolean(live)}
+            workspaceActive={tenant.status === "active"}
+          />
+        </>
+      ) : null}
 
       {state !== "connected" ? (
         <Card>
@@ -250,8 +283,8 @@ export default async function WhatsAppPage({ params }: { params: Promise<{ slug:
           </CardHeader>
           <CardContent className="space-y-4">
             <dl className="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-3">
-              <Detail label="Messaging account ID" value={conn.messaging_account_id} mono />
-              <Detail label="Phone number ID" value={conn.phone_number_id} mono />
+              <Detail label="Messaging account ID" value={conn.messaging_account_id ?? "—"} mono />
+              <Detail label="Phone number ID" value={conn.phone_number_id ?? "—"} mono />
               <Detail label="Business ID" value={conn.business_id ?? "—"} mono />
             </dl>
             {events && events.length > 0 ? (

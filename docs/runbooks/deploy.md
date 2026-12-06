@@ -35,7 +35,7 @@ Move the images to the VPS through a private registry (`docker push`), or with `
 
 ## C. Release (every deploy)
 1. **Check CI is green** for the commit, including the image job.
-2. **Migrations first**, and only backward-compatible ones (expand → migrate → contract), so the running version keeps working: `npx supabase link --project-ref <ref> && npx supabase db push`. Staging first, then production.
+2. **Migrations first**, and only backward-compatible ones (expand → migrate → contract), so the running version keeps working: `npx supabase link --project-ref <ref> && npx supabase db push --remote` (without `--remote` the CLI targets the local stack). Staging first, then production.
 3. Record the current tags for rollback: `grep IMAGE /opt/helixa/stack.env >> /opt/helixa/releases.log`.
 4. Set the new `WEB_IMAGE` and `WORKER_IMAGE` in `stack.env`.
 5. `cd /opt/helixa && docker compose -f docker-compose.prod.yml --env-file stack.env up -d`.

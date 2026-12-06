@@ -187,3 +187,12 @@ The test console calls `ai.test` through `runJobAndWait` (BullMQ QueueEvents, 60
    - `node dist/reencrypt.js` (worker image) re-encrypts tokens after a KEK rotation.
    - `scripts/load/webhook-burst.ts` is the load test.
    - `scripts/drill/restore-drill.sh` is the backup and restore drill.
+
+## 16. Optional WhatsApp Web (Baileys) provider — experimental
+Off by default and unofficial (not a Meta API); see `docs/runbooks/baileys-pilot.md` and `docs/security.md` §8j.
+1. **Data:** `whatsapp_connections.provider` (`cloud_api` default | `baileys`), `baileys_state` (disconnected, awaiting_consent, initializing, qr_ready, connecting, connected, reconnecting, logged_out, connection_lost, failed, disconnecting) mapped onto the existing `status` by `app.baileys_status_for`; `automation_enabled`; `whatsapp_connection_consents`, `whatsapp_connection_events`, `baileys_auth_keys`; `contacts.wa_lid`. Migration `20261211100000_baileys_provider.sql`.
+2. **Process:** `apps/worker/src/baileys/` builds to `dist/baileys/main.js` (same image as the worker, separate container). `BaileysManager` holds one `BaileysSession` per link (Redis lock per connection; single instance), stores auth state encrypted in Postgres (`auth-state.ts`), writes QR matrices to Redis, and reconciles with the database every 30 s (resume after restart, log out links disconnected by the owner or replaced by a Cloud signup, close stale QR flows).
+3. **Inbound:** live one-to-one messages only (`messages.upsert` type `notify`; groups, broadcasts, status and channels ignored; no history import) are mapped (`mapping.ts`) to the same `NormalizedEvent`s and `applyEvent` used for Cloud webhooks, then `automation.inbound` is queued. Delivery receipts map to `applyStatus`.
+4. **Outbound:** messages are created by the existing RPCs/automation; the main worker's `message.send` sees `provider = 'baileys'` and queues `baileys.send` instead of calling the Graph API. The Baileys service checks the rules (text only, 24 h, automation, opt-out, caps), stores the WhatsApp message ID, then sends — so its own echo is a duplicate and never hands over the conversation.
+5. **Web:** the WhatsApp page keeps the Cloud API card unchanged (Cloud rows only) and adds a separate "WhatsApp Web link" card when `WHATSAPP_BAILEYS_ENABLED` is on (or a link is live): disclosure + consent, QR polling (`baileysStatusAction`, 2 s), automation toggle, reconnect, disconnect.
+

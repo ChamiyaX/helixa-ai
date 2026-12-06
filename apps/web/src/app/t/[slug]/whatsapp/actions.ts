@@ -192,9 +192,15 @@ export async function simulateWebhookAction(_prev: State, formData: FormData): P
     .from("whatsapp_connections")
     .select("messaging_account_id, phone_number_id, is_mock, status")
     .eq("tenant_id", auth.ctx.tenant.id)
+    .eq("provider", "cloud_api")
     .neq("status", "disconnected")
     .maybeSingle();
-  if (!conn?.is_mock || conn.status === "onboarding") {
+  if (
+    !conn?.is_mock ||
+    conn.status === "onboarding" ||
+    !conn.messaging_account_id ||
+    !conn.phone_number_id
+  ) {
     return { ok: false, error: "Connect the mock WhatsApp number first." };
   }
 

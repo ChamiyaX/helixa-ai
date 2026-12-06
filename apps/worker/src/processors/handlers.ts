@@ -16,17 +16,20 @@ const preview = (text: string | null, type: string) =>
 export async function upsertContact(
   tx: Tx,
   tenantId: string,
-  ref: UserRef,
+  // waLid: WhatsApp LID, reported only by the optional Baileys provider (null for Cloud API).
+  ref: UserRef & { waLid?: string | null },
   source: "inbound" | "echo" | "history" | "app_sync",
   seenAt: Date | null,
 ): Promise<string> {
   const waId = ref.waId && /^[0-9]{5,20}$/.test(ref.waId) ? ref.waId : null;
   const bsuid = ref.bsuid?.slice(0, 64) ?? null;
+  const waLid = ref.waLid && /^[0-9]{5,24}$/.test(ref.waLid) ? ref.waLid : null;
   const seen = seenAt ?? new Date();
   const [existing] = await tx<{ id: string }[]>`
     select id from public.contacts
     where tenant_id = ${tenantId}
-      and ((${bsuid}::text is not null and bsuid = ${bsuid}) or (${waId}::text is not null and wa_id = ${waId}))
+      and ((${bsuid}::text is not null and bsuid = ${bsuid}) or (${waId}::text is not null and wa_id = ${waId})
+        or (${waLid}::text is not null and wa_lid = ${waLid}))
     order by (bsuid is not distinct from ${bsuid}) desc
     limit 1
   `;
@@ -39,6 +42,10 @@ export async function upsertContact(
           when c.wa_id is null and ${waId}::text is not null and not exists (
             select 1 from public.contacts o where o.tenant_id = c.tenant_id and o.wa_id = ${waId})
           then ${waId} else c.wa_id end,
+        wa_lid = case
+          when c.wa_lid is null and ${waLid}::text is not null and not exists (
+            select 1 from public.contacts o where o.tenant_id = c.tenant_id and o.wa_lid = ${waLid})
+          then ${waLid} else c.wa_lid end,
         profile_name = coalesce(${ref.name?.slice(0, 200) ?? null}, c.profile_name),
         username = coalesce(${ref.username?.slice(0, 100) ?? null}, c.username),
         last_seen_at = greatest(c.last_seen_at, ${seen})
@@ -47,8 +54,8 @@ export async function upsertContact(
     return existing.id;
   }
   const [row] = await tx<{ id: string }[]>`
-    insert into public.contacts (tenant_id, bsuid, wa_id, profile_name, username, source, first_seen_at, last_seen_at)
-    values (${tenantId}, ${bsuid}, ${waId}, ${ref.name?.slice(0, 200) ?? null},
+    insert into public.contacts (tenant_id, bsuid, wa_id, wa_lid, profile_name, username, source, first_seen_at, last_seen_at)
+    values (${tenantId}, ${bsuid}, ${waId}, ${waLid}, ${ref.name?.slice(0, 200) ?? null},
             ${ref.username?.slice(0, 100) ?? null}, ${source}, ${seen}, ${seen})
     returning id
   `;

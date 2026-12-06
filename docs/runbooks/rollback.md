@@ -12,7 +12,7 @@
 This works because every migration is backward-compatible (expand → migrate → contract, `deploy.md` C2). The previous release runs fine on the newer schema.
 
 ## 2. When the migration itself is the problem
-- **Do not** edit or revert applied migrations. Write a **forward-fix migration** (for example, re-create a dropped function, or relax a new constraint), test it locally with `npx supabase db reset && npm run db:test`, then `npx supabase db push`.
+- **Do not** edit or revert applied migrations. Write a **forward-fix migration** (for example, re-create a dropped function, or relax a new constraint), test it locally with `npx supabase db reset && npm run db:test`, then `npx supabase db push --remote`.
 - If the migration damaged data (wrong `update`/`delete`), stop the worker first so nothing builds on the bad data (`docker compose … stop worker`). Then decide:
   - **Small and known damage:** repair with a forward-fix migration or a reviewed SQL script.
   - **Wide damage:** restore with Supabase **PITR** to just before the release (Dashboard → Database → Backups). This rolls back *all* writes since then, including customer messages received meanwhile. Meta does not resend those. Last resort only; see `restore-drill.md`.
@@ -23,6 +23,9 @@ This works because every migration is backward-compatible (expand → migrate �
 
 ## 4. Configuration rollback
 Env changes (`web.env`, `worker.env`) are rolled back by restoring the previous file from the secret manager and running `up -d`. Keep the previous version of each env file in the secret manager's history.
+
+## 4a. Optional WhatsApp Web (Baileys) provider
+Turning it off never affects the Official Cloud API. Follow `baileys-pilot.md` §5: database switch off, web flag off, stop the `baileys` service, and disconnect live links (secrets are destroyed by trigger). A release that added Baileys jobs leaves them only in the `baileys` queue, which the main worker does not read.
 
 ## 5. After a rollback
 - Post-mortem within 2 working days: what broke, why tests did not catch it, and which test now does.

@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./rate-limit": "./src/rate-limit.ts"
+    "./rate-limit": "./src/rate-limit.ts",
+    "./baileys-qr": "./src/baileys-qr.ts"
   },
   "scripts": {
     "lint": "eslint .",

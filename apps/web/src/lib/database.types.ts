@@ -320,6 +320,45 @@ export type Database = {
           },
         ];
       };
+      baileys_auth_keys: {
+        Row: {
+          category: string;
+          ciphertext: string;
+          connection_id: string;
+          key_id: string;
+          key_version: number;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          category: string;
+          ciphertext: string;
+          connection_id: string;
+          key_id: string;
+          key_version: number;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          category?: string;
+          ciphertext?: string;
+          connection_id?: string;
+          key_id?: string;
+          key_version?: number;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "baileys_auth_keys_tenant_id_connection_id_fkey";
+            columns: ["tenant_id", "connection_id"];
+            isOneToOne: false;
+            referencedRelation: "whatsapp_connections";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
       billing_invoices: {
         Row: {
           amount_minor: number;
@@ -478,6 +517,7 @@ export type Database = {
           updated_at: string;
           username: string | null;
           wa_id: string | null;
+          wa_lid: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -497,6 +537,7 @@ export type Database = {
           updated_at?: string;
           username?: string | null;
           wa_id?: string | null;
+          wa_lid?: string | null;
         };
         Update: {
           app_contact_name?: string | null;
@@ -515,6 +556,7 @@ export type Database = {
           updated_at?: string;
           username?: string | null;
           wa_id?: string | null;
+          wa_lid?: string | null;
         };
         Relationships: [
           {
@@ -2052,10 +2094,101 @@ export type Database = {
           },
         ];
       };
+      whatsapp_connection_consents: {
+        Row: {
+          created_at: string;
+          disclosure_version: string;
+          id: string;
+          ownership_confirmed: boolean;
+          provider: string;
+          risk_acknowledged: boolean;
+          tenant_id: string;
+          user_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          disclosure_version: string;
+          id?: string;
+          ownership_confirmed: boolean;
+          provider: string;
+          risk_acknowledged: boolean;
+          tenant_id: string;
+          user_id?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          disclosure_version?: string;
+          id?: string;
+          ownership_confirmed?: boolean;
+          provider?: string;
+          risk_acknowledged?: boolean;
+          tenant_id?: string;
+          user_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_connection_consents_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      whatsapp_connection_events: {
+        Row: {
+          actor_user_id: string | null;
+          connection_id: string;
+          created_at: string;
+          from_state: string | null;
+          id: string;
+          kind: string;
+          reason: string | null;
+          tenant_id: string;
+          to_state: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor_user_id?: string | null;
+          connection_id: string;
+          created_at?: string;
+          from_state?: string | null;
+          id?: string;
+          kind: string;
+          reason?: string | null;
+          tenant_id: string;
+          to_state?: string | null;
+        };
+        Update: {
+          actor_user_id?: string | null;
+          connection_id?: string;
+          created_at?: string;
+          from_state?: string | null;
+          id?: string;
+          kind?: string;
+          reason?: string | null;
+          tenant_id?: string;
+          to_state?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_connection_events_tenant_id_connection_id_fkey";
+            columns: ["tenant_id", "connection_id"];
+            isOneToOne: false;
+            referencedRelation: "whatsapp_connections";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
       whatsapp_connections: {
         Row: {
+          automation_enabled: boolean;
+          baileys_phone: string | null;
+          baileys_state: string | null;
           business_id: string | null;
           connected_at: string | null;
+          consent_id: string | null;
           contacts_sync_status: string;
           created_at: string;
           created_by: string | null;
@@ -2069,9 +2202,10 @@ export type Database = {
           last_error_code: string | null;
           last_error_message: string | null;
           last_webhook_at: string | null;
-          messaging_account_id: string;
-          phone_number_id: string;
+          messaging_account_id: string | null;
+          phone_number_id: string | null;
           platform_type: string | null;
+          provider: string;
           status: Database["public"]["Enums"]["whatsapp_connection_status"];
           status_reason: string | null;
           subscribed_at: string | null;
@@ -2083,8 +2217,12 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          automation_enabled?: boolean;
+          baileys_phone?: string | null;
+          baileys_state?: string | null;
           business_id?: string | null;
           connected_at?: string | null;
+          consent_id?: string | null;
           contacts_sync_status?: string;
           created_at?: string;
           created_by?: string | null;
@@ -2098,9 +2236,10 @@ export type Database = {
           last_error_code?: string | null;
           last_error_message?: string | null;
           last_webhook_at?: string | null;
-          messaging_account_id: string;
-          phone_number_id: string;
+          messaging_account_id?: string | null;
+          phone_number_id?: string | null;
           platform_type?: string | null;
+          provider?: string;
           status?: Database["public"]["Enums"]["whatsapp_connection_status"];
           status_reason?: string | null;
           subscribed_at?: string | null;
@@ -2111,8 +2250,12 @@ export type Database = {
           waac_id?: string | null;
         };
         Update: {
+          automation_enabled?: boolean;
+          baileys_phone?: string | null;
+          baileys_state?: string | null;
           business_id?: string | null;
           connected_at?: string | null;
+          consent_id?: string | null;
           contacts_sync_status?: string;
           created_at?: string;
           created_by?: string | null;
@@ -2126,9 +2269,10 @@ export type Database = {
           last_error_code?: string | null;
           last_error_message?: string | null;
           last_webhook_at?: string | null;
-          messaging_account_id?: string;
-          phone_number_id?: string;
+          messaging_account_id?: string | null;
+          phone_number_id?: string | null;
           platform_type?: string | null;
+          provider?: string;
           status?: Database["public"]["Enums"]["whatsapp_connection_status"];
           status_reason?: string | null;
           subscribed_at?: string | null;
@@ -2139,6 +2283,13 @@ export type Database = {
           waac_id?: string | null;
         };
         Relationships: [
+          {
+            foreignKeyName: "whatsapp_connections_consent_fk";
+            columns: ["tenant_id", "consent_id"];
+            isOneToOne: false;
+            referencedRelation: "whatsapp_connection_consents";
+            referencedColumns: ["tenant_id", "id"];
+          },
           {
             foreignKeyName: "whatsapp_connections_tenant_id_fkey";
             columns: ["tenant_id"];
@@ -2397,6 +2548,7 @@ export type Database = {
         Args: { p_object_path: string; p_tenant: string };
         Returns: undefined;
       };
+      disconnect_baileys: { Args: { p_tenant: string }; Returns: string };
       disconnect_whatsapp: { Args: { p_tenant: string }; Returns: string };
       erase_contact: { Args: { p_contact: string; p_tenant: string }; Returns: undefined };
       get_invitation: { Args: { p_token: string }; Returns: Json };
@@ -2446,6 +2598,7 @@ export type Database = {
         Returns: string[];
       };
       send_text_message: { Args: { p_body: string; p_conversation: string }; Returns: string };
+      set_baileys_automation: { Args: { p_enabled: boolean; p_tenant: string }; Returns: boolean };
       set_conversation_status: {
         Args: { p_conversation: string; p_status: string };
         Returns: undefined;
@@ -2454,6 +2607,15 @@ export type Database = {
       set_subscription_cancellation: {
         Args: { p_cancel: boolean; p_tenant: string };
         Returns: undefined;
+      };
+      start_baileys_connection: {
+        Args: {
+          p_disclosure_version: string;
+          p_ownership_confirmed: boolean;
+          p_risk_acknowledged: boolean;
+          p_tenant: string;
+        };
+        Returns: string;
       };
       start_whatsapp_signup: { Args: { p_tenant: string }; Returns: string };
       take_over_conversation: { Args: { p_conversation: string }; Returns: number };

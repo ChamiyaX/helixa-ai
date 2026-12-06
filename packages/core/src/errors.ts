@@ -51,6 +51,12 @@ const SAFE_MESSAGES: Record<string, string> = {
     "An export is already being prepared, or today's limit of 3 exports is reached. Try again later.",
   HX036: "Type the workspace address exactly as shown to confirm.",
   HX037: "No deletion is scheduled for this workspace.",
+  HX038: "The unofficial WhatsApp Web connection is not available.",
+  HX039: "Tick both statements to continue.",
+  HX040:
+    "Another WhatsApp connection is active or being set up. Disconnect it first; connections are never switched automatically.",
+  HX041: "The unofficial connection pilot is full. Please use the Official WhatsApp Cloud API.",
+  HX042: "Follow-ups and templates are not available on the unofficial WhatsApp Web connection.",
   "22023": "Please check the details you entered.",
 };
 

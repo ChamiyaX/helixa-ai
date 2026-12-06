@@ -59,7 +59,7 @@ WhatsApp in development uses the labelled **local mock**: connect a mock number 
 - Locally, `platform@helixa.test` (password as the other seeded logins) has a seeded authenticator with the public test key `JBSWY3DPEHPK3PXPHELIXALOCALTEST2` (add it to an authenticator app, or compute the code as `apps/web/tests/e2e/totp.ts` does). Never in hosted projects.
 
 ### Hosted Supabase project checklist (staging/production)
-- Apply migrations: `npx supabase link --project-ref <ref>` then `npx supabase db push`.
+- Apply migrations: `npx supabase link --project-ref <ref>` then `npx supabase db push --remote` (without `--remote` the CLI targets the local stack). Check with `npx supabase migration list --remote`.
 - **Auth → URL configuration:** Site URL = the app URL; Redirect URLs = `https://<app-domain>/**`.
 - **Auth → Email templates:** copy `supabase/templates/confirmation.html`, `recovery.html` and `email_change.html` into the project. The app relies on their `/auth/confirm?token_hash=…` links.
 - **Auth settings:** confirm email = on; minimum password length 10 with lower/upper/digits; secure password change = on; TOTP MFA enabled; custom SMTP configured.
@@ -92,7 +92,7 @@ worker ──► OpenAI / graph.facebook.com (egress)
 ## 4. Release process
 1. CI on every PR: lint, typecheck, unit, pgTAP, Playwright smoke, `npm audit`.
 2. Merge to `main` → build images → deploy to **staging** → run smoke tests.
-3. Migrations: `supabase db push` against staging, then production. Migrations must be backward-compatible (expand → migrate → contract) so the previous release keeps working.
+3. Migrations: `npx supabase db push --remote` against staging, then production. Migrations must be backward-compatible (expand → migrate → contract) so the previous release keeps working.
 4. Promote the same image tag to production. Health checks gate traffic.
 5. **Rollback:** redeploy the previous image tag. Database rollbacks use forward-fix migrations; PITR is for disasters only.
 
@@ -106,3 +106,6 @@ worker ──► OpenAI / graph.facebook.com (egress)
 - **Alerts (built in Phase 9):** the worker evaluates signals every 5 minutes and keeps one open row per problem in `system_alerts`, shown on the `/admin` overview, with optional notifications to `ALERT_WEBHOOK_URL`. Covered: stuck outbound messages, webhook backlog and failures, connection permission issues, the 24-hour sync deadline, AI error rate, queue backlogs and failed jobs, Redis unreachable, stuck exports, overdue deletions. The playbook is `docs/runbooks/incident-response.md`.
 - **Dashboards:** the `/admin` overview (health, alerts, queue counts, counts by state), `/admin/usage` and `/admin/webhooks`. No external metrics stack yet. Logs are JSON on stdout (Docker `json-file`, rotated at 5 × 20 MB per container); shipping them to a log store is still open (Grafana Loki, Better Stack or similar).
 - Not alerted yet: TLS certificate expiry (Caddy renews automatically; add an external check) and Meta 4xx/5xx rates beyond what stuck or failed jobs show.
+
+## 7. Optional WhatsApp Web (Baileys) service
+Off by default and **unofficial** (not a Meta API; numbers may be banned). The `baileys` service in `deploy/docker-compose.prod.yml` only starts with `--profile baileys`, uses the worker image (`node dist/baileys/main.js`), publishes no ports and is limited to 512 MB. It needs the database switch (`app.baileys_settings`), `deploy/baileys.env` (from `baileys.env.example`) and the `WHATSAPP_BAILEYS_*` lines in `web.env`. Existing env files are only appended to. Run exactly one instance. Enabling, the pilot checklist and turning it off are in `docs/runbooks/baileys-pilot.md`.

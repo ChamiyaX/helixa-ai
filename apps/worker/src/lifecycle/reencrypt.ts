@@ -6,6 +6,7 @@
 import { reencrypt, type Keyring } from "@helixa/crypto";
 import { withTenant, type Sql } from "../db";
 import { safeError, tokenContext } from "../deps";
+import { keyContext, sessionContext } from "../baileys/contexts";
 
 export type ReencryptResult = { reencrypted: number; failed: number; remaining: number };
 
@@ -53,7 +54,77 @@ export async function reencryptCredentials(
     }
   }
 
+  // Optional Baileys links: their session and signal keys, one connection at a time.
+  const baileys = await reencryptBaileysSecrets(sql, keyring, log);
+  reencrypted += baileys.reencrypted;
+
   const [left] = await sql<{ n: number }[]>`
     select count(*)::int as n from app.credentials_to_reencrypt(${active}, 1000)`;
-  return { reencrypted, failed: failedIds.size, remaining: left?.n ?? 0 };
+  return {
+    reencrypted,
+    failed: failedIds.size + baileys.failed,
+    remaining: (left?.n ?? 0) + baileys.remaining,
+  };
+}
+
+async function reencryptBaileysSecrets(
+  sql: Sql,
+  keyring: Keyring,
+  log: { warn: (o: object, m: string) => void },
+): Promise<ReencryptResult> {
+  const active = keyring.activeVersion;
+  const todo = await sql<{ tenant_id: string; connection_id: string }[]>`
+    select * from app.baileys_secrets_to_reencrypt(${active})`;
+  let reencrypted = 0;
+  let failed = 0;
+  for (const c of todo) {
+    try {
+      reencrypted += await withTenant(sql, c.tenant_id, async (tx) => {
+        // Same lock as the session store: never races a disconnect.
+        const [live] = await tx`
+          select id from public.whatsapp_connections
+           where id = ${c.connection_id} and status <> 'disconnected' for share`;
+        if (!live) return 0;
+        let n = 0;
+        const creds = await tx<{ id: string; ciphertext: string }[]>`
+          select id, ciphertext from public.encrypted_credentials
+           where connection_id = ${c.connection_id} and kind = 'baileys_session'
+             and revoked_at is null and ciphertext is not null and key_version <> ${active}`;
+        for (const k of creds) {
+          const next = reencrypt(
+            keyring,
+            k.ciphertext,
+            sessionContext(c.tenant_id, c.connection_id),
+          );
+          await tx`update public.encrypted_credentials set ciphertext = ${next}, key_version = ${active}
+                    where id = ${k.id}`;
+          n++;
+        }
+        const keys = await tx<{ category: string; key_id: string; ciphertext: string }[]>`
+          select category, key_id, ciphertext from public.baileys_auth_keys
+           where connection_id = ${c.connection_id} and key_version <> ${active}`;
+        for (const k of keys) {
+          const next = reencrypt(
+            keyring,
+            k.ciphertext,
+            keyContext(c.tenant_id, c.connection_id, k.category, k.key_id),
+          );
+          await tx`update public.baileys_auth_keys set ciphertext = ${next}, key_version = ${active}
+                    where connection_id = ${c.connection_id} and category = ${k.category}
+                      and key_id = ${k.key_id}`;
+          n++;
+        }
+        return n;
+      });
+    } catch (e) {
+      failed++;
+      log.warn(
+        { connectionId: c.connection_id, err: safeError(e) },
+        "baileys re-encryption failed",
+      );
+    }
+  }
+  const [left] = await sql<{ n: number }[]>`
+    select count(*)::int as n from app.baileys_secrets_to_reencrypt(${active})`;
+  return { reencrypted, failed, remaining: left?.n ?? 0 };
 }
