@@ -2,7 +2,7 @@ import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { safeRedirectPath } from "@helixa/core/redirect";
 import { createClient } from "@/lib/supabase/server";
-import { publicEnv } from "@/lib/env";
+import { appUrl, publicEnv } from "@/lib/env";
 
 const ALLOWED_TYPES: readonly EmailOtpType[] = [
   "email",
@@ -36,11 +36,8 @@ export async function GET(request: NextRequest) {
     const supabase = await createClient();
     const { error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
     if (!error) {
-      return NextResponse.redirect(
-        new URL(type === "recovery" ? "/reset-password" : next, request.url),
-        303,
-      );
+      return NextResponse.redirect(appUrl(type === "recovery" ? "/reset-password" : next), 303);
     }
   }
-  return NextResponse.redirect(new URL("/sign-in?error=link", request.url), 303);
+  return NextResponse.redirect(appUrl("/sign-in?error=link"), 303);
 }

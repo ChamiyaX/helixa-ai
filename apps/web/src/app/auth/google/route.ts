@@ -15,10 +15,7 @@ export async function GET(request: NextRequest) {
   if (!googleSignInEnabled()) return new NextResponse(null, { status: 404 });
   const next = safeRedirectPath(request.nextUrl.searchParams.get("next"));
   const back = (error: string) =>
-    NextResponse.redirect(
-      new URL(`/sign-in?error=${error}&next=${encodeURIComponent(next)}`, request.url),
-      303,
-    );
+    NextResponse.redirect(appUrl(`/sign-in?error=${error}&next=${encodeURIComponent(next)}`), 303);
 
   if (await rateLimited([{ rule: RATE_RULES.oauthStartIp, id: await clientIp() }])) {
     return back("too_many");

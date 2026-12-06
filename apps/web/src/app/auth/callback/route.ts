@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { safeRedirectPath } from "@helixa/core/redirect";
 import { googleSignInEnabled } from "@/lib/google-auth";
 import { OAUTH_NEXT_COOKIE } from "@/lib/oauth";
+import { appUrl } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const next = safeRedirectPath(request.cookies.get(OAUTH_NEXT_COOKIE)?.value);
   const done = (path: string) => {
-    const res = NextResponse.redirect(new URL(path, request.url), 303);
+    const res = NextResponse.redirect(appUrl(path), 303);
     res.cookies.set({ name: OAUTH_NEXT_COOKIE, value: "", path: "/auth", maxAge: 0 });
     return res;
   };
