@@ -115,6 +115,10 @@ async function workspace(label: string): Promise<Workspace> {
       { final: false },
     ),
   ).toBe("connected");
+  // New workspaces start with automation and the assistant on; these tests turn
+  // them on themselves so each case is explicit.
+  await admin`update public.automation_settings set enabled = false where tenant_id = ${tenantId}`;
+  await admin`update public.assistant_configurations set enabled = false where tenant_id = ${tenantId}`;
   return { client, tenantId, accountId: ids.accountId, phoneNumberId: ids.phoneNumberId };
 }
 
@@ -250,7 +254,7 @@ afterAll(async () => {
 });
 
 describe("AI replies", () => {
-  it("does nothing while the assistant is off (the default)", async () => {
+  it("does nothing while the assistant is off", async () => {
     const { job } = await customerSays(A, "How much is delivery to Kandy?");
     expect(await aiReply(deps, ai, job, { final: false })).toBe("skipped:disabled");
     const s = await state(A, job.conversationId);

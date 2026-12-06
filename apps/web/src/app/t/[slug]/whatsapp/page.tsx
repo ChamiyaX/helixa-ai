@@ -81,24 +81,26 @@ export default async function WhatsAppPage({ params }: { params: Promise<{ slug:
     !baileysLive;
   const waiting = state === "onboarding" || conn?.status_reason === "SYNC_PENDING";
 
-  return (
+  const baileysOption = benv.WHATSAPP_BAILEYS_ENABLED || Boolean(baileysLive);
+  // The QR link comes first unless an Official API connection is live or being set up.
+  const cloudFirst = !baileysOption || Boolean(live);
+  const baileysCard =
+    baileysOption && (!live || baileysLive) ? (
+      <>
+        {baileysLive?.baileys_state === "reconnecting" ? <AutoRefresh seconds={5} /> : null}
+        <BaileysCard
+          slug={tenant.slug}
+          canManage={canManage}
+          enabled={benv.WHATSAPP_BAILEYS_ENABLED}
+          version={benv.WHATSAPP_BAILEYS_DISCLOSURE_VERSION}
+          row={baileysLive}
+          otherLive={Boolean(live)}
+          workspaceActive={tenant.status === "active"}
+        />
+      </>
+    ) : null;
+  const cloud = (
     <>
-      {waiting ? <AutoRefresh seconds={3} /> : null}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">WhatsApp</h1>
-          <p className="text-sm text-muted-foreground">
-            Connect your existing WhatsApp Business App number. You keep using the app on your
-            phone.
-          </p>
-        </div>
-        {env.META_USE_MOCK ? (
-          <Badge variant="warning" className="text-sm">
-            {MOCK_LABEL}
-          </Badge>
-        ) : null}
-      </div>
-
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center gap-2">
@@ -188,21 +190,6 @@ export default async function WhatsAppPage({ params }: { params: Promise<{ slug:
           ) : null}
         </CardContent>
       </Card>
-
-      {benv.WHATSAPP_BAILEYS_ENABLED || baileysLive ? (
-        <>
-          {baileysLive?.baileys_state === "reconnecting" ? <AutoRefresh seconds={5} /> : null}
-          <BaileysCard
-            slug={tenant.slug}
-            canManage={canManage}
-            enabled={benv.WHATSAPP_BAILEYS_ENABLED}
-            version={benv.WHATSAPP_BAILEYS_DISCLOSURE_VERSION}
-            row={baileysLive}
-            otherLive={Boolean(live)}
-            workspaceActive={tenant.status === "active"}
-          />
-        </>
-      ) : null}
 
       {state !== "connected" ? (
         <Card>
@@ -334,6 +321,47 @@ export default async function WhatsAppPage({ params }: { params: Promise<{ slug:
           </CardContent>
         </Card>
       ) : null}
+    </>
+  );
+
+  return (
+    <>
+      {waiting ? <AutoRefresh seconds={3} /> : null}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">WhatsApp</h1>
+          <p className="text-sm text-muted-foreground">
+            Connect your WhatsApp number to reply to customers from Helixa.
+          </p>
+        </div>
+        {env.META_USE_MOCK ? (
+          <Badge variant="warning" className="text-sm">
+            {MOCK_LABEL}
+          </Badge>
+        ) : null}
+      </div>
+
+      {cloudFirst ? (
+        <>
+          {cloud}
+          {baileysCard}
+        </>
+      ) : (
+        <>
+          {baileysCard}
+          {baileysLive ? null : (
+            <details className="group rounded-lg border border-border" data-testid="cloud-option">
+              <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+                Other option: Official WhatsApp Business API
+                <span className="block text-xs font-normal text-muted-foreground">
+                  Meta&apos;s business service. Needs a Facebook login and a Meta Business account.
+                </span>
+              </summary>
+              <div className="space-y-6 border-t border-border p-3 sm:p-4">{cloud}</div>
+            </details>
+          )}
+        </>
+      )}
     </>
   );
 }

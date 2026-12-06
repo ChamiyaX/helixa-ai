@@ -102,7 +102,8 @@ test("owner tests the assistant, turns it on, and it answers (or hands over) in 
   await page.getByRole("button", { name: "Ask" }).click();
   await expect(page.getByText("Would hand over to your team")).toBeVisible({ timeout: 60_000 });
 
-  // Turning it on needs an explicit confirmation.
+  // Turning it on needs an explicit confirmation (workspaces now start with it on).
+  await setEnabled(page, false);
   await page.getByLabel("Let the assistant reply to customers").check();
   await page.getByRole("button", { name: "Save assistant" }).click();
   await expect(

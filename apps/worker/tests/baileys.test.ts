@@ -182,7 +182,7 @@ describe("baileys provider (fake link, real database)", () => {
       provider: "baileys",
       status: "onboarding",
       baileys_state: "initializing",
-      automation_enabled: false,
+      automation_enabled: true,
     });
   });
 
@@ -320,7 +320,8 @@ describe("baileys provider (fake link, real database)", () => {
     expect(after[0]!.n).toBe(1);
   });
 
-  it("keeps automated messages off by default and enforces caps", async () => {
+  it("sends no automated messages once the owner turns them off, and enforces caps", async () => {
+    await admin`update public.whatsapp_connections set automation_enabled = false where id = ${connectionId}`;
     const [conv] = await q(
       (tx) => tx`select id from public.conversations where connection_id = ${connectionId}`,
     );

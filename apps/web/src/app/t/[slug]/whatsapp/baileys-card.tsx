@@ -76,22 +76,24 @@ export function BaileysCard({
   const reason = row?.status_reason ? REASONS[row.status_reason] : null;
   const disclosure = BAILEYS_DISCLOSURES[version];
   const linking = state === "initializing" || state === "qr_ready" || state === "connecting";
+  const linked = state === "connected" || state === "reconnecting";
 
   return (
-    <Card className="border-warning/40" data-testid="baileys-card">
+    <Card data-testid="baileys-card">
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
-          <CardTitle>WhatsApp Web link</CardTitle>
-          <Badge variant="warning">Unofficial · experimental</Badge>
+          <CardTitle>Link with a QR code</CardTitle>
           {row ? (
             <Badge variant={label.tone} data-testid="baileys-status">
               {label.label}
             </Badge>
           ) : null}
+          <Badge variant="neutral">Unofficial</Badge>
         </div>
         <CardDescription>
-          An optional alternative for numbers that cannot use the Official WhatsApp Cloud API yet.
-          It is not a Meta product and is not approved by Meta.
+          {linked
+            ? "Customer messages arrive in your inbox."
+            : "The quickest way to start: scan a QR code with the WhatsApp app on your phone."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -112,26 +114,29 @@ export function BaileysCard({
 
         {!canManage ? (
           <p className="text-sm text-muted-foreground">
-            Only owners and admins can link or unlink WhatsApp Web.
+            Only owners and admins can link or unlink WhatsApp.
           </p>
         ) : row ? (
           linking ? (
             <BaileysLinking slug={slug} initialState={state} />
           ) : (
             <div className="space-y-4">
-              {state === "connected" || state === "reconnecting" ? (
+              {linked ? (
                 <BaileysAutomationForm slug={slug} enabled={row.automation_enabled} />
               ) : null}
               {state === "connection_lost" && enabled ? <BaileysReconnectForm slug={slug} /> : null}
-              <div className="border-t border-border pt-4">
-                <BaileysDisconnectForm slug={slug} />
-              </div>
+              <details className="rounded-md border border-border">
+                <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Unlink</summary>
+                <div className="border-t border-border p-3">
+                  <BaileysDisconnectForm slug={slug} />
+                </div>
+              </details>
             </div>
           )
         ) : !enabled ? null : otherLive ? (
           <p className="text-sm text-muted-foreground">
-            An Official WhatsApp Cloud API connection is active or being set up. Disconnect it first
-            to use a WhatsApp Web link instead; connections are never switched automatically.
+            You are connected with the Official WhatsApp Business API. Disconnect it first to link
+            with a QR code instead.
           </p>
         ) : !workspaceActive ? (
           <p className="text-sm text-muted-foreground">This workspace is not active.</p>

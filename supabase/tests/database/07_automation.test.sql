@@ -66,9 +66,15 @@ returns void language sql as $$
 $$;
 grant execute on function pg_temp.settings(uuid, boolean, boolean, text, jsonb, boolean) to authenticated;
 
-select ok(not exists (select 1 from public.automation_settings
-                      where tenant_id in ('b7b7b7b7-0000-4000-8000-000000000001', 'b7b7b7b7-0000-4000-8000-000000000002')),
-  'no automation is configured by default');
+select results_eq(
+  $$ select enabled, welcome_enabled, out_of_hours_enabled, lead_capture_enabled, followups_enabled,
+            jsonb_array_length(lead_fields) > 0, btrim(welcome_message) <> '', btrim(out_of_hours_message) <> ''
+       from public.automation_settings where tenant_id = 'b7b7b7b7-0000-4000-8000-000000000001' $$,
+  $$ values (true, true, true, true, true, true, true, true) $$,
+  'new workspaces start with automation, welcome, out-of-hours, lead questions and follow-ups on');
+-- The rest of this file starts from a workspace with no automation settings yet.
+delete from public.automation_settings
+ where tenant_id in ('b7b7b7b7-0000-4000-8000-000000000001', 'b7b7b7b7-0000-4000-8000-000000000002');
 
 ---------------------------------------------------------------------------
 -- Settings: owner, admin, supervisor; validated; audited
@@ -308,7 +314,8 @@ select ok(not exists (select 1 from app.automation_due_work() where ref_id = 'f7
   'processed messages leave the automation sweeper');
 
 reset role;
-insert into public.assistant_configurations (tenant_id, enabled) values ('b7b7b7b7-0000-4000-8000-000000000001', true);
+insert into public.assistant_configurations (tenant_id, enabled) values ('b7b7b7b7-0000-4000-8000-000000000001', true)
+  on conflict (tenant_id) do update set enabled = true;
 -- Leave f7…01 as the latest customer message of the conversation.
 delete from public.messages where conversation_id = 'e7e7e7e7-0000-4000-8000-000000000001' and body = 'thanks';
 set local role helixa_worker;

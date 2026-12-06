@@ -52,6 +52,9 @@ async function setAutomation(page: Page, on: boolean, welcome?: string) {
   await page.getByLabel("Turn on automation").setChecked(on);
   await page.getByLabel("Welcome new customers").setChecked(on);
   await page.getByLabel("Allow scheduled follow-ups").setChecked(on);
+  // Workspaces now start with the out-of-hours reply on; these tests run at any
+  // hour, so keep it off to make the welcome the first automated message.
+  await page.getByLabel("Reply when you are closed").setChecked(false);
   await page.getByRole("button", { name: "Save automation" }).click();
   await expect(page.getByTestId("automation-status")).toHaveText(on ? "On" : "Off");
 }

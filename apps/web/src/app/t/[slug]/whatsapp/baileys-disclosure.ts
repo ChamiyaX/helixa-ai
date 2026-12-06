@@ -9,6 +9,8 @@ export type Disclosure = {
   points: string[];
   ownership: string;
   risk: string;
+  /** One statement covering ownership and risk (one tick instead of two). */
+  agreement?: string;
 };
 
 export const BAILEYS_DISCLOSURES: Record<string, Disclosure> = {
@@ -24,5 +26,20 @@ export const BAILEYS_DISCLOSURES: Record<string, Disclosure> = {
     ],
     ownership: "I own this WhatsApp number, or I am authorised by its owner to link it.",
     risk: "I understand this connection is unofficial and not approved by Meta, and that WhatsApp may restrict or ban this number.",
+  },
+  // Shorter notice for the simpler page; automated replies now start on.
+  "2026-12-2": {
+    points: [
+      "Your number is linked the same way WhatsApp Web works. You keep using WhatsApp on your phone as usual.",
+      "Automatic replies (AI, welcome and away messages) start on. You can turn them off here at any time.",
+      "Helixa only replies to customers who message you, within 24 hours of their last message. No bulk or marketing messages are sent, and anyone who sends STOP is not messaged again.",
+      "This is an unofficial connection: it is not made or approved by Meta. WhatsApp can limit or block numbers that use unofficial apps, so a secondary number is a good choice.",
+      "The link's keys are stored encrypted and deleted when you unlink. Scan the QR code only with your own phone.",
+      "For WhatsApp's official business service, use the Official WhatsApp Business API option below.",
+    ],
+    ownership: "I own this WhatsApp number, or I am authorised by its owner to link it.",
+    risk: "I understand this connection is unofficial and not approved by Meta, and that WhatsApp may limit or block this number.",
+    agreement:
+      "This is my number (or I have permission to link it), and I understand it is an unofficial connection.",
   },
 };

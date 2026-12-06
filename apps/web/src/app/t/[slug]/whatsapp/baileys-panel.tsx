@@ -30,39 +30,56 @@ export function BaileysConsentForm({
   disclosure: Disclosure;
 }) {
   const [state, action] = useActionState(startBaileysAction, null);
+  const combined = disclosure.agreement !== undefined;
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="slug" value={slug} />
       <input type="hidden" name="disclosure_version" value={version} />
-      <ul className="list-disc space-y-2 pl-5 text-sm">
-        {disclosure.points.map((p) => (
-          <li key={p}>{p}</li>
-        ))}
-      </ul>
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="About this connection"
+        className="max-h-44 overflow-y-auto rounded-md border border-border bg-background/60 p-3 text-sm focus-visible:outline-2 focus-visible:outline-accent sm:max-h-52"
+        data-testid="baileys-notice"
+      >
+        <ul className="list-disc space-y-2 pl-5 text-muted-foreground">
+          {disclosure.points.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+      </div>
       <FormMessage state={state} />
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" name="ownership" value="yes" className="mt-1 size-4" />
-        <span>
-          {disclosure.ownership}
-          {fieldError(state, "ownership") ? (
-            <span className="block text-destructive">{fieldError(state, "ownership")}</span>
-          ) : null}
-        </span>
-      </label>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" name="risk" value="yes" className="mt-1 size-4" />
-        <span>
-          {disclosure.risk}
-          {fieldError(state, "risk") ? (
-            <span className="block text-destructive">{fieldError(state, "risk")}</span>
-          ) : null}
-        </span>
-      </label>
-      <p className="text-xs text-muted-foreground">Notice version {version}</p>
-      <SubmitButton variant="outline" pendingText="Starting…">
-        I agree — show the QR code
-      </SubmitButton>
+      {combined ? (
+        <Tick name="agree" text={disclosure.agreement!} error={fieldError(state, "agree")} />
+      ) : (
+        <>
+          <Tick
+            name="ownership"
+            text={disclosure.ownership}
+            error={fieldError(state, "ownership")}
+          />
+          <Tick name="risk" text={disclosure.risk} error={fieldError(state, "risk")} />
+        </>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SubmitButton pendingText="Starting…" className="w-full sm:w-auto">
+          Show QR code
+        </SubmitButton>
+        <span className="text-xs text-muted-foreground">Notice {version}</span>
+      </div>
     </form>
+  );
+}
+
+function Tick({ name, text, error }: { name: string; text: string; error?: string[] }) {
+  return (
+    <label className="flex items-start gap-3 text-sm">
+      <input type="checkbox" name={name} value="yes" className="mt-0.5 size-5 shrink-0" />
+      <span>
+        {text}
+        {error?.length ? <span className="block text-destructive">{error[0]}</span> : null}
+      </span>
+    </label>
   );
 }
 
@@ -110,14 +127,21 @@ export function BaileysLinking({ slug, initialState }: { slug: string; initialSt
       {error ? <Alert variant="error">{error}</Alert> : null}
       {state === "qr_ready" && qr ? (
         <div className="space-y-2">
-          <p className="text-sm">
-            On the phone that holds the number, open WhatsApp → <strong>Linked devices</strong> →{" "}
-            <strong>Link a device</strong>, and scan this code. It changes every few seconds.
-          </p>
-          <QrSvg matrix={qr} />
+          <ol className="list-decimal space-y-1 pl-5 text-sm">
+            <li>Open WhatsApp on your phone.</li>
+            <li>
+              Tap <strong>Linked devices</strong> → <strong>Link a device</strong>.
+            </li>
+            <li>Point your phone at this code.</li>
+          </ol>
+          <div className="flex justify-center sm:justify-start">
+            <QrSvg matrix={qr} />
+          </div>
         </div>
       ) : state === "connecting" ? (
-        <p className="text-sm text-muted-foreground">QR scanned. Finishing the link…</p>
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          Scanned. Finishing the link…
+        </p>
       ) : (
         <p className="text-sm text-muted-foreground" aria-live="polite">
           Preparing the QR code…
@@ -142,6 +166,7 @@ function QrSvg({ matrix }: { matrix: QrMatrix }) {
       viewBox={`0 0 ${dim} ${dim}`}
       width={264}
       height={264}
+      style={{ width: "100%", maxWidth: 264, height: "auto" }}
       role="img"
       aria-label="WhatsApp link QR code"
       shapeRendering="crispEdges"
@@ -175,11 +200,10 @@ export function BaileysAutomationForm({ slug, enabled }: { slug: string; enabled
       <input type="hidden" name="enabled" value={enabled ? "no" : "yes"} />
       <FormMessage state={state} />
       <p className="text-sm">
-        Automated replies (AI, welcome, keywords, out-of-hours):{" "}
-        <strong>{enabled ? "on" : "off"}</strong>. Your team can always reply from the inbox.
+        Automatic replies: <strong>{enabled ? "on" : "off"}</strong>
       </p>
       <SubmitButton variant="outline" pendingText="Saving…">
-        {enabled ? "Turn automated replies off" : "Turn automated replies on"}
+        {enabled ? "Turn off" : "Turn on"}
       </SubmitButton>
     </form>
   );

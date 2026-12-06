@@ -57,9 +57,12 @@ returns void language sql as $$
 $$;
 grant execute on function pg_temp.configure(uuid, boolean, text, text) to authenticated;
 
-select ok(not exists (select 1 from public.assistant_configurations
-                      where tenant_id in ('b6b6b6b6-0000-4000-8000-000000000001', 'b6b6b6b6-0000-4000-8000-000000000002')),
-  'no assistant is configured by default');
+select is((select count(*)::int from public.assistant_configurations
+            where enabled and tenant_id in ('b6b6b6b6-0000-4000-8000-000000000001', 'b6b6b6b6-0000-4000-8000-000000000002')),
+  2, 'new workspaces start with the assistant on');
+-- The rest of this file starts from a workspace with no assistant settings yet.
+delete from public.assistant_configurations
+ where tenant_id in ('b6b6b6b6-0000-4000-8000-000000000001', 'b6b6b6b6-0000-4000-8000-000000000002');
 
 ---------------------------------------------------------------------------
 -- Configuration RPC: owner and admin only, validated, audited

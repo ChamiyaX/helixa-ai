@@ -187,6 +187,8 @@ beforeAll(async () => {
       { final: false },
     ),
   ).toBe("connected");
+  // New workspaces start with automation on; these tests start from "off".
+  await admin`update public.automation_settings set enabled = false where tenant_id = ${tenantId}`;
   W = {
     client,
     tenantId,
@@ -327,6 +329,23 @@ describe("welcome, keywords, business hours", () => {
     expect((await customerSays(waId, "hello again", OPEN)).sent).toEqual([]);
     expect((await customerSays(waId, "still there?", CLOSED_NEXT_DAY)).sent).toEqual([
       "We are closed. We open again Wednesday 9:00 am.",
+    ]);
+  });
+
+  it("treats a day marked Closed and a closed date as closed (saved from the settings page)", async () => {
+    // Monday ticked "Closed" on the page → saved as no opening range.
+    await settings({ p_welcome_enabled: false, p_business_hours: { ...ALL_WEEK, mon: [] } });
+    expect((await customerSays(newCustomer(), "hello", OPEN)).sent).toEqual([
+      "We are closed. We open again Tuesday 9:00 am.",
+    ]);
+    // A holiday on an otherwise open Monday.
+    await settings({ p_welcome_enabled: false, p_closures: ["2026-12-07"] });
+    expect((await customerSays(newCustomer(), "hello", OPEN)).sent).toEqual([
+      "We are closed. We open again Tuesday 9:00 am.",
+    ]);
+    await settings();
+    expect((await customerSays(newCustomer(), "hello", OPEN)).sent).toEqual([
+      "Welcome to Automation Co, Nimal!",
     ]);
   });
 

@@ -92,18 +92,18 @@ export default async function AutomationPage({ params }: { params: Promise<{ slu
     Object.fromEntries(WEEKDAYS.map((d) => [d, rawHours[d] ?? []])),
   );
   const values: AutomationValues = {
-    enabled: settings?.enabled ?? false,
-    welcomeEnabled: settings?.welcome_enabled ?? false,
+    enabled: settings?.enabled ?? true,
+    welcomeEnabled: settings?.welcome_enabled ?? true,
     welcomeMessage:
       settings?.welcome_message ?? "Hi {{customer_name}}, welcome to {{business_name}}!",
-    outOfHoursEnabled: settings?.out_of_hours_enabled ?? false,
+    outOfHoursEnabled: settings?.out_of_hours_enabled ?? true,
     outOfHoursMessage:
       settings?.out_of_hours_message ||
       "Thanks for your message! We're closed right now and will reply {{next_opening}}.",
     aiActiveWhen: settings?.ai_active_when ?? "always",
     hours: hours.success ? hours.data : DEFAULT_HOURS,
     closures: settings?.closures ?? [],
-    followupsEnabled: settings?.followups_enabled ?? false,
+    followupsEnabled: settings?.followups_enabled ?? true,
   };
   const leadFields = (
     Array.isArray(settings?.lead_fields) ? settings.lead_fields : []

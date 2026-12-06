@@ -211,3 +211,8 @@ See `docs/runbooks/incident-response.md` (alert playbook, security containment, 
 - Exact redirect URL (`/auth/callback`). The return path is kept in a short-lived, HTTP-only, `SameSite=Lax` cookie scoped to `/auth` and validated with `safeRedirectPath` (no open redirects).
 - Starting a sign-in is a GET link: no form posts off-site, so the CSP `form-action 'self'` is unchanged. The link is a plain anchor so it is never prefetched. Starts are rate-limited per IP (`oauth:ip`, 30 per 15 minutes).
 - Scopes: `openid`, `email` and `profile` only. Two-step verification, roles and RLS apply exactly as for password sign-ins.
+
+## 8l. Defaults switched on — 2026-12-06
+- Product decision: automation, the assistant and WhatsApp Web automated replies start on; existing workspaces were switched on once (audited as `automation.defaults_on`). Owners can turn each off.
+- Safeguards that do not depend on these switches are unchanged: STOP/START, the 24-hour reply window, follow-ups only with an approved template and recorded consent, AI grounding and handover, monthly limits, WhatsApp Web send caps and the auto-pause on a burst of failures.
+- The WhatsApp Web notice (2026-12-2) is shorter but still states that the link is unofficial, not approved by Meta, and that WhatsApp can limit or block the number.

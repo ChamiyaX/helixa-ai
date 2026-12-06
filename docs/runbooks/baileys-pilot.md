@@ -18,11 +18,11 @@
 | --- | --- |
 | Off unless the operator turns it on | `app.baileys_settings.enabled` (database), `WHATSAPP_BAILEYS_ENABLED` (web + service) |
 | At most N live links across all workspaces | `app.baileys_settings.pilot_limit` (database) and `WHATSAPP_BAILEYS_PILOT_LIMIT` (service) |
-| Owner/admin only, after ticking two statements | `start_baileys_connection` RPC + `whatsapp_connection_consents` (versioned, append-only) |
+| Owner/admin only, after agreeing to the notice (one combined statement from notice 2026-12-2) | `start_baileys_connection` RPC + `whatsapp_connection_consents` (versioned, append-only) |
 | No switch away from a Cloud API connection | RPC refuses (HX040) while any Cloud API connection is live |
 | Replies only, within 24 h of the customer's last message | Baileys send processor (`WINDOW_CLOSED`) |
 | Text only; no templates, follow-ups, bulk or broadcast | trigger on `scheduled_messages` (HX042) + send processor |
-| AI and automated replies off until the owner turns them on | `automation_enabled` (default false): `app.automation_message`, AI reply job, send processor |
+| Automated replies start **on** for a new link (since 2026-12-06); the owner can turn them off | `automation_enabled` (set on by `app.baileys_automation_default`): `app.automation_message`, AI reply job, send processor |
 | STOP/START respected | the shared opt-out flow; confirmations are the only automated texts allowed while automation is off |
 | Per-link caps (default 20/min, 300/day) | Redis counters; over a cap the message fails with `RATE_LIMITED` |
 | Burst of failures pauses automation | 5 failed sends in 10 min → `app.baileys_pause_automation` (event `auto_paused`) |
@@ -42,7 +42,7 @@
    ```
    WHATSAPP_BAILEYS_ENABLED=true
    WHATSAPP_BAILEYS_AUTOMATION_DEFAULT=false
-   WHATSAPP_BAILEYS_DISCLOSURE_VERSION=2026-12-1
+   WHATSAPP_BAILEYS_DISCLOSURE_VERSION=2026-12-2
    ```
 5. Deploy the migration `20261211100000_baileys_provider.sql`
    (`npx supabase db push --remote`), then recreate web and start the service:
@@ -61,12 +61,12 @@ Do this with a test number, never a customer's main business number.
 
 - [ ] Workspace with no Cloud API connection → WhatsApp page shows the
       "WhatsApp Web link · Unofficial · experimental" card.
-- [ ] Submit without ticking both boxes → refused. Tick both → QR appears.
+- [ ] Submit without ticking the box → refused. Tick it → QR appears.
 - [ ] As an agent or supervisor: the card shows no QR and no controls.
 - [ ] Scan with WhatsApp → Linked devices → Link a device. Status becomes
       **Linked** and shows the number. The phone lists the device as "Helixa AI".
 - [ ] From another phone, message the number → it appears in the inbox,
-      labelled "WhatsApp Web · unofficial". No AI reply (automation off).
+      labelled "WhatsApp Web · unofficial". The AI replies (automated replies start on); turn them off → no reply.
 - [ ] Reply from the inbox → delivered once, then "delivered"/"read".
       The conversation is **not** handed over by our own reply.
 - [ ] Reply from the phone itself → appears in the inbox and hands over.

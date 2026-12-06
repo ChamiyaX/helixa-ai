@@ -33,16 +33,21 @@ export async function startBaileysAction(_prev: State, formData: FormData): Prom
   if (formString(formData, "disclosure_version") !== version) {
     return { ok: false, error: "The notice was updated. Please read it again before continuing." };
   }
-  const ownership = formString(formData, "ownership") === "yes";
-  const risk = formString(formData, "risk") === "yes";
+  // One combined statement (newer notices) confirms both; older notices tick each.
+  const combined = BAILEYS_DISCLOSURES[version]!.agreement !== undefined;
+  const agreed = formString(formData, "agree") === "yes";
+  const ownership = combined ? agreed : formString(formData, "ownership") === "yes";
+  const risk = combined ? agreed : formString(formData, "risk") === "yes";
   if (!ownership || !risk) {
     return {
       ok: false,
-      error: safeErrorMessage("HX039"),
-      fieldErrors: {
-        ...(ownership ? {} : { ownership: ["Required."] }),
-        ...(risk ? {} : { risk: ["Required."] }),
-      },
+      error: combined ? "Tick the box to continue." : safeErrorMessage("HX039"),
+      fieldErrors: combined
+        ? { agree: ["Required."] }
+        : {
+            ...(ownership ? {} : { ownership: ["Required."] }),
+            ...(risk ? {} : { risk: ["Required."] }),
+          },
     };
   }
 

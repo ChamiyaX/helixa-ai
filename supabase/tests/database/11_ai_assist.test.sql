@@ -28,7 +28,7 @@ values ('e1e1e1e1-1100-4000-8000-000000000001', 'b1b1b1b1-1100-4000-8000-0000000
 ---------------------------------------------------------------------------
 -- Defaults and settings RPC
 ---------------------------------------------------------------------------
-insert into public.assistant_configurations (tenant_id, enabled) values ('b1b1b1b1-1100-4000-8000-000000000001', true);
+update public.assistant_configurations set enabled = true where tenant_id = 'b1b1b1b1-1100-4000-8000-000000000001';
 select results_eq($$ select assist_after_handover, agent_idle_minutes from public.assistant_configurations
                       where tenant_id = 'b1b1b1b1-1100-4000-8000-000000000001' $$,
   $$ values (true, 10) $$, 'assist after handover is on by default, 10 idle minutes');

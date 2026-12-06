@@ -100,8 +100,8 @@ select ok(current_setting('test.b1') <> '', 'an owner who ticks both statements 
 select results_eq(
   $$ select provider, status::text, baileys_state, automation_enabled, phone_number_id is null
        from public.whatsapp_connections where id = current_setting('test.b1')::uuid $$,
-  $$ values ('baileys', 'onboarding', 'initializing', false, true) $$,
-  'the new row is a Baileys row, onboarding, automation off, no Meta IDs');
+  $$ values ('baileys', 'onboarding', 'initializing', true, true) $$,
+  'the new row is a Baileys row, onboarding, automated replies on by default, no Meta IDs');
 select results_eq(
   $$ select k.disclosure_version, k.ownership_confirmed, k.risk_acknowledged, k.user_id
        from public.whatsapp_connection_consents k
@@ -192,9 +192,10 @@ set local role helixa_worker;
 select ok((select count(*) from app.baileys_live_connections()) >= 2, 'the service can list live Baileys links');
 
 ---------------------------------------------------------------------------
--- Automation off by default; no follow-ups
+-- Automation switched off by the owner; no follow-ups
 ---------------------------------------------------------------------------
 reset role;
+update public.whatsapp_connections set automation_enabled = false where id = current_setting('test.b2')::uuid;
 insert into public.contacts (id, tenant_id, wa_lid, profile_name, source) values
   ('d0d0d0d0-0000-4000-8000-000000000001', 'b0b0b0b0-0000-4000-8000-00000000000c', '123456789012345', 'Lid only', 'inbound');
 insert into public.conversations (id, tenant_id, connection_id, contact_id, last_inbound_at) values
