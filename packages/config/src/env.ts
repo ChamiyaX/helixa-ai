@@ -234,6 +234,18 @@ export function parseBaileysWebEnv(source: Record<string, string | undefined>): 
   return result.data;
 }
 
+/** Web app: "Continue with Google" (Supabase Auth Google provider). Off until configured. */
+export const googleAuthEnvSchema = z.object({
+  AUTH_GOOGLE_ENABLED: flag,
+});
+export type GoogleAuthEnv = z.infer<typeof googleAuthEnvSchema>;
+
+export function parseGoogleAuthEnv(source: Record<string, string | undefined>): GoogleAuthEnv {
+  const result = googleAuthEnvSchema.safeParse(source);
+  if (!result.success) throw new EnvValidationError(format(result.error));
+  return result.data;
+}
+
 /** The separate baileys service process. */
 export const baileysServiceEnvSchema = z.object({
   APP_ENV: appEnvSchema.default("development"),

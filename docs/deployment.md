@@ -109,3 +109,17 @@ worker ──► OpenAI / graph.facebook.com (egress)
 
 ## 7. Optional WhatsApp Web (Baileys) service
 Off by default and **unofficial** (not a Meta API; numbers may be banned). The `baileys` service in `deploy/docker-compose.prod.yml` only starts with `--profile baileys`, uses the worker image (`node dist/baileys/main.js`), publishes no ports and is limited to 512 MB. It needs the database switch (`app.baileys_settings`), `deploy/baileys.env` (from `baileys.env.example`) and the `WHATSAPP_BAILEYS_*` lines in `web.env`. Existing env files are only appended to. Run exactly one instance. Enabling, the pilot checklist and turning it off are in `docs/runbooks/baileys-pilot.md`.
+
+## 8. Optional "Continue with Google" sign-in
+Off until `AUTH_GOOGLE_ENABLED=true` is set in `web.env`. While it is off, the buttons are hidden and `/auth/google` and `/auth/callback` return 404.
+1. **Google Cloud Console → APIs & Services.**
+   - OAuth consent screen: app name, support e-mail, the app domain. Scopes `openid`, `email` and `profile` only. Until the app is set to "In production", only listed test users can sign in.
+   - Credentials → OAuth client ID (Web application):
+     - Authorized JavaScript origin: `https://<APP_DOMAIN>`
+     - Authorized redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`
+2. **Supabase → Authentication.**
+   - Sign In / Providers → Google: on, with the client ID and secret. The secret stays in Supabase; never put it in env files or git.
+   - URL Configuration: Site URL `https://<APP_DOMAIN>`, and add `https://<APP_DOMAIN>/auth/callback` to Redirect URLs.
+3. **Web app.** Append `AUTH_GOOGLE_ENABLED=true` to `web.env`, then recreate `web`. No image rebuild is needed: it is a runtime setting.
+
+**How it works.** `/auth/google` (a plain link; rate-limited per IP) asks Supabase for Google's URL with PKCE. The page to return to is kept in a 10-minute HTTP-only cookie scoped to `/auth`, and is always checked with `safeRedirectPath`. `/auth/callback` exchanges the code for a session. After that everything is the same as a password sign-in: two-step verification for platform admins, invitation e-mail matching, onboarding. Supabase links a Google sign-in to an existing account with the same verified e-mail.

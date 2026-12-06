@@ -204,3 +204,10 @@ sending, no reconnect loops after WhatsApp ends a link).
 
 ## 9. Incident response
 See `docs/runbooks/incident-response.md` (alert playbook, security containment, notification, post-mortem), with `rollback.md` and `secret-rotation.md`.
+
+## 8k. "Continue with Google" — 2026-12-06
+- Off by default (`AUTH_GOOGLE_ENABLED`); when off, the routes return 404.
+- PKCE code flow through Supabase Auth. Helixa never sees Google tokens or the client secret.
+- Exact redirect URL (`/auth/callback`). The return path is kept in a short-lived, HTTP-only, `SameSite=Lax` cookie scoped to `/auth` and validated with `safeRedirectPath` (no open redirects).
+- Starting a sign-in is a GET link: no form posts off-site, so the CSP `form-action 'self'` is unchanged. The link is a plain anchor so it is never prefetched. Starts are rate-limited per IP (`oauth:ip`, 30 per 15 minutes).
+- Scopes: `openid`, `email` and `profile` only. Two-step verification, roles and RLS apply exactly as for password sign-ins.

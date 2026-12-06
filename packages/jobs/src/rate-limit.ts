@@ -147,6 +147,8 @@ export const RATE_RULES = {
   signInEmail: { bucket: "signin:email", limit: 10, windowSeconds: minutes(15) },
   signInIp: { bucket: "signin:ip", limit: 50, windowSeconds: minutes(15) },
   signUpIp: { bucket: "signup:ip", limit: 10, windowSeconds: minutes(60) },
+  /** Starting a Google sign-in (each start redirects to Google). */
+  oauthStartIp: { bucket: "oauth:ip", limit: 30, windowSeconds: minutes(15) },
   resetEmail: { bucket: "reset:email", limit: 3, windowSeconds: minutes(60) },
   resetIp: { bucket: "reset:ip", limit: 10, windowSeconds: minutes(60) },
   /** Wrong two-step codes only. */

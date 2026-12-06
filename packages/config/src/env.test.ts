@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EnvValidationError,
+  parseGoogleAuthEnv,
   parsePublicEnv,
   parseServerEnv,
   parseWebMetaEnv,
@@ -147,5 +148,14 @@ describe("Meta / worker env", () => {
       parseWorkerEnv({ ...prod, AI_USE_MOCK: "false", OPENAI_API_KEY: "k", CLAMAV_HOST: "clamav" })
         .CLAMAV_PORT,
     ).toBe(3310);
+  });
+});
+
+describe("Google sign-in env", () => {
+  it("is off unless explicitly true", () => {
+    expect(parseGoogleAuthEnv({}).AUTH_GOOGLE_ENABLED).toBe(false);
+    expect(parseGoogleAuthEnv({ AUTH_GOOGLE_ENABLED: "" }).AUTH_GOOGLE_ENABLED).toBe(false);
+    expect(parseGoogleAuthEnv({ AUTH_GOOGLE_ENABLED: "true" }).AUTH_GOOGLE_ENABLED).toBe(true);
+    expect(() => parseGoogleAuthEnv({ AUTH_GOOGLE_ENABLED: "yes" })).toThrow(EnvValidationError);
   });
 });

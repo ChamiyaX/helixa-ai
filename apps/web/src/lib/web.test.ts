@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCsp, generateNonce } from "./csp";
 import { isProtectedPath } from "./routes";
+import { OAUTH_NEXT_COOKIE, oauthNextCookie } from "./oauth";
 import { auditHref, dateBounds, describeAuditEntry, referencedUserIds } from "./audit";
 
 describe("buildCsp", () => {
@@ -115,5 +116,25 @@ describe("audit helpers", () => {
     expect(auditHref("acme", { before: "2026-12-04T10:00:00.1+00:00", beforeId: "abc" })).toBe(
       "/t/acme/audit?before=2026-12-04T10%3A00%3A00.1%2B00%3A00&beforeId=abc",
     );
+  });
+});
+
+describe("oauthNextCookie", () => {
+  it("keeps a same-site path and is short-lived, HTTP-only and scoped to /auth", () => {
+    expect(oauthNextCookie("/invite/abc?x=1", true)).toEqual({
+      name: OAUTH_NEXT_COOKIE,
+      value: "/invite/abc?x=1",
+      httpOnly: true,
+      sameSite: "lax",
+      secure: true,
+      path: "/auth",
+      maxAge: 600,
+    });
+  });
+
+  it("never stores an off-site or protocol-relative target", () => {
+    for (const bad of ["https://evil.example", "//evil.example", "/\\evil.example", null, ""]) {
+      expect(oauthNextCookie(bad, false).value).toBe("/workspaces");
+    }
   });
 });

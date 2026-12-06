@@ -101,3 +101,16 @@ test("sign up, verify, create a workspace, invite and accept", async ({ page, br
   await page.goto(`/t/${slug}/audit?category=ownership`);
   await expect(page.getByText(`E2E Owner Renamed → E2E Invitee`)).toBeVisible();
 });
+
+test("Google sign-in stays hidden and closed until it is configured", async ({ page, request }) => {
+  // AUTH_GOOGLE_ENABLED is not set in the e2e environment.
+  await page.goto("/sign-in");
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByTestId("google-sign-in")).toHaveCount(0);
+  await page.goto("/sign-up");
+  await expect(page.getByTestId("google-sign-in")).toHaveCount(0);
+  for (const path of ["/auth/google?next=/workspaces", "/auth/callback?code=x"]) {
+    const res = await request.get(path, { maxRedirects: 0 });
+    expect(res.status()).toBe(404);
+  }
+});

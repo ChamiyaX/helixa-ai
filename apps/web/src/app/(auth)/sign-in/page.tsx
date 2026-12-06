@@ -2,12 +2,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { safeRedirectPath } from "@helixa/core/redirect";
 import { Alert } from "@/components/ui/feedback";
+import { googleSignInEnabled } from "@/lib/google-auth";
 import { SignInForm } from "../forms";
+import { GoogleSignIn } from "../google-button";
 
 export const metadata: Metadata = { title: "Sign in" };
 
 const errorMessages: Record<string, string> = {
   link: "That link is invalid or has expired. Please try again.",
+  google: "We could not sign you in with Google. Please try again.",
+  google_cancelled: "Google sign-in was cancelled.",
+  too_many: "Too many attempts. Please wait a few minutes and try again.",
 };
 
 export default async function SignInPage({
@@ -24,6 +29,7 @@ export default async function SignInPage({
         <p className="text-sm text-muted-foreground">Welcome back.</p>
       </div>
       {error && errorMessages[error] ? <Alert variant="error">{errorMessages[error]}</Alert> : null}
+      {googleSignInEnabled() ? <GoogleSignIn next={safeNext} label="Continue with Google" /> : null}
       <SignInForm next={safeNext} />
       <p className="text-center text-sm text-muted-foreground">
         New here?{" "}

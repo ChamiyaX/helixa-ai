@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { safeRedirectPath } from "@helixa/core/redirect";
+import { googleSignInEnabled } from "@/lib/google-auth";
 import { SignUpForm } from "../forms";
+import { GoogleSignIn } from "../google-button";
 
 export const metadata: Metadata = { title: "Create account" };
 
@@ -20,6 +22,7 @@ export default async function SignUpPage({
           You will confirm your email before creating a workspace.
         </p>
       </div>
+      {googleSignInEnabled() ? <GoogleSignIn next={safeNext} label="Sign up with Google" /> : null}
       <SignUpForm next={safeNext} />
       <p className="text-center text-sm text-muted-foreground">
         Already have an account?{" "}
