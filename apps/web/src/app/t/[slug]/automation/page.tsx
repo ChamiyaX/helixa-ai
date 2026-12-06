@@ -131,8 +131,8 @@ export default async function AutomationPage({ params }: { params: Promise<{ slu
       </div>
 
       <Alert className="mt-4">
-        Customers who reply <strong>STOP</strong> (or නවත්වන්න) are opted out straight away and get
-        one confirmation; <strong>START</strong> opts them back in. This always works, even when
+        Customers who reply <strong>STOP</strong> are opted out straight away and get one
+        confirmation; <strong>START</strong> opts them back in. This always works, even when
         automation is off. You are responsible for getting customers&apos; permission before sending
         them templates; Helixa records the consent you note.
       </Alert>
