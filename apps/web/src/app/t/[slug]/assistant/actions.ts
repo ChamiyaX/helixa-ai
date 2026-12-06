@@ -87,6 +87,40 @@ export async function saveAssistantAction(_prev: State, formData: FormData): Pro
   };
 }
 
+const assistSchema = z.object({
+  enabled: z.boolean(),
+  idleMinutes: z.coerce
+    .number({ message: "Enter a number of minutes." })
+    .int("Enter whole minutes.")
+    .min(1, "At least 1 minute.")
+    .max(1440, "At most 1440 minutes (24 hours)."),
+});
+
+/** AI help after a handover: answer known questions while the team is not replying. */
+export async function saveAssistAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "assistant.manage");
+  if (!auth.ok) return auth;
+  const parsed = assistSchema.safeParse({
+    enabled: formData.get("assistEnabled") === "on",
+    idleMinutes: formString(formData, "idleMinutes"),
+  });
+  if (!parsed.success) return validationFailure(parsed.error);
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_assistant_assist", {
+    p_tenant: auth.ctx.tenant.id,
+    p_enabled: parsed.data.enabled,
+    p_idle_minutes: parsed.data.idleMinutes,
+  });
+  if (error) return { ok: false, error: safeErrorMessage(error.code) };
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/assistant`);
+  return {
+    ok: true,
+    message: parsed.data.enabled
+      ? `Saved. After a handover, the assistant answers known questions when your team has not replied for ${parsed.data.idleMinutes} minutes.`
+      : "Saved. After a handover, the assistant stays silent.",
+  };
+}
+
 /** What the worker returns for a test question (validated: it crossed Redis). */
 const testResultSchema = z.object({
   mock: z.boolean(),

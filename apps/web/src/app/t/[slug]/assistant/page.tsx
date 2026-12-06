@@ -6,7 +6,7 @@ import { formatDateTime } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, Badge, EmptyState } from "@/components/ui/feedback";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { AssistantForm, TestConsole, type AssistantValues } from "./forms";
+import { AssistForm, AssistantForm, TestConsole, type AssistantValues } from "./forms";
 
 export const metadata: Metadata = { title: "Assistant" };
 
@@ -40,7 +40,7 @@ export default async function AssistantPage({ params }: { params: Promise<{ slug
       supabase
         .from("assistant_configurations")
         .select(
-          "enabled, display_name, tone, reply_language_mode, fixed_language, business_description, tenant_instructions, weak_context_action, send_handover_message, handover_message, monthly_reply_limit, monthly_token_limit",
+          "enabled, display_name, tone, reply_language_mode, fixed_language, business_description, tenant_instructions, weak_context_action, send_handover_message, handover_message, assist_after_handover, agent_idle_minutes, monthly_reply_limit, monthly_token_limit",
         )
         .eq("tenant_id", tenant.id)
         .maybeSingle(),
@@ -196,6 +196,23 @@ export default async function AssistantPage({ params }: { params: Promise<{ slug
           ) : null}
         </div>
       </div>
+
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle>After a handover</CardTitle>
+          <CardDescription>
+            Keep customers answered while your team is away. Owners and admins can change this.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <AssistForm
+            slug={tenant.slug}
+            enabled={config?.assist_after_handover ?? true}
+            idleMinutes={config?.agent_idle_minutes ?? 10}
+            readOnly={!canManage}
+          />
+        </CardContent>
+      </Card>
 
       <Card className="mt-6">
         <CardHeader>

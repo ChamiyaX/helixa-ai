@@ -158,3 +158,23 @@ test("supervisors can test but not change the assistant; agents can only view it
   await expect(page.getByLabel("Ask like a customer would")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save assistant" })).toHaveCount(0);
 });
+
+test("owner sets how long the team may be inactive before the assistant helps again", async ({
+  page,
+}) => {
+  await signIn(page, "owner@acme.test", `/t/${SLUG}/assistant`);
+  const form = page.getByTestId("assist-form");
+  await expect(page.getByLabel("Keep answering known questions after a handover")).toBeChecked();
+  await form.getByLabel("Team inactive for (minutes)").fill("15");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText(/not replied for 15 minutes/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Team inactive for (minutes)")).toHaveValue("15");
+
+  // Back to the default so other tests see the usual behaviour.
+  await page.getByLabel("Team inactive for (minutes)").fill("10");
+  await page.getByTestId("assist-form").getByRole("button", { name: "Save" }).click();
+  await expect(
+    page.getByTestId("assist-form").getByText(/not replied for 10 minutes/),
+  ).toBeVisible();
+});

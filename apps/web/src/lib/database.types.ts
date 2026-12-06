@@ -99,6 +99,8 @@ export type Database = {
       };
       assistant_configurations: {
         Row: {
+          agent_idle_minutes: number;
+          assist_after_handover: boolean;
           business_description: string;
           created_at: string;
           display_name: string;
@@ -118,6 +120,8 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          agent_idle_minutes?: number;
+          assist_after_handover?: boolean;
           business_description?: string;
           created_at?: string;
           display_name?: string;
@@ -136,6 +140,8 @@ export type Database = {
           weak_context_action?: string;
         };
         Update: {
+          agent_idle_minutes?: number;
+          assist_after_handover?: boolean;
           business_description?: string;
           created_at?: string;
           display_name?: string;
@@ -1258,6 +1264,7 @@ export type Database = {
       };
       messages: {
         Row: {
+          ai_assist: boolean;
           attempts: number;
           body: string | null;
           conversation_id: string;
@@ -1280,6 +1287,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          ai_assist?: boolean;
           attempts?: number;
           body?: string | null;
           conversation_id: string;
@@ -1301,6 +1309,7 @@ export type Database = {
           wa_message_id?: string | null;
         };
         Update: {
+          ai_assist?: boolean;
           attempts?: number;
           body?: string | null;
           conversation_id?: string;
@@ -2598,6 +2607,10 @@ export type Database = {
         Returns: string[];
       };
       send_text_message: { Args: { p_body: string; p_conversation: string }; Returns: string };
+      set_assistant_assist: {
+        Args: { p_enabled: boolean; p_idle_minutes: number; p_tenant: string };
+        Returns: undefined;
+      };
       set_baileys_automation: { Args: { p_enabled: boolean; p_tenant: string }; Returns: boolean };
       set_conversation_status: {
         Args: { p_conversation: string; p_status: string };

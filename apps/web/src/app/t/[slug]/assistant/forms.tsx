@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/form-controls";
 import { Alert, Badge } from "@/components/ui/feedback";
 import { FormMessage, SubmitButton, fieldError } from "@/components/shared";
-import { saveAssistantAction, testAssistantAction } from "./actions";
+import { saveAssistAction, saveAssistantAction, testAssistantAction } from "./actions";
 
 const textareaClass =
   "w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-accent aria-invalid:border-destructive";
@@ -246,6 +246,59 @@ const REASON: Record<string, string> = {
   ai_unavailable: "the AI service is unavailable",
 };
 const LANGUAGE: Record<string, string> = { en: "English", si: "Sinhala", singlish: "Singlish" };
+
+export function AssistForm({
+  slug,
+  enabled,
+  idleMinutes,
+  readOnly,
+}: {
+  slug: string;
+  enabled: boolean;
+  idleMinutes: number;
+  readOnly: boolean;
+}) {
+  const [state, action] = useActionState(saveAssistAction, null);
+  return (
+    <form action={action} className="space-y-4" data-testid="assist-form">
+      <input type="hidden" name="slug" value={slug} />
+      <FormMessage state={state} />
+      <fieldset disabled={readOnly} className="space-y-4">
+        <Check
+          id="as-assist"
+          name="assistEnabled"
+          defaultChecked={enabled}
+          title="Keep answering known questions after a handover"
+        >
+          When a conversation is with your team and nobody on the team has replied or taken over for
+          the time below, the assistant still answers questions it can answer from your knowledge.
+          It stays silent when it is not sure, never answers while a team member is active, and the
+          conversation stays with your team.
+        </Check>
+        <Field
+          id="as-idle"
+          label="Team inactive for (minutes)"
+          error={fieldError(state, "idleMinutes")}
+        >
+          <Input
+            id="as-idle"
+            name="idleMinutes"
+            type="number"
+            min={1}
+            max={1440}
+            defaultValue={idleMinutes}
+            className="max-w-32"
+          />
+        </Field>
+        {readOnly ? null : (
+          <SubmitButton variant="outline" pendingText="Saving…">
+            Save
+          </SubmitButton>
+        )}
+      </fieldset>
+    </form>
+  );
+}
 
 export function TestConsole({ slug }: { slug: string }) {
   const [state, action] = useActionState(testAssistantAction, null);

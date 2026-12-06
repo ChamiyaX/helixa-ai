@@ -7,6 +7,7 @@
  * An ambiguous failure (timeout) is marked failed with DELIVERY_UNKNOWN rather
  * than risking a duplicate message to the customer.
  */
+import { aiReplySuperseded } from "./supersede";
 import { decrypt } from "@helixa/crypto";
 import { GraphApiError } from "@helixa/meta/graph";
 import { STATUS_RANK } from "@helixa/meta/webhook";
@@ -24,6 +25,8 @@ type SendRow = {
   template: { name?: unknown; language?: unknown; params?: unknown } | null;
   conversation_version: number | null;
   control_mode: string;
+  ai_assist: boolean;
+  agent_after: boolean | null;
   current_version: number;
   conversation_id: string;
   connection_id: string;
@@ -73,6 +76,7 @@ export async function sendMessage(
     const [r] = await tx<SendRow[]>`
       select m.id, m.status, m.body, m.source, m.type, m.purpose, m.template, m.conversation_version, m.conversation_id, c.connection_id,
              c.control_mode, c.version as current_version,
+             m.ai_assist, (m.ai_assist and app.last_agent_activity(c.id) > m.created_at) as agent_after,
              w.status as connection_status, w.is_mock, w.phone_number_id,
              ct.wa_id, ct.opted_out_at, app.service_state(m.tenant_id) as service_state,
              (select k.ciphertext from public.encrypted_credentials k
@@ -89,10 +93,7 @@ export async function sendMessage(
     // An AI reply goes out only if no human took over since it was generated.
     // The share lock serialises this check with take-over/resume (which lock the
     // conversation for update), so a take-over that commits first always wins.
-    if (
-      r.source === "ai" &&
-      (r.control_mode !== "ai" || r.current_version !== r.conversation_version)
-    ) {
+    if (r.source === "ai" && aiReplySuperseded(r)) {
       await tx`update public.messages set status = 'failed', error_code = 'SUPERSEDED',
                error_title = 'Not sent: a team member took over this conversation.' where id = ${r.id}`;
       return "superseded" as const;

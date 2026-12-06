@@ -196,3 +196,10 @@ Off by default and unofficial (not a Meta API); see `docs/runbooks/baileys-pilot
 4. **Outbound:** messages are created by the existing RPCs/automation; the main worker's `message.send` sees `provider = 'baileys'` and queues `baileys.send` instead of calling the Graph API. The Baileys service checks the rules (text only, 24 h, automation, opt-out, caps), stores the WhatsApp message ID, then sends — so its own echo is a duplicate and never hands over the conversation.
 5. **Web:** the WhatsApp page keeps the Cloud API card unchanged (Cloud rows only) and adds a separate "WhatsApp Web link" card when `WHATSAPP_BAILEYS_ENABLED` is on (or a link is live): disclosure + consent, QR polling (`baileysStatusAction`, 2 s), automation toggle, reconnect, disconnect.
 
+
+## 17. AI help after a handover ("assist")
+Migration `20261212100000_ai_assist_after_handover.sql`. Per workspace (`assistant_configurations.assist_after_handover`, on by default; `agent_idle_minutes`, default 10, 1–1440), set on the Assistant page ("After a handover", owner/admin, RPC `set_assistant_assist`, audited).
+- While a conversation is with the team (`control_mode = 'human'`), a new customer message still gets an `ai.reply` job. The AI answers only if nobody on the team acted within `agent_idle_minutes`. Activity is an inbox reply (`agent`), a reply from the WhatsApp Business app or the linked phone (`business_app`), or a take-over (`app.last_agent_activity`).
+- The reply is created by `app.ai_assist_reply` under the conversation lock. It re-checks the version, the 24-hour window and the idle rule, and marks the message `ai_assist`. The conversation stays with the team.
+- When the AI is not sure, fails or is over its limit in assist mode, it records the decision and sends nothing: no second handover notice, no new event.
+- Both send workers (`processors/supersede.ts`) drop an assist reply if the version changed or a person replied or took over after it was made (`SUPERSEDED`). The same applies to the Cloud API and WhatsApp Web; on WhatsApp Web the link's own automation switch still applies.

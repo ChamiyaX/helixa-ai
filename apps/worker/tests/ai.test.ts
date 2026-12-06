@@ -405,6 +405,108 @@ describe("AI replies", () => {
   });
 });
 
+describe("after a handover (assist)", () => {
+  let C: Workspace;
+  beforeAll(async () => {
+    C = await workspace("assist");
+    await addFaq(
+      C,
+      "How much is delivery to Kandy?",
+      "Delivery to Kandy costs Rs. 350 and takes 2 working days.",
+    );
+    await configure(C, true);
+  });
+
+  /** The mock webhook time is whole seconds: move what happened so far back in time. */
+  const earlier = (conversationId: string, by: string) =>
+    admin`update public.messages
+             set occurred_at = occurred_at - ${by}::interval, created_at = created_at - ${by}::interval
+           where conversation_id = ${conversationId}`;
+
+  /** Hand a fresh customer's conversation to the team with an unanswerable question. */
+  async function handedOver() {
+    const first = await customerSays(C, "Do you sell microwave ovens?");
+    expect(await aiReply(deps, ai, first.job, { final: false })).toBe("handover");
+    await earlier(first.job.conversationId, "5 seconds");
+    return first;
+  }
+
+  it("is on by default with 10 idle minutes", async () => {
+    const [row] = await withTenant(
+      sql,
+      C.tenantId,
+      (tx) => tx<{ assist_after_handover: boolean; agent_idle_minutes: number }[]>`
+        select assist_after_handover, agent_idle_minutes from public.assistant_configurations`,
+    );
+    expect(row).toEqual({ assist_after_handover: true, agent_idle_minutes: 10 });
+  });
+
+  it("answers a known question while nobody on the team has replied; the team keeps it", async () => {
+    const first = await handedOver();
+    const next = await customerSays(C, "How much is delivery to Kandy?", first.waId);
+    expect(next.job.conversationId).toBe(first.job.conversationId);
+    expect(await aiReply(deps, ai, next.job, { final: false })).toBe("sent");
+
+    const s = await state(C, next.job.conversationId);
+    expect(s.conv.control_mode).toBe("human");
+    const reply = s.messages.find((m) => m.source === "ai")!;
+    expect(reply.body).toContain("Rs. 350");
+    const send = queued.find((j) => j.name === "message.send")?.data as JobMap["message.send"];
+    expect(send.messageId).toBe(reply.id);
+    expect(await sendMessage(deps, send, { final: false })).toBe("sent");
+    expect(sends.at(-1)).toMatchObject({ to: first.waId });
+  });
+
+  it("stays silent (no second notice) when it is not sure", async () => {
+    const first = await handedOver();
+    const before = (await state(C, first.job.conversationId)).messages.length;
+    const next = await customerSays(C, "Do you sell toasters?", first.waId);
+    expect(await aiReply(deps, ai, next.job, { final: false })).toBe("handover");
+    const s = await state(C, next.job.conversationId);
+    expect(s.messages).toHaveLength(before);
+    expect(s.events.filter((e) => e.kind === "ai_handover")).toHaveLength(1);
+  });
+
+  it("never answers while a team member is active, and resumes after the idle time", async () => {
+    const first = await handedOver();
+    const conversationId = first.job.conversationId;
+    await rpc(C.client, "send_text_message", {
+      p_conversation: conversationId,
+      p_body: "Let me check for you.",
+    });
+    const busy = await customerSays(C, "How much is delivery to Kandy?", first.waId);
+    expect(await aiReply(deps, ai, busy.job, { final: false })).toBe("skipped:human");
+
+    // The agent went quiet 15 minutes ago (idle time 10).
+    await earlier(conversationId, "15 minutes");
+    const later = await customerSays(C, "And delivery to Kandy?", first.waId);
+    expect(await aiReply(deps, ai, later.job, { final: false })).toBe("sent");
+  });
+
+  it("drops an assist reply when a team member replies before it is sent", async () => {
+    const first = await handedOver();
+    const next = await customerSays(C, "How much is delivery to Kandy?", first.waId);
+    expect(await aiReply(deps, ai, next.job, { final: false })).toBe("sent");
+    const send = queued.find((j) => j.name === "message.send")?.data as JobMap["message.send"];
+    await rpc(C.client, "send_text_message", {
+      p_conversation: next.job.conversationId,
+      p_body: "It is Rs. 350.",
+    });
+    expect(await sendMessage(deps, send, { final: false })).toBe("failed:SUPERSEDED");
+  });
+
+  it("stays silent after a handover when the owner turns it off", async () => {
+    await rpc(C.client, "set_assistant_assist", {
+      p_tenant: C.tenantId,
+      p_enabled: false,
+      p_idle_minutes: 10,
+    });
+    const first = await handedOver();
+    const next = await customerSays(C, "How much is delivery to Kandy?", first.waId);
+    expect(await aiReply(deps, ai, next.job, { final: false })).toBe("skipped:human");
+  });
+});
+
 describe("test console", () => {
   it("answers without sending and records test usage", async () => {
     const before = sends.length;

@@ -43,6 +43,8 @@ type ConfigRow = {
   weak_context_action: "clarify" | "handover";
   send_handover_message: boolean;
   handover_message: string | null;
+  assist_after_handover: boolean;
+  agent_idle_minutes: number;
   monthly_reply_limit: number;
   monthly_token_limit: string;
   service_state: string;
@@ -67,6 +69,7 @@ async function loadConfig(tx: Tx): Promise<ConfigRow | null> {
     select a.enabled, a.display_name, a.tone, a.reply_language_mode, a.fixed_language,
            a.business_description, a.tenant_instructions, a.weak_context_action,
            a.send_handover_message, a.handover_message,
+           a.assist_after_handover, a.agent_idle_minutes,
            -- The lower of the assistant's platform default and the plan's limit.
            least(a.monthly_reply_limit, l.max_ai_replies_month) as monthly_reply_limit,
            least(a.monthly_token_limit, l.max_ai_tokens_month)::text as monthly_token_limit,
@@ -180,9 +183,11 @@ export async function aiReply(
         connection_status: string;
         opted_out: boolean;
         baileys_automation_off: boolean;
+        agent_idle_seconds: number | null;
       }[]
     >`
       select c.version, c.control_mode, c.status,
+             extract(epoch from now() - app.last_agent_activity(c.id))::float8 as agent_idle_seconds,
              coalesce(c.last_inbound_at > now() - interval '24 hours', false) as recent,
              w.status as connection_status, ct.opted_out_at is not null as opted_out,
              (w.provider = 'baileys' and not w.automation_enabled) as baileys_automation_off
@@ -229,7 +234,18 @@ export async function aiReply(
   if (state.decided) return "skipped:done";
   if (state.gate === null) return "skipped:no_automation_decision";
   if (!state.gate) return "skipped:automation";
-  if (conv.control_mode !== "ai" || conv.status === "resolved") return "skipped:human";
+  if (conv.status === "resolved") return "skipped:human";
+  // With the team: the AI may still answer (assist) when nobody on the team has
+  // acted for agent_idle_minutes. It never answers over an active person.
+  const assist = conv.control_mode !== "ai";
+  if (assist) {
+    if (!config.assist_after_handover) return "skipped:human";
+    if (
+      conv.agent_idle_seconds !== null &&
+      conv.agent_idle_seconds < config.agent_idle_minutes * 60
+    )
+      return "skipped:human";
+  }
   if (conv.opted_out) return "skipped:opted_out";
   if (!conv.recent) return "skipped:window_closed";
   if (conv.connection_status !== "connected") return "skipped:not_connected";
@@ -333,6 +349,11 @@ export async function aiReply(
   };
 
   const handover = (rec: Decision, reason: string) =>
+    assist
+      ? // Already with the team: record the decision, send nothing, change nothing.
+        commit(rec, async () => ({}))
+      : handToTeam(rec, reason);
+  const handToTeam = (rec: Decision, reason: string) =>
     commit(rec, async (tx) => {
       const [row] = await tx<{ ok: boolean }[]>`
         select app.ai_handover(${conversationId}, ${conv.version}, ${reason}, ${notice}) as ok
@@ -422,9 +443,14 @@ export async function aiReply(
     );
   }
   return commit({ ...rec, outcome: d.action === "clarify" ? "clarify" : "sent" }, async (tx) => {
-    const [row] = await tx<{ id: string | null }[]>`
-      select app.ai_begin_reply(${conversationId}, ${conv.version}, ${d.reply}) as id
-    `;
+    const [row] = assist
+      ? await tx<{ id: string | null }[]>`
+          select app.ai_assist_reply(${conversationId}, ${conv.version}, ${d.reply},
+                                     ${config.agent_idle_minutes}) as id
+        `
+      : await tx<{ id: string | null }[]>`
+          select app.ai_begin_reply(${conversationId}, ${conv.version}, ${d.reply}) as id
+        `;
     return row?.id ? { messageId: row.id } : { outcome: "superseded" };
   });
 }
@@ -469,7 +495,8 @@ export async function aiTest(
                'match_customer' as reply_language_mode, 'en' as fixed_language,
                '' as business_description, '' as tenant_instructions,
                'handover' as weak_context_action, true as send_handover_message,
-               null as handover_message, 0 as monthly_reply_limit, '0' as monthly_token_limit,
+               null as handover_message, true as assist_after_handover, 10 as agent_idle_minutes,
+               0 as monthly_reply_limit, '0' as monthly_token_limit,
                t.name as business_name, coalesce(s.default_language, 'en') as default_language
           from public.tenants t left join public.tenant_settings s on s.tenant_id = t.id
          where t.id = app.worker_tenant()`,

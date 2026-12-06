@@ -12,6 +12,7 @@
  * The message ID is stored before sending, so the echo of our own message is
  * recognised as a duplicate and never hands the conversation over.
  */
+import { aiReplySuperseded } from "../processors/supersede";
 import type { Redis } from "ioredis";
 import type { RateLimiter } from "@helixa/jobs/rate-limit";
 import { withTenant, type Sql } from "../db";
@@ -42,6 +43,8 @@ type Row = {
   wa_message_id: string | null;
   conversation_version: number | null;
   control_mode: string;
+  ai_assist: boolean;
+  agent_after: boolean | null;
   current_version: number;
   last_inbound_at: Date | null;
   connection_id: string;
@@ -82,6 +85,7 @@ export async function sendBaileysMessage(
     const [r] = await tx<Row[]>`
       select m.id, m.status, m.body, m.source, m.type, m.purpose, m.template, m.wa_message_id,
              m.conversation_version, c.control_mode, c.version as current_version, c.last_inbound_at,
+             m.ai_assist, (m.ai_assist and app.last_agent_activity(c.id) > m.created_at) as agent_after,
              w.id as connection_id, w.provider, w.status as connection_status, w.automation_enabled,
              ct.wa_id, ct.wa_lid, ct.opted_out_at, app.service_state(m.tenant_id) as service_state
         from public.messages m
@@ -112,10 +116,7 @@ export async function sendBaileysMessage(
   if (r.source !== "agent" && !CONFIRMATIONS.has(r.purpose ?? "") && !r.automation_enabled) {
     return fail("AUTOMATION_OFF", "Not sent: automation is off for the unofficial connection.");
   }
-  if (
-    r.source === "ai" &&
-    (r.control_mode !== "ai" || r.current_version !== r.conversation_version)
-  ) {
+  if (r.source === "ai" && aiReplySuperseded(r)) {
     return fail("SUPERSEDED", "Not sent: a team member took over this conversation.");
   }
   if (r.opted_out_at && r.purpose !== "opt_out_confirmation") {
