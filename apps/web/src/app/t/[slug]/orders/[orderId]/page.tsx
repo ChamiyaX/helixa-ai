@@ -39,7 +39,7 @@ export default async function OrderPage({
       supabase
         .from("orders")
         .select(
-          "id, order_number, order_status, payment_status, payment_method, source, subtotal, discount_total, delivery_fee, tax_total, grand_total, amount_paid, currency, customer_snapshot, delivery_snapshot, delivery_address_snapshot, customer_note, cancel_reason, conversation_id, created_at",
+          "id, order_number, order_status, payment_status, payment_method, source, subtotal, discount_total, delivery_fee, tax_total, grand_total, amount_paid, currency, customer_snapshot, delivery_snapshot, delivery_address_snapshot, customer_note, cancel_reason, conversation_id, customer_id, created_at",
         )
         .eq("tenant_id", tenant.id)
         .eq("id", orderId)
@@ -172,7 +172,19 @@ export default async function OrderPage({
             <CardTitle>Customer</CardTitle>
           </CardHeader>
           <CardContent className="space-y-1 text-sm">
-            <p className="font-medium">{customer.name ?? "—"}</p>
+            <p className="font-medium">
+              {order.customer_id ? (
+                <Link
+                  href={`/t/${tenant.slug}/customers/${order.customer_id}`}
+                  className="text-accent hover:underline"
+                  data-testid="order-customer"
+                >
+                  {customer.name ?? "Customer"}
+                </Link>
+              ) : (
+                (customer.name ?? "—")
+              )}
+            </p>
             {customer.phone ? <p>{customer.phone}</p> : null}
             {customer.email ? <p>{customer.email}</p> : null}
             {order.customer_note ? (

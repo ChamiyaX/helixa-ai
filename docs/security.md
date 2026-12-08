@@ -251,3 +251,9 @@ See `docs/runbooks/incident-response.md` (alert playbook, security containment, 
 - The uploaded file's type is taken from its content. Size is limited to 5 MB in the action and in the bucket.
 - The Content-Security-Policy `img-src` now includes the Supabase origin so those pictures can be shown. Scripts, frames and connections are unchanged.
 - Store details can be changed only by an owner or admin; each change is audited.
+
+## Order management (part 4: customers, sales report)
+
+- `customer_list`, `sales_report` and `save_customer` check that the caller is a member of the workspace in the argument and filter every query by it. Another workspace's member gets an error, not an empty result.
+- Customer names, phone numbers, emails, addresses and notes are personal data. Every member of the workspace can read them (as they already could through orders); only owner, admin, supervisor and agent can edit, and edits are audited. They are not yet part of the workspace data export, and there is no delete in the dashboard.
+- The customer search text is matched literally (wildcards escaped) and limited in length.

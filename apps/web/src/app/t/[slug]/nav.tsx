@@ -6,6 +6,7 @@ import {
   BookOpen,
   Bot,
   ClipboardList,
+  Contact,
   CreditCard,
   Inbox,
   LayoutDashboard,
@@ -48,6 +49,7 @@ export function TenantNav({
     { label: "Leads", href: `${base}/leads`, icon: UserPlus },
     { label: "Orders", href: `${base}/orders`, icon: ShoppingCart },
     { label: "Products", href: `${base}/products`, icon: Package },
+    { label: "Customers", href: `${base}/customers`, icon: Contact },
     { label: "Team", href: `${base}/members`, icon: Users },
     {
       label: "Usage & billing",

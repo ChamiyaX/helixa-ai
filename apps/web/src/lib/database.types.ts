@@ -3678,6 +3678,20 @@ export type Database = {
         Args: { p_max_pages: number; p_tenant: string; p_title?: string; p_url: string };
         Returns: string;
       };
+      customer_list: {
+        Args: { p_limit: number; p_search: string; p_tenant: string };
+        Returns: {
+          created_at: string;
+          email: string;
+          from_whatsapp: boolean;
+          id: string;
+          last_order_at: string;
+          name: string;
+          orders: number;
+          phone_e164: string;
+          spent: number;
+        }[];
+      };
       delete_delivery_zone: { Args: { p_tenant: string; p_zone: string }; Returns: undefined };
       delete_keyword_rule: { Args: { p_rule: string }; Returns: undefined };
       delete_knowledge_source: { Args: { p_source: string }; Returns: string };
@@ -3725,6 +3739,11 @@ export type Database = {
         Returns: string;
       };
       revoke_invitation: { Args: { p_invitation: string }; Returns: undefined };
+      sales_report: { Args: { p_from: string; p_tenant: string; p_to: string }; Returns: Json };
+      save_customer: {
+        Args: { p_customer: string; p_data: Json; p_tenant: string };
+        Returns: undefined;
+      };
       save_delivery_zone: {
         Args: { p_data: Json; p_tenant: string; p_zone: string };
         Returns: string;

@@ -201,3 +201,9 @@ export const storeSettingsSchema = z.object({
     .regex(/^[A-Z0-9]{2,6}$/, "2 to 6 letters or digits."),
   codEnabled: z.boolean(),
 });
+
+export const customerSchema = z.object({
+  name: z.string().trim().min(1, "Enter a name.").max(120, "At most 120 characters."),
+  email: z.union([z.literal(""), z.email("Enter an email address.").max(254)]),
+  notes: z.string().trim().max(2000, "At most 2000 characters."),
+});

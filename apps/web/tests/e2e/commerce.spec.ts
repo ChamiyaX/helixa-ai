@@ -255,3 +255,98 @@ test("an agent cannot open store details", async ({ page }) => {
   await page.goto(`/t/${SLUG}/orders/settings`);
   await expect(page.getByText("You do not have access to this page")).toBeVisible();
 });
+
+test("customers and the sales report follow the orders", async ({ page }) => {
+  const stamp = Date.now();
+  const product = `E2E Lamp ${stamp}`;
+  const customer = `Report Customer ${stamp}`;
+  // A phone number of this test's own, so the customer is new.
+  const local = `07${String(stamp).slice(-8)}`;
+  const e164 = `+94${local.slice(1)}`;
+  await signIn(page, "owner@acme.test", `/t/${SLUG}/orders/reports`);
+  const number = async (testId: string) =>
+    Number((await page.getByTestId(testId).innerText()).replace(/[^0-9.]/g, ""));
+  const ordersBefore = await number("report-orders");
+  const salesBefore = await number("report-sales");
+
+  await page.goto(`/t/${SLUG}/products/new`);
+  const form = page.getByTestId("product-form");
+  await form.getByLabel("Name").fill(product);
+  await form.getByLabel(/^Price/).fill("2500");
+  await form.getByRole("button", { name: "Add product" }).click();
+  await expect(page.getByTestId("product-name")).toHaveText(product);
+  const row = page.getByTestId("stock-row");
+  await row.getByLabel(/^Quantity for/).fill("4");
+  await row.getByRole("button", { name: "Update" }).click();
+  await expect(row.getByTestId("available")).toHaveText("4");
+
+  await page.goto(`/t/${SLUG}/orders/new`);
+  const order = page.getByTestId("order-form");
+  await order
+    .getByLabel("Item 1")
+    .selectOption({ label: `${product} · LKR 2,500.00 · 4 available` });
+  await order.getByLabel("Quantity 1").fill("2");
+  await order.getByLabel("Name").fill(customer);
+  await order.getByLabel("Phone").fill(local);
+  await order.getByLabel("Address", { exact: true }).fill("5 Lake Road");
+  await order.getByRole("button", { name: "Create order" }).click();
+  await expect(page.getByTestId("order-number")).toHaveText(/^ORD-\d{5}$/);
+  const total = Number(
+    (await page.getByTestId("order-totals").innerText())
+      .match(/Total\s+LKR ([0-9,.]+)/)![1]!
+      .replace(/,/g, ""),
+  );
+  expect(total).toBeGreaterThanOrEqual(5000);
+
+  // The order links to its customer.
+  await page.getByTestId("order-customer").click();
+  await expect(page.getByTestId("customer-name")).toHaveText(customer);
+  await expect(page.getByText(e164)).toBeVisible();
+  await expect(page.getByTestId("customer-addresses")).toContainText("5 Lake Road");
+  await expect(page.getByTestId("customer-order-list")).toContainText("ORD-");
+
+  // Notes; a wrong email does not wipe them.
+  const details = page.getByTestId("customer-form");
+  await details.getByLabel(/^Notes/).fill("Call before delivery");
+  await details.getByLabel("Email").fill("not-an-email@x");
+  await details.getByRole("button", { name: "Save" }).click();
+  await expect(details.getByText("Customer saved.")).toHaveCount(0);
+  await details.getByLabel("Email").fill("report@example.com");
+  await details.getByRole("button", { name: "Save" }).click();
+  await expect(details.getByText("Customer saved.")).toBeVisible();
+  await page.reload();
+  await expect(details.getByLabel(/^Notes/)).toHaveValue("Call before delivery");
+
+  // Found by phone in the list, with one order.
+  await page.getByRole("link", { name: "Customers", exact: true }).click();
+  await page.getByLabel("Search customers").fill(local.slice(-6));
+  await page.getByRole("button", { name: "Search" }).click();
+  const found = page.getByTestId("customer-row");
+  await expect(found).toHaveCount(1);
+  await expect(found).toContainText(customer);
+  await expect(found.getByTestId("customer-orders")).toHaveText("1");
+
+  // The report moved by exactly this order.
+  await page.goto(`/t/${SLUG}/orders`);
+  await page.getByTestId("sales-report").click();
+  await expect(page.getByRole("heading", { name: "Sales report" })).toBeVisible();
+  expect(await number("report-orders")).toBe(ordersBefore + 1);
+  expect(await number("report-sales")).toBeCloseTo(salesBefore + total, 2);
+  await expect(page.getByTestId("report-products")).toContainText(product);
+  await page.getByRole("link", { name: "Last 7 days" }).click();
+  await expect(page).toHaveURL(/days=7/);
+  await expect(page.getByTestId("report-days")).toBeVisible();
+});
+
+test("a viewer can read customers and the report but not edit a customer", async ({ page }) => {
+  await signIn(page, "viewer@acme.test", `/t/${SLUG}/customers`);
+  await expect(page.getByRole("heading", { name: "Customers", exact: true })).toBeVisible();
+  const first = page.getByTestId("customer-row").first().getByRole("link");
+  if (await first.count()) {
+    await first.click();
+    await expect(page.getByTestId("customer-name")).toBeVisible();
+    await expect(page.getByTestId("customer-form")).toHaveCount(0);
+  }
+  await page.goto(`/t/${SLUG}/orders/reports`);
+  await expect(page.getByTestId("report-figures")).toBeVisible();
+});

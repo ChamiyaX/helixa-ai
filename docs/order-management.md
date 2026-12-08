@@ -1,6 +1,6 @@
 # Order management (OMS)
 
-Status on 2026-12-08: **parts 1, 2 and 3 are built and tested**. Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
+Status on 2026-12-08: **parts 1 to 4 are built and tested**. Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
 
 Source specification: "Helixa AI OMS — final technical architecture". This document records what was found in the repository first, how the specification was adapted to it, what exists, and how to deploy and roll back.
 
@@ -81,8 +81,7 @@ Error codes: `HX050`–`HX059` (`packages/core/src/errors.ts`).
 | Sales invoices, numbering, tax, PDF, sending by WhatsApp     | Not started. `orders.tax_total` is always 0. Generated invoices must not be described as legally compliant.                   |
 | Online payment gateway and webhooks, refunds                 | Not started. The interface (`createPayment`, `verifyPayment`, `handleWebhook`, `refundPayment`, `getPaymentStatus`) is not written; `order_payments.provider` / `provider_reference` are reserved for it. |
 | Customer messages about their order (confirmation, shipped)  | Not started. Only the owner is notified.                                                                                      |
-| Sales reports                                                | Not started.                                                                                                                  |
-| Customers screen, editing an order's items, returns          | Not started. A returned item is recorded today as a manual `returned` stock change.                                           |
+| Editing an order's items, returns, deleting a customer | Not started. A returned item is recorded today as a manual `returned` stock change. |
 | Custom store domains                                         | Out of scope for now (as in the specification).                                                                               |
 
 ## 5. Deploying part 1
@@ -177,3 +176,26 @@ Other changes: `apps/web/src/lib/csp.ts` allows images from the Supabase origin 
 Tests: `supabase/tests/database/16_store_settings.test.sql` (16), three more browser tests in `apps/web/tests/e2e/commerce.spec.ts` (upload, a fake picture refused, the picture loads, removal deletes the file; store details; the WhatsApp orders switch; an agent is kept out).
 
 Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web** only (the worker did not change in part 3). No new environment variables. Rolling back: redeploy the previous web image; the migration can stay. To undo it, drop policy `product_images_read` and re-create `save_store_settings` from the part 1 migration.
+
+## 9. Part 4: customers and sales report
+
+- **Customers** (`/t/<slug>/customers`, in the sidebar): everyone who has an order, with order count, total and last order; search by name, phone or email. The customer page shows details, saved addresses, their orders and a link to the WhatsApp conversation when an order came from one. Staff who manage orders can correct the name and email and keep notes; the phone number is not editable (it identifies the customer). Orders already placed keep the name they had. All members can read; viewers cannot edit.
+- **Sales report** (`/t/<slug>/orders/reports`, last 7 / 30 / 90 days): orders, sales, collected, still to collect, average order, cancelled orders, by day, best-selling products (top 10), where orders came from, and counts by status.
+
+Definitions (also stated on the screen):
+
+- An order is counted on the day it was **placed**, in the workspace's time zone.
+- **Sales** = totals of orders that were not cancelled, paid or not; includes delivery fees, after discounts.
+- **Collected** = payments recorded on those orders. **Still to collect** = the rest.
+- Only orders in the store's current currency are added up; orders in another currency are counted separately and mentioned, never converted.
+- **No profit figure.** The item cost is not saved with the order line, so any profit number would be a guess.
+
+Migration `supabase/migrations/20261219100000_commerce_reports.sql`: `public.customer_list`, `public.save_customer` (audited), `public.sales_report`. No table changes. Each function checks membership of the workspace it is asked about and reads only that workspace's rows.
+
+Code: `apps/web/src/app/t/[slug]/customers/` (new), `orders/reports/page.tsx` (new), links from the orders list and the order page, `nav.tsx`, `customerSchema` in `packages/core/src/commerce.ts`.
+
+Tests: `supabase/tests/database/17_commerce_reports.test.sql` (figures, cancelled orders, date range, other currency, search, roles, isolation), two browser tests in `apps/web/tests/e2e/commerce.spec.ts`.
+
+Limits: the lists stop at 200 customers / 100 orders per customer with no paging; no export to a file; no custom date range on the screen (the function accepts any range up to a year); a customer cannot be deleted or merged from the dashboard.
+
+Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web** only. No new environment variables. Rolling back: redeploy the previous web image; to remove the database side, drop the three functions.

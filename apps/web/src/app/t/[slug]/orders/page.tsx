@@ -63,7 +63,14 @@ export default async function OrdersPage({
           <h1 className="text-2xl font-semibold tracking-tight">Orders</h1>
           <p className="text-sm text-muted-foreground">Newest first (up to 200).</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href={`${base}/reports`}
+            className={buttonVariants({ variant: "outline" })}
+            data-testid="sales-report"
+          >
+            Sales report
+          </Link>
           {can(role, "commerce.manage") ? (
             <Link
               href={`${base}/settings`}
