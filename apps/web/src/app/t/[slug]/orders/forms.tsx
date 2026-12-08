@@ -535,9 +535,20 @@ export type StoreValues = {
   currency: string;
   order_prefix: string;
   cod_enabled: boolean;
+  slug: string;
+  published: boolean;
 };
 
-export function StoreSettingsForm({ slug, store }: { slug: string; store: StoreValues }) {
+export function StoreSettingsForm({
+  slug,
+  store,
+  origin,
+}: {
+  slug: string;
+  store: StoreValues;
+  /** e.g. https://app.example.com, to show the store's full address. */
+  origin: string;
+}) {
   const [state, action, pending] = useActionState(saveStoreSettingsAction, null);
   return (
     <form
@@ -623,6 +634,38 @@ export function StoreSettingsForm({ slug, store }: { slug: string; store: StoreV
           </span>
         </span>
       </label>
+      <fieldset className="space-y-4 border-t border-border pt-4">
+        <legend className="text-sm font-medium">Online store</legend>
+        <Field id="store-slug" label="Store address" error={fieldError(state, "slug")}>
+          <Input
+            id="store-slug"
+            name="storeSlug"
+            defaultValue={store.slug}
+            maxLength={40}
+            required
+          />
+        </Field>
+        <p className="text-xs text-muted-foreground" data-testid="store-url">
+          {origin}/store/{store.slug}
+        </p>
+        <label className="flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            name="published"
+            defaultChecked={store.published}
+            className={`mt-0.5 ${checkboxClass}`}
+          />
+          <span>
+            <span className="font-medium">Open the store to the public</span>
+            <span className="mt-0.5 block text-muted-foreground">
+              Anyone with the address can see your active products, prices and pictures, and place a
+              cash-on-delivery order without an account. Orders arrive here as “Website” orders and
+              hold stock until you confirm or cancel them, so check them regularly. Changing the
+              address breaks links you have already shared.
+            </span>
+          </span>
+        </label>
+      </fieldset>
       <SubmitButton pendingText="Saving…" disabled={pending}>
         Save
       </SubmitButton>

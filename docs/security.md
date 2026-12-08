@@ -270,3 +270,13 @@ See `docs/runbooks/incident-response.md` (alert playbook, security containment, 
 - The text is fixed and carries only the order number; the order number is stripped of formatting and line breaks.
 - Only an owner or admin can switch the feature on, and the change is audited. Staff cannot queue or send an update directly.
 - Baileys is unofficial and can get a number restricted. Nothing here hides automated sending or works around WhatsApp's limits.
+
+## Order management (part 7: public store)
+
+- First surface that unauthenticated visitors can write to. Access is four `SECURITY DEFINER` functions granted to `anon` (`store_catalog`, `store_quote`, `store_checkout`, `store_track`), each with `search_path = ''`; no table grant or RLS policy was opened to `anon`. They resolve the workspace from the store address only, so a caller cannot name a tenant id.
+- Open only while `stores.published` and the workspace's service is active. Publishing is owner/admin (`save_store_settings`), audited.
+- Prices, fees and stock come from the database; client-sent amounts are ignored. Input is validated in the function (item shape, quantities, phone format, lengths) because the functions can be called without the web app.
+- Abuse: guest orders reserve stock. Database caps (3 pending per phone, 30 pending and 60 an hour per store, 20x20 cart) bound this; per-IP limits in the web app (Redis, fail open) slow it. There is no CAPTCHA or phone verification, so a determined person can still fill a store's 30-order queue and block real orders until staff clear it. Accepted for now and stated in the dashboard text.
+- A guest cannot overwrite an existing customer's saved name or email by typing their phone number.
+- Tracking is by a random token in the URL (bearer link). The page returns no address, phone, email or notes, sets the referrer policy to `no-referrer` (meta tag) and is not indexed. Anyone holding the link can see the items and status.
+- The catalog exposes product names, prices, pictures and the store's contact phone/email to the public once published; the owner is told this on the switch.

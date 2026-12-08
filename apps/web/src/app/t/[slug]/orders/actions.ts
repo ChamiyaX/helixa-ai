@@ -215,11 +215,12 @@ export async function saveStoreSettingsAction(_prev: State, formData: FormData):
     currency: formString(formData, "currency"),
     orderPrefix: formString(formData, "orderPrefix"),
     codEnabled: formData.get("codEnabled") === "on",
+    slug: formString(formData, "storeSlug"),
+    published: formData.get("published") === "on",
   });
   if (!parsed.success) return validationFailure(parsed.error);
   const v = parsed.data;
   const supabase = await createClient();
-  // The store address and "published" are not sent: the database keeps them.
   const { error } = await supabase.rpc("save_store_settings", {
     p_tenant: auth.ctx.tenant.id,
     p_data: {
@@ -230,12 +231,19 @@ export async function saveStoreSettingsAction(_prev: State, formData: FormData):
       currency: v.currency,
       order_prefix: v.orderPrefix,
       cod_enabled: v.codEnabled,
+      slug: v.slug,
+      published: v.published,
     },
   });
   if (error) return fail(error.code);
   revalidatePath(`/t/${auth.ctx.tenant.slug}/orders`, "layout");
   revalidatePath(`/t/${auth.ctx.tenant.slug}/products`, "layout");
-  return { ok: true, message: "Store details saved." };
+  return {
+    ok: true,
+    message: v.published
+      ? "Saved. Your store is open to the public."
+      : "Saved. Your store is not public.",
+  };
 }
 
 export async function issueInvoiceAction(_prev: State, formData: FormData): Promise<State> {

@@ -3964,6 +3964,21 @@ export type Database = {
         Returns: string;
       };
       start_whatsapp_signup: { Args: { p_tenant: string }; Returns: string };
+      store_catalog: { Args: { p_slug: string }; Returns: Json };
+      store_checkout: {
+        Args: {
+          p_address: Json;
+          p_customer: Json;
+          p_items: Json;
+          p_key: string;
+          p_note: string;
+          p_slug: string;
+          p_zone: string;
+        };
+        Returns: Json;
+      };
+      store_quote: { Args: { p_items: Json; p_slug: string; p_zone: string }; Returns: Json };
+      store_track: { Args: { p_slug: string; p_token: string }; Returns: Json };
       take_over_conversation: { Args: { p_conversation: string }; Returns: number };
       transfer_ownership: { Args: { p_new_owner: string; p_tenant: string }; Returns: undefined };
       update_assistant_configuration: {

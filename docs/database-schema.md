@@ -351,3 +351,7 @@ Workspace deletion: a request (typed address) suspends the workspace at once, an
 - `20261219100000_commerce_reports.sql`: functions `customer_list`, `save_customer`, `sales_report`. No tables.
 - `20261220100000_sales_invoices.sql`: `stores.invoice_prefix`, `stores.next_invoice_no`; table `sales_invoices` (`tenant_id`, `order_id` unique, `invoice_number` unique per tenant, `seller_snapshot`, `issued_at`, `issued_by`); function `issue_order_invoice`. RLS: members and the worker select; no direct writes.
 - `20261221100000_order_customer_messages.sql`: `stores.customer_order_messages_enabled`; `messages.purpose` allows `order_update`; table `order_customer_messages` (`order_id`, `status`, `state` queued/sent/skipped, `reason`, `message_id`; unique per order and status); trigger on `order_status_history`; functions `set_customer_order_messages`, `app.order_messages_due`, `app.claim_order_message`.
+
+## 4.20 Order management, part 7 (`20261222100000_public_store.sql`)
+
+No new tables or columns. Functions: `public.store_catalog`, `public.store_quote`, `public.store_checkout`, `public.store_track` (execute granted to `anon` and `authenticated`), and internal `app.open_store`, `app.store_items_ok`. Website orders are ordinary rows in `orders` with `source = 'website'`, `created_by` null and `idempotency_key` prefixed `web:`.

@@ -158,5 +158,8 @@ export const RATE_RULES = {
   knowledgeTenant: { bucket: "knowledge:tenant", limit: 60, windowSeconds: minutes(60) },
   assistantTestTenant: { bucket: "ai-test:tenant", limit: 30, windowSeconds: minutes(10) },
   /** Only requests that FAIL signature checks count, so Meta's bursts are never limited. */
+  /** Public store: placing a guest order, and pricing a cart. */
+  storeCheckoutIp: { bucket: "store-checkout:ip", limit: 10, windowSeconds: minutes(60) },
+  storeQuoteIp: { bucket: "store-quote:ip", limit: 120, windowSeconds: minutes(10) },
   webhookBadSignatureIp: { bucket: "webhook-bad:ip", limit: 30, windowSeconds: minutes(5) },
 } as const satisfies Record<string, RateRule>;

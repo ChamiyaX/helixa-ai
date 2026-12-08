@@ -1,6 +1,6 @@
 # Order management (OMS)
 
-Status on 2026-12-08: **parts 1 to 6 are built and tested**. Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 6: order updates to the customer on WhatsApp (section 11). Part 5: sales invoices as PDF (section 10). Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
+Status on 2026-12-08: **parts 1 to 7 are built and tested**. Part 7: the public store, guest checkout and order tracking (section 12). Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 6: order updates to the customer on WhatsApp (section 11). Part 5: sales invoices as PDF (section 10). Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
 
 Source specification: "Helixa AI OMS — final technical architecture". This document records what was found in the repository first, how the specification was adapted to it, what exists, and how to deploy and roll back.
 
@@ -76,7 +76,6 @@ Error codes: `HX050`–`HX059` (`packages/core/src/errors.ts`).
 
 | Part of the specification                                    | State                                                                                                                         |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Public store `/store/<slug>`, guest checkout, order tracking | Not started. `stores.published` and `orders.tracking_token` are in place for it. Needs rate limits before it can be exposed.  |
 | Tax on orders and invoices; sending an invoice by WhatsApp | Not started. `orders.tax_total` is always 0 and invoices say they are not tax invoices. The assistant's `get_invoice` / `send_invoice` are not built. |
 | Online payment gateway and webhooks, refunds                 | Not started. The interface (`createPayment`, `verifyPayment`, `handleWebhook`, `refundPayment`, `getPaymentStatus`) is not written; `order_payments.provider` / `provider_reference` are reserved for it. |
 | Order updates for orders entered by staff or placed on a website; updates outside the 24-hour window (templates) | Not started. Only orders placed in a WhatsApp conversation are messaged, and only inside the window (section 11). |
@@ -162,8 +161,8 @@ Turn the switch off (immediate, per workspace), or redeploy the previous worker 
 Both had their database side since part 1 and no screen.
 
 - **Pictures** (product page → Pictures): up to 8 per product, JPEG/PNG/WebP, 5 MB each. The type is read from the file's first bytes, not its name. Upload and delete go through the signed-in user's session, so the storage policies (owner/admin, own workspace's folder, existing product) decide. Removing a picture deletes the row and the file. The bucket is public: anyone with a picture's link can open it, which the screen says.
-- **Store details** (`/t/<slug>/orders/settings`, owner/admin): business name, description, contact phone and email, currency (a label; nothing is converted), order number prefix, cash on delivery on/off. The store address and "published" are not on the screen because there is no public store yet.
-- The assistant does not send pictures to customers; they are shown in the dashboard only until the public store exists.
+- **Store details** (`/t/<slug>/orders/settings`, owner/admin): business name, description, contact phone and email, currency (a label; nothing is converted), order number prefix, cash on delivery on/off. The store address and "published" were added to this screen in part 7 (section 12).
+- The assistant does not send pictures to customers; they are shown in the dashboard and on the public store (section 12).
 
 Migration `supabase/migrations/20261218100000_store_settings.sql`:
 
@@ -256,3 +255,48 @@ Code: `apps/worker/src/processors/order-message.ts` (new), `sweep.ts`, `main.ts`
 Tests: `supabase/tests/database/19_order_customer_messages.test.sql` (every rule above, roles, isolation), `apps/worker/tests/order-messages.test.ts` (real database, mock Graph API: sent once, language, sweeper, opt-out), unit tests for the wording, one browser test for the switch.
 
 Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web and worker** (the worker must be the new image before the switch is turned on, otherwise queued updates are dropped after an hour unsent). Rolling back: turn the switch off, or redeploy the previous images (queued rows then expire unsent). To remove the database side: drop the trigger and its function, the two worker functions, `set_customer_order_messages`, table `order_customer_messages`, the column, and restore the previous `messages_purpose_check` (only possible while no message has `purpose = 'order_update'`).
+
+## 12. Part 7: the public store
+
+What an owner gets: on **Store details** there is now a store address and a switch "Open the store to the public". While it is on, `/store/<address>` on the app's own domain shows the workspace's active products (name, description, price, pictures, options, delivery areas) to anyone, and a visitor can put items in a cart and place a **cash-on-delivery** order without an account. After ordering they land on a tracking page with an unguessable link (`/store/<address>/order/<token>`). The order arrives in the dashboard as a "Website" order, pending, with stock reserved, and the owner is notified like for any order.
+
+### How it is built
+
+The web app has no service-role key, so the store goes through four database functions callable by `anon` (migration `supabase/migrations/20261222100000_public_store.sql`). They are the only access a visitor has; tables stay closed to `anon`.
+
+| Function | Does |
+| --- | --- |
+| `public.store_catalog(slug)` | Store name and contact, up to 200 active products, options, delivery areas. Null unless the store is published and the workspace's service is active. |
+| `public.store_quote(slug, items, zone)` | Totals for a cart, from `app.quote_order`. Prices sent by the browser are ignored. |
+| `public.store_checkout(slug, customer, items, zone, address, note, key)` | Places the order through the same `app.place_order` as every other order (source `website`, COD). The same key again returns the same order. |
+| `public.store_track(slug, token)` | Order number, status, items, totals, steps. Keeps working after the store is closed. |
+
+Never returned to a visitor: cost prices, SKUs, drafts and archived products, exact stock above 20, other customers, and on the tracking page the address, phone number, email, notes and cancellation reason.
+
+Pages: `apps/web/src/app/store/[slug]/` (`page.tsx`, `checkout/`, `order/[token]/`, `actions.ts`, `cart.ts`). The cart lives in the browser's local storage; nothing is stored on the server until checkout. A store that is not open answers 404. Every page of the app, the store included, is marked `noindex` today, so the store is reached by its link, not by search engines.
+
+### Limits against abuse
+
+Guest orders reserve stock, so a stranger could hold stock with fake orders. This is **bounded, not removed**:
+
+- in the database (cannot be bypassed by calling Supabase directly): a cart is at most 20 lines of at most 20 each; one phone number can have at most 3 website orders waiting for confirmation; a store can have at most 30 website orders waiting for confirmation and takes at most 60 an hour (answer: "busy");
+- in the web app: per IP address, 10 checkouts an hour and 120 price checks per 10 minutes (`packages/jobs/src/rate-limit.ts`, Redis). If Redis is unreachable this limiter lets requests through; the database limits still apply. A hidden form field catches simple bots. There is no CAPTCHA and no phone verification.
+- a guest who types an existing customer's phone number cannot change that customer's saved name or email; the order shows the typed name.
+
+Consequence for owners: check website orders regularly and cancel fake ones (cancelling releases the stock). A store with 30 unconfirmed website orders stops taking new ones until they are confirmed or cancelled.
+
+### Not covered
+
+- online payment (cash on delivery only; if the owner turned COD off, the store shows products but cannot take orders);
+- customer accounts, order history for a shopper, editing or cancelling an order from the tracking page;
+- order updates on WhatsApp for website orders (section 11 covers WhatsApp orders only), email or SMS confirmation;
+- search, categories filter, product detail pages, more than 200 products, custom domains, search-engine indexing;
+- phone numbers are checked for format only, not that they belong to the shopper.
+
+### Tests
+
+`supabase/tests/database/20_public_store.test.sql` (60 checks: closed until published, what is hidden, catalog pricing, every refusal, idempotency, the three limits, saved customers untouched, tracking by token only, unpublish and suspension) and one browser test in `apps/web/tests/e2e/commerce.spec.ts` (owner publishes, a signed-out visitor orders and tracks, owner confirms, store closed again). The per-IP limiter was not exercised by a test.
+
+### Deploying and rolling back
+
+No new environment variables, containers, queues or storage. `npx supabase db push --remote`, then rebuild and redeploy **web** only. Nothing is public until an owner switches a store on. Rolling back: switch the store off (immediate), or redeploy the previous web image. To remove the database side: drop the four `public.store_*` functions, `app.store_items_ok` and `app.open_store`; website orders already placed stay as ordinary orders.

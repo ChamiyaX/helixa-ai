@@ -240,7 +240,7 @@ test("owner: store details and the WhatsApp orders switch", async ({ page }) => 
   await expect(form.getByLabel("Short description")).toHaveValue(description);
   await form.getByLabel("Contact phone").fill("077 123 4567");
   await form.getByRole("button", { name: "Save" }).click();
-  await expect(form.getByText("Store details saved.")).toBeVisible();
+  await expect(form.getByText("Saved. Your store is not public.")).toBeVisible();
   await page.reload();
   await expect(form.getByLabel("Short description")).toHaveValue(description);
   await expect(form.getByLabel("Contact phone")).toHaveValue("+94771234567");
@@ -429,4 +429,121 @@ test("owner: the order updates switch can be turned on and off", async ({ page }
   await page.getByTestId("order-row").first().getByRole("link").click();
   await expect(page.getByTestId("order-number")).toBeVisible();
   await expect(page.getByTestId("customer-update")).toHaveCount(0);
+});
+
+test("public store: publish, guest order, tracking, and closing again", async ({
+  page,
+  browser,
+}) => {
+  const name = `Web Mug ${Date.now()}`;
+  const address = "acme-shop";
+  // A phone number of its own, so repeated runs do not pile up on one customer.
+  const phone = `+9476${String(Date.now()).slice(-7)}`;
+  await signIn(page, "owner@acme.test", `/t/${SLUG}/products`);
+  await page.getByTestId("add-product").click();
+  const product = page.getByTestId("product-form");
+  await product.getByLabel("Name").fill(name);
+  await product.getByLabel(/^Price/).fill("900");
+  await product.getByRole("button", { name: "Add product" }).click();
+  await expect(page.getByTestId("product-name")).toHaveText(name);
+  const row = page.getByTestId("stock-row");
+  await row.getByLabel(/^Quantity for/).fill("4");
+  await row.getByRole("button", { name: "Update" }).click();
+  await expect(row.getByTestId("available")).toHaveText("4");
+
+  // Not public yet: a visitor gets nothing.
+  const visitorContext = await browser.newContext();
+  const visitor = await visitorContext.newPage();
+  await page.goto(`/t/${SLUG}/orders/settings`);
+  const form = page.getByTestId("store-settings-form");
+  await form.getByLabel("Store address").fill(address);
+  await form.getByLabel("Open the store to the public").uncheck();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText("Saved. Your store is not public.")).toBeVisible();
+  expect((await visitor.goto(`/store/${address}`))?.status()).toBe(404);
+
+  // A bad address is refused; then the owner opens the store.
+  await form.getByLabel("Store address").fill("No Spaces!");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText("Saved.", { exact: false })).toHaveCount(0);
+  await form.getByLabel("Store address").fill(address);
+  await form.getByLabel("Open the store to the public").check();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText("Saved. Your store is open to the public.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("store-live")).toContainText(`/store/${address}`);
+
+  // The visitor is not signed in.
+  await visitor.goto(`/store/${address}`);
+  await expect(visitor.getByTestId("store-name")).toBeVisible();
+  const card = visitor.getByTestId("store-product").filter({ hasText: name });
+  await expect(card.getByTestId("store-price")).toContainText("LKR 900.00");
+  await expect(card.getByText("Only 4 left")).toBeVisible();
+  await expect(visitor.getByTestId("cart-link")).toHaveText("Cart (0)");
+  await card.getByRole("button", { name: "Add to cart" }).click();
+  await card.getByRole("button", { name: "Added. Add another" }).click();
+  await expect(visitor.getByTestId("cart-link")).toHaveText("Cart (2)");
+  await visitor.getByTestId("cart-link").click();
+
+  await expect(visitor.getByTestId("cart-line")).toHaveCount(1);
+  await expect(visitor.getByTestId("cart-line")).toContainText(name);
+  await expect(visitor.getByTestId("cart-totals")).toContainText("LKR 1,800.00");
+  const total = (await visitor.getByTestId("cart-total").innerText()).trim();
+  const checkout = visitor.getByTestId("checkout-form");
+  await checkout.getByLabel("Your name").fill("Kamal Web");
+  await checkout.getByLabel("Phone number").fill("12");
+  if (await checkout.getByLabel("Delivery address").count()) {
+    await checkout.getByLabel("Delivery address").fill("45 Kandy Road");
+    await checkout.getByLabel("City").fill("Kandy");
+  }
+  await checkout.getByRole("button", { name: "Place order" }).click();
+  await expect(checkout.getByRole("alert").first()).toBeVisible();
+  await expect(visitor).toHaveURL(new RegExp(`/store/${address}/checkout$`));
+  await checkout.getByLabel("Phone number").fill(phone);
+  await checkout.getByRole("button", { name: "Place order" }).click();
+
+  // The tracking page, by its unguessable link.
+  await expect(visitor).toHaveURL(new RegExp(`/store/${address}/order/[A-Za-z0-9_-]{32,}`));
+  await expect(visitor.getByTestId("track-placed")).toBeVisible();
+  const orderNumber = (await visitor.getByTestId("track-number").innerText()).trim();
+  expect(orderNumber).toMatch(/ORD-\d{5}/);
+  await expect(visitor.getByTestId("track-status")).toContainText(/waiting|received|pending/i);
+  await expect(visitor.getByTestId("track-items")).toContainText(name);
+  await expect(visitor.getByTestId("track-total")).toHaveText(total);
+  await expect(visitor.getByText("45 Kandy Road")).toHaveCount(0);
+  await expect(visitor.getByText(phone)).toHaveCount(0);
+  const trackUrl = visitor.url().split("?")[0]!;
+  // The cart was emptied, and a made-up link opens nothing.
+  await visitor.goto(`/store/${address}`);
+  await expect(visitor.getByTestId("cart-link")).toHaveText("Cart (0)");
+  await expect(
+    visitor.getByTestId("store-product").filter({ hasText: name }).getByText("Only 2 left"),
+  ).toBeVisible();
+  expect((await visitor.goto(`/store/${address}/order/${"x".repeat(48)}`))?.status()).toBe(404);
+
+  // The owner sees it as a website order and confirms it.
+  await page.goto(`/t/${SLUG}/orders?status=pending`);
+  await page
+    .getByTestId("orders")
+    .getByRole("link", { name: /ORD-\d{5}/ })
+    .filter({ hasText: orderNumber.match(/ORD-\d{5}/)![0] })
+    .click();
+  await expect(page.getByTestId("order-number")).toContainText(orderNumber.match(/ORD-\d{5}/)![0]);
+  await expect(page.getByText("Website").first()).toBeVisible();
+  await expect(page.getByText(phone)).toBeVisible();
+  await expect(page.getByTestId("order-totals")).toContainText(total);
+  await page.getByTestId("order-status-form").getByRole("button", { name: "Update" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Confirmed");
+  await visitor.goto(trackUrl);
+  await expect(visitor.getByTestId("track-status")).toContainText(/confirmed/i);
+
+  // Closing the store hides it; the tracking link still works.
+  await page.goto(`/t/${SLUG}/orders/settings`);
+  await form.getByLabel("Open the store to the public").uncheck();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText("Saved. Your store is not public.")).toBeVisible();
+  expect((await visitor.goto(`/store/${address}`))?.status()).toBe(404);
+  expect((await visitor.goto(trackUrl))?.status()).toBe(200);
+  await expect(visitor.getByTestId("track-number")).toContainText(orderNumber);
+  await visitorContext.close();
 });

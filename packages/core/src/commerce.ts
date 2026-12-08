@@ -200,6 +200,44 @@ export const storeSettingsSchema = z.object({
     .toUpperCase()
     .regex(/^[A-Z0-9]{2,6}$/, "2 to 6 letters or digits."),
   codEnabled: z.boolean(),
+  /** Public address of the store: /store/<slug>. */
+  slug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(
+      /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/,
+      "3 to 40 lowercase letters, digits or hyphens.",
+    ),
+  published: z.boolean(),
+});
+
+/** What a browser may put in a public store cart: at most 20 lines of at most 20 each. */
+export const storeCartSchema = z
+  .array(
+    z.object({
+      product_id: z.uuid(),
+      variant_id: z.uuid().nullable(),
+      quantity: z.number().int().min(1).max(20),
+    }),
+  )
+  .min(1)
+  .max(20);
+export type StoreCartLine = z.infer<typeof storeCartSchema>[number];
+
+export const storeCheckoutSchema = z.object({
+  name: z.string().trim().min(2, "Enter your name.").max(120, "At most 120 characters."),
+  phone: z
+    .string()
+    .trim()
+    .max(32)
+    .refine((v) => phoneToE164(v) !== null, "Enter a full phone number."),
+  email: z.union([z.literal(""), z.email("Enter an email address.").max(254)]),
+  zoneId: z.union([z.literal(""), z.uuid()]),
+  line1: z.string().trim().max(200, "At most 200 characters."),
+  city: z.string().trim().max(100, "At most 100 characters."),
+  note: z.string().trim().max(500, "At most 500 characters."),
+  key: z.string().regex(/^[A-Za-z0-9-]{16,80}$/),
 });
 
 export const customerSchema = z.object({

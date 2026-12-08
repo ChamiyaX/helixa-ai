@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { can } from "@helixa/core/rbac";
 import { getTenantContext } from "@/lib/auth";
+import { publicEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { NoAccess } from "@/components/no-access";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,7 +17,9 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
   const supabase = await createClient();
   const { data: store, error } = await supabase
     .from("stores")
-    .select("name, description, contact_phone, contact_email, currency, order_prefix, cod_enabled")
+    .select(
+      "name, description, contact_phone, contact_email, currency, order_prefix, cod_enabled, slug, published",
+    )
     .eq("tenant_id", tenant.id)
     .maybeSingle();
   if (error) throw new Error("Failed to load store details.");
@@ -30,12 +33,24 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
       <p className="text-sm text-muted-foreground">
         How your business appears on orders, and how orders are numbered and paid.
       </p>
+      {store?.published ? (
+        <p className="mt-4 text-sm" data-testid="store-live">
+          Your store is open:{" "}
+          <a
+            href={`/store/${store.slug}`}
+            className="text-accent hover:underline"
+            target="_blank"
+            rel="noopener"
+          >
+            /store/{store.slug}
+          </a>
+        </p>
+      ) : null}
       <Card className="mt-6">
         <CardHeader>
           <CardTitle>Business</CardTitle>
           <CardDescription>
-            There is no public online store yet; these details are used for orders taken by your
-            team and by the assistant.
+            These details appear on orders, invoices and your online store.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -51,8 +66,11 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
                   currency: "LKR",
                   order_prefix: "ORD",
                   cod_enabled: true,
+                  slug: tenant.slug,
+                  published: false,
                 }
               }
+              origin={new URL(publicEnv.NEXT_PUBLIC_APP_URL).origin}
             />
           ) : (
             <p className="text-sm text-muted-foreground">
