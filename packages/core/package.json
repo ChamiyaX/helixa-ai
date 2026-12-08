@@ -9,7 +9,8 @@
     "./redirect": "./src/redirect.ts",
     "./errors": "./src/errors.ts",
     "./hours": "./src/hours.ts",
-    "./automation": "./src/automation.ts"
+    "./automation": "./src/automation.ts",
+    "./notifications": "./src/notifications.ts"
   },
   "scripts": {
     "lint": "eslint .",

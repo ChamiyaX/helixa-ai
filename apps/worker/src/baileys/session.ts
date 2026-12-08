@@ -22,6 +22,8 @@ export type SocketLike = {
     content: { text: string },
     options?: { messageId?: string },
   ): Promise<unknown>;
+  /** Whether numbers are registered on WhatsApp (used before an owner notification). */
+  onWhatsApp?(...jids: string[]): Promise<{ jid: string; exists: unknown }[] | undefined>;
 };
 
 export type SocketFactory = (auth: AuthenticationState) => SocketLike;
@@ -97,6 +99,26 @@ export class BaileysSession {
 
   get linked(): boolean {
     return Boolean(this.auth.creds.me?.id);
+  }
+
+  /** The linked business number (digits), when the link is up. */
+  get ownNumber(): string | null {
+    return ownNumber(this.sock?.user?.id);
+  }
+
+  /**
+   * Is this number registered on WhatsApp? null when the link cannot say
+   * (not open, lookup unavailable or failed): the caller then just tries.
+   */
+  async isOnWhatsApp(digits: string): Promise<boolean | null> {
+    if (!this.open || !this.sock?.onWhatsApp) return null;
+    try {
+      const found = await this.sock.onWhatsApp(`${digits}@s.whatsapp.net`);
+      if (!found) return null;
+      return found.some((r) => Boolean(r.exists));
+    } catch {
+      return null;
+    }
   }
 
   async start(): Promise<void> {

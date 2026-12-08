@@ -91,6 +91,17 @@ Record the result (date, number used, any WhatsApp warnings) in the pilot notes.
 - If WhatsApp ends a link (`REFUSED_BY_WHATSAPP`, `LOGGED_OUT`), the session is
   deleted and nothing is retried. Tell the owner; do not try to "get around" it.
 
+### Owner notifications
+
+- Settings → "Personal WhatsApp notifications" shows the history per workspace
+  (status, tries, a short reason). In the database: `owner_notifications`.
+- Common reasons: `NO_LINK` / `EXPIRED` (no open link for 30 minutes),
+  `RATE_LIMITED` (the link's caps), `THROTTLED` (over 30 an hour),
+  `DELIVERY_UNKNOWN` (WhatsApp did not confirm; not resent automatically).
+- Logs: `docker compose logs baileys | grep notify` (IDs and codes only).
+- Turning the pilot off stops notifications too; handovers still work and
+  show in the inbox as before.
+
 ## 5. Turn the pilot off (rollback)
 
 Any step on its own stops new links; do all three to remove the option.

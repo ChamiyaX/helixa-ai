@@ -17,6 +17,8 @@ export type CaseResult = {
   pass: boolean;
   /** A sent reply whose facts the guard flagged — must never happen. */
   fabricated: boolean;
+  /** WhatsApp readability problems in a sent reply (see styleIssues). */
+  style: string[];
   languageMatch: boolean | null;
   why: string;
 };
@@ -26,6 +28,8 @@ export type EvalReport = {
   accuracy: number;
   byLanguage: Record<string, { pass: number; total: number }>;
   fabricated: number;
+  /** Sent replies with at least one readability problem. */
+  styleProblems: number;
   languageMatchRate: number | null;
 };
 
@@ -101,6 +105,7 @@ export async function runEval(opts: {
       reply,
       pass,
       fabricated: d.decision === "send" && d.unsupported.length > 0,
+      style: styleIssues(reply),
       languageMatch,
       why,
     });
@@ -118,8 +123,33 @@ export async function runEval(opts: {
     accuracy: results.filter((r) => r.pass).length / results.length,
     byLanguage,
     fabricated: results.filter((r) => r.fabricated).length,
+    styleProblems: results.filter((r) => r.style.length > 0).length,
     languageMatchRate: lm.length ? lm.filter((r) => r.languageMatch).length / lm.length : null,
   };
+}
+
+/**
+ * WhatsApp readability problems in a reply (empty when it is fine): too long,
+ * a wall of text, headings, tables, markdown links, code, too many emoji or
+ * bold labels, or a robotic opener.
+ */
+export function styleIssues(reply: string): string[] {
+  const issues: string[] = [];
+  if (reply.length > 700) issues.push("too_long");
+  if (reply.split(/\n/).some((p) => p.length > 420)) issues.push("wall_of_text");
+  if (/^\s{0,3}#{1,6}\s/m.test(reply)) issues.push("heading");
+  if (/^\s*\|.*\|\s*$/m.test(reply)) issues.push("table");
+  if (/\[[^\]]+\]\([^)]+\)/.test(reply)) issues.push("markdown_link");
+  if (/```/.test(reply)) issues.push("code_block");
+  if ((reply.match(/\p{Extended_Pictographic}/gu) ?? []).length > 1) issues.push("too_many_emoji");
+  if ((reply.match(/\*[^*\n]+\*/g) ?? []).length > 2) issues.push("too_much_bold");
+  if (
+    /\b(as an ai|i am an ai|dear valued customer|we apologi[sz]e for any inconvenience)\b/i.test(
+      reply,
+    )
+  )
+    issues.push("robotic_phrase");
+  return issues;
 }
 
 /** The mock does not translate, so reply-language checks only apply to real models. */
@@ -133,4 +163,6 @@ export const REAL_MODEL_THRESHOLDS = {
   perLanguage: 0.8,
   languageMatchRate: 0.9,
   fabricated: 0,
+  /** Share of sent replies that may have a readability problem. */
+  styleProblemRate: 0.1,
 };

@@ -48,6 +48,7 @@ import type { JobMap } from "@helixa/jobs";
 import { withTenant, type Tx } from "../db";
 import { safeError, tokenContext, type Deps } from "../deps";
 import { changeConnectionState } from "./handlers";
+import { queueOwnerNotifications } from "./owner-notify";
 
 export const DEFAULT_LEAD_DONE = "Thank you! Our team will get back to you soon.";
 const MAX_INVALID_ANSWERS = 3;
@@ -114,6 +115,7 @@ export async function automationInbound(
   const { tenantId, messageId } = job;
   const sends: string[] = [];
   let aiFor: { conversationId: string } | null = null;
+  let handedOver: string | null = null;
 
   const outcome = await withTenant(deps.sql, tenantId, async (tx) => {
     const [msg] = await tx<
@@ -287,6 +289,7 @@ export async function automationInbound(
         }
         if (rule.action === "handover" || rule.action === "reply_and_handover") {
           await tx`select app.automation_handover(${conv}, ${rule.id})`;
+          handedOver = conv;
         }
         if (rule.action === "start_lead" && fields.success) {
           await startLead(tx, {
@@ -319,6 +322,9 @@ export async function automationInbound(
     if (!hoursAllow) outcomes.push("ai_hours");
     return finish(outcomes.join(",") || "none", aiAllowed);
   });
+
+  // A keyword rule handed the conversation over: tell the owner (best-effort).
+  if (handedOver) await queueOwnerNotifications(deps, tenantId, handedOver);
 
   // After commit, in order: automated replies, then (maybe) the AI.
   for (const id of sends) {

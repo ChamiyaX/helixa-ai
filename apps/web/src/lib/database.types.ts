@@ -1416,6 +1416,161 @@ export type Database = {
           },
         ];
       };
+      owner_notification_settings: {
+        Row: {
+          consent_at: string | null;
+          consent_by: string | null;
+          created_at: string;
+          enabled: boolean;
+          notify_conversation_summary: boolean;
+          notify_customer_details: boolean;
+          notify_human_handover: boolean;
+          notify_last_customer_message: boolean;
+          notify_new_orders: boolean;
+          notify_order_status_changes: boolean;
+          notify_urgent_messages: boolean;
+          phone_e164: string | null;
+          recipient_lid: string | null;
+          tenant_id: string;
+          updated_at: string;
+          updated_by: string | null;
+          verified_at: string | null;
+          verify_attempts: number;
+          verify_code_hash: string | null;
+          verify_expires_at: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          consent_at?: string | null;
+          consent_by?: string | null;
+          created_at?: string;
+          enabled?: boolean;
+          notify_conversation_summary?: boolean;
+          notify_customer_details?: boolean;
+          notify_human_handover?: boolean;
+          notify_last_customer_message?: boolean;
+          notify_new_orders?: boolean;
+          notify_order_status_changes?: boolean;
+          notify_urgent_messages?: boolean;
+          phone_e164?: string | null;
+          recipient_lid?: string | null;
+          tenant_id: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          verified_at?: string | null;
+          verify_attempts?: number;
+          verify_code_hash?: string | null;
+          verify_expires_at?: string | null;
+        };
+        Update: {
+          consent_at?: string | null;
+          consent_by?: string | null;
+          created_at?: string;
+          enabled?: boolean;
+          notify_conversation_summary?: boolean;
+          notify_customer_details?: boolean;
+          notify_human_handover?: boolean;
+          notify_last_customer_message?: boolean;
+          notify_new_orders?: boolean;
+          notify_order_status_changes?: boolean;
+          notify_urgent_messages?: boolean;
+          phone_e164?: string | null;
+          recipient_lid?: string | null;
+          tenant_id?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          verified_at?: string | null;
+          verify_attempts?: number;
+          verify_code_hash?: string | null;
+          verify_expires_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "owner_notification_settings_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: true;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      owner_notifications: {
+        Row: {
+          attempt_count: number;
+          connection_id: string | null;
+          conversation_id: string | null;
+          created_at: string;
+          event_key: string;
+          event_type: string;
+          id: string;
+          last_error: string | null;
+          payload: NonNullable<Json>;
+          provider_message_id: string | null;
+          recipient: string;
+          sent_at: string | null;
+          status: string;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          attempt_count?: number;
+          connection_id?: string | null;
+          conversation_id?: string | null;
+          created_at?: string;
+          event_key: string;
+          event_type: string;
+          id?: string;
+          last_error?: string | null;
+          payload?: NonNullable<Json>;
+          provider_message_id?: string | null;
+          recipient: string;
+          sent_at?: string | null;
+          status?: string;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          attempt_count?: number;
+          connection_id?: string | null;
+          conversation_id?: string | null;
+          created_at?: string;
+          event_key?: string;
+          event_type?: string;
+          id?: string;
+          last_error?: string | null;
+          payload?: NonNullable<Json>;
+          provider_message_id?: string | null;
+          recipient?: string;
+          sent_at?: string | null;
+          status?: string;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "owner_notifications_connection_id_fkey";
+            columns: ["connection_id"];
+            isOneToOne: false;
+            referencedRelation: "whatsapp_connections";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "owner_notifications_conversation_id_fkey";
+            columns: ["conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "conversations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "owner_notifications_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       payment_events: {
         Row: {
           amount_minor: number | null;
@@ -2574,12 +2729,17 @@ export type Database = {
       };
       reindex_knowledge_source: { Args: { p_source: string }; Returns: number };
       remove_member: { Args: { p_tenant: string; p_user: string }; Returns: undefined };
+      remove_owner_notification_number: { Args: { p_tenant: string }; Returns: undefined };
       request_data_export: { Args: { p_tenant: string }; Returns: string };
       request_workspace_deletion: {
         Args: { p_confirm: string; p_tenant: string };
         Returns: string;
       };
       resume_ai: { Args: { p_conversation: string }; Returns: number };
+      retry_owner_notification: {
+        Args: { p_notification: string; p_tenant: string };
+        Returns: string;
+      };
       revoke_invitation: { Args: { p_invitation: string }; Returns: undefined };
       save_keyword_rule: {
         Args: {
@@ -2593,6 +2753,18 @@ export type Database = {
           p_tenant: string;
         };
         Returns: string;
+      };
+      save_owner_notification_settings: {
+        Args: {
+          p_conversation_summary: boolean;
+          p_customer_details: boolean;
+          p_enabled: boolean;
+          p_human_handover: boolean;
+          p_last_customer_message: boolean;
+          p_tenant: string;
+          p_urgent: boolean;
+        };
+        Returns: undefined;
       };
       schedule_follow_up: {
         Args: {
@@ -2610,6 +2782,7 @@ export type Database = {
         Args: { p_limit?: number; p_query: string; p_tenant: string };
         Returns: string[];
       };
+      send_owner_test_notification: { Args: { p_tenant: string }; Returns: string };
       send_text_message: { Args: { p_body: string; p_conversation: string }; Returns: string };
       set_assistant_assist: {
         Args: { p_enabled: boolean; p_idle_minutes: number; p_tenant: string };
@@ -2621,6 +2794,10 @@ export type Database = {
         Returns: undefined;
       };
       set_message_retention: { Args: { p_months: number; p_tenant: string }; Returns: undefined };
+      set_owner_notification_number: {
+        Args: { p_consent: boolean; p_phone: string; p_tenant: string };
+        Returns: string;
+      };
       set_subscription_cancellation: {
         Args: { p_cancel: boolean; p_tenant: string };
         Returns: undefined;
@@ -2701,6 +2878,10 @@ export type Database = {
           p_timezone: string;
         };
         Returns: Json;
+      };
+      verify_owner_notification_number: {
+        Args: { p_code: string; p_tenant: string };
+        Returns: boolean;
       };
       workspace_service: { Args: { p_tenant: string }; Returns: Json };
     };

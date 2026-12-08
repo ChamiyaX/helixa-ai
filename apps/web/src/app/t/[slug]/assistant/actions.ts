@@ -18,7 +18,7 @@ const configSchema = z
     enabled: z.boolean(),
     confirmEnable: z.boolean(),
     displayName: z.string().trim().min(1, "Enter a name.").max(60, "At most 60 characters."),
-    tone: z.enum(["friendly", "professional", "concise"]),
+    tone: z.enum(["friendly", "professional", "casual", "concise"]),
     languageMode: z.enum(["match_customer", "fixed"]),
     fixedLanguage: z.enum(["en", "si", "singlish"]),
     businessDescription: z.string().trim().max(1500, "At most 1500 characters."),

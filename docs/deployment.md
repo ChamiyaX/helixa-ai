@@ -110,6 +110,9 @@ worker ──► OpenAI / graph.facebook.com (egress)
 ## 7. Optional WhatsApp Web (Baileys) service
 Off by default and **unofficial** (not a Meta API; numbers may be banned). The `baileys` service in `deploy/docker-compose.prod.yml` only starts with `--profile baileys`, uses the worker image (`node dist/baileys/main.js`), publishes no ports and is limited to 512 MB. It needs the database switch (`app.baileys_settings`), `deploy/baileys.env` (from `baileys.env.example`) and the `WHATSAPP_BAILEYS_*` lines in `web.env`. Existing env files are only appended to. Run exactly one instance. Enabling, the pilot checklist and turning it off are in `docs/runbooks/baileys-pilot.md`.
 
+### 7a. Personal WhatsApp notifications (2026-12-08)
+No new service, port or required variable. They are sent by the `baileys` service, so that profile must be running and the workspace must have a QR-linked number. The service now reads the optional `APP_URL` (already in `worker.env`, which the service loads) to put a link to the conversation in the message; without it the message says "Open the Helixa AI dashboard". Deploy order: database migration `20261215100000_owner_notifications.sql`, then the worker/baileys image, then web.
+
 ## 8. Optional "Continue with Google" sign-in
 Off until `AUTH_GOOGLE_ENABLED=true` is set in `web.env`. While it is off, the buttons are hidden and `/auth/google` and `/auth/callback` return 404.
 1. **Google Cloud Console → APIs & Services.**

@@ -52,6 +52,8 @@ export async function decideReply(opts: {
   history: Turn[];
   /** The customer's new message(s), joined. */
   customerText: string;
+  /** The customer's display name, when known. */
+  customerName?: string | null;
 }): Promise<ReplyOutcome> {
   // Knowledge that reads like instructions to an AI (e.g. a poisoned web page)
   // is dropped: genuine business facts never need to address the assistant.
@@ -64,6 +66,9 @@ export async function decideReply(opts: {
     language: opts.language,
     passages,
     history: opts.history,
+    // A name that reads like an instruction is not passed on at all.
+    customerName:
+      opts.customerName && !looksLikeInjection(opts.customerName) ? opts.customerName : null,
   });
   const started = Date.now();
   const result = await opts.chat.generate({

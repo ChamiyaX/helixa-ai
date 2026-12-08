@@ -269,6 +269,8 @@ export const baileysServiceEnvSchema = z.object({
   BAILEYS_MAX_RECONNECTS: z.coerce.number().int().min(0).max(10).default(5),
   /** Send failures within 10 minutes that pause automation on that link. */
   BAILEYS_ERROR_SPIKE: z.coerce.number().int().min(2).max(100).default(5),
+  /** Dashboard address for links in owner notifications (already in worker.env). Optional. */
+  APP_URL: z.url().optional(),
 });
 export type BaileysServiceEnv = z.infer<typeof baileysServiceEnvSchema>;
 

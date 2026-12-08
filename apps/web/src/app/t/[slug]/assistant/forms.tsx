@@ -129,6 +129,7 @@ export function AssistantForm({
             <Select id="as-tone" name="tone" defaultValue={values.tone}>
               <option value="friendly">Friendly</option>
               <option value="professional">Professional</option>
+              <option value="casual">Casual</option>
               <option value="concise">Short and to the point</option>
             </Select>
           </Field>

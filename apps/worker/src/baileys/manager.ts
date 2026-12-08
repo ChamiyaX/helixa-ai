@@ -21,6 +21,7 @@ import type { Logger } from "../logger";
 import { applyEvent, type InboundTrigger } from "../processors/handlers";
 import { pgSessionRepo, useEncryptedAuthState, type SessionRepo } from "./auth-state";
 import { toEvent, toStatus, type BaileysState } from "./mapping";
+import { ownerChannelMessages } from "./notify";
 import { BaileysSession, type SocketFactory } from "./session";
 
 export type ManagerDeps = {
@@ -211,7 +212,15 @@ export class BaileysManager {
           select id from public.whatsapp_connections
            where id = ${connectionId} and provider = 'baileys' and status <> 'disconnected' for share`;
         if (!live) return;
+        // The owner's notification channel is not a customer conversation.
+        const chat = events.flatMap((e) =>
+          e.kind === "echo" || e.kind === "inbound_message"
+            ? [{ kind: e.kind, waMessageId: e.waMessageId, peer: e.peer }]
+            : [],
+        );
+        const internal = await ownerChannelMessages(tx, chat);
         for (const event of events) {
+          if ("waMessageId" in event && internal.has(event.waMessageId)) continue;
           await applyEvent(tx, { tenantId, connectionId }, event, triggers);
         }
       },

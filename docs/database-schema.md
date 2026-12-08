@@ -316,3 +316,12 @@ Workspace deletion: a request (typed address) suspends the workspace at once, an
 - Store a customer's phone number only when Meta provides it and it is needed; prefer the BSUID.
 - Never store message bodies in logs or `audit_logs`.
 - Hash IPs in audit logs with a rotating salt.
+
+## 4.16 Personal WhatsApp notifications (`20261215100000_owner_notifications.sql`)
+- `owner_notification_settings` (PK `tenant_id`): `phone_e164`, `recipient_lid`, `verified_at`, `verify_code_hash`, `verify_expires_at`, `verify_attempts`, `enabled`, `notify_human_handover`, `notify_customer_details`, `notify_conversation_summary`, `notify_last_customer_message`, `notify_new_orders`, `notify_order_status_changes`, `notify_urgent_messages`, `consent_at`, `consent_by`, `updated_by`. RLS: owner/admin select (never `verify_code_hash` or `recipient_lid`: column grants); worker select and update of `recipient_lid` only, bound to `app.worker_tenant()`. All writes go through RPCs.
+- `owner_notifications`: `event_type` (human_handover, urgent, verification, test, order_created, order_status), `event_key` (unique per tenant), `conversation_id`, `recipient`, `payload` (reason, summary, code until sent; hidden from members), `connection_id`, `status` (queued, sending, sent, failed), `attempt_count`, `provider_message_id`, `last_error` (a short code), `sent_at`. RLS: owner/admin select; worker select/update for its tenant.
+- Functions: `app.owner_notify`, trigger `app.owner_notify_on_handover`, `app.owner_notifications_due`, `app.owner_notifications_maintain`; RPCs `set_owner_notification_number`, `verify_owner_notification_number`, `remove_owner_notification_number`, `save_owner_notification_settings`, `send_owner_test_notification`, `retry_owner_notification` (owner/admin, audited as `notifications.*`).
+- `app.ai_handover` has a fifth argument `p_summary` (stored in the event's metadata).
+- `assistant_configurations.tone` also allows `casual`.
+- Limits: 30 event notifications per workspace per hour (over it: logged as failed `THROTTLED`), 5 codes and 5 test messages per hour, 5 tries per code.
+- Retention: notification rows are deleted after 90 days; both tables are removed with the workspace (cascade). The personal number is not part of the data export.

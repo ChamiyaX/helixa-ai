@@ -45,6 +45,8 @@ export type GuardDecision =
       reason: HandoverReason | "guard_blocked";
       flags: GuardFlag[];
       unsupported: string[];
+      /** The model's note for the team (never sent to the customer); null if none or unsafe. */
+      summary: string | null;
     };
 
 export const MAX_REPLY_CHARS = 1000;
@@ -86,7 +88,8 @@ export function checkReply(opts: {
     reason: HandoverReason | "guard_blocked",
     flags: GuardFlag[],
     unsupported: string[] = [],
-  ) => ({ decision: "handover", reason, flags, unsupported }) as const;
+    summary: string | null = null,
+  ) => ({ decision: "handover", reason, flags, unsupported, summary }) as const;
 
   if (opts.refusal) return handover("guard_blocked", ["refused"]);
   if (opts.incomplete) return handover("guard_blocked", ["incomplete"]);
@@ -94,10 +97,16 @@ export function checkReply(opts: {
   if (!parsed.success) return handover("guard_blocked", ["invalid_output"]);
   const out: ModelReply = parsed.data;
 
+  const summary = teamSummary(out.summary);
   if (out.action === "handover")
-    return handover(out.handover_reason === "none" ? "other" : out.handover_reason, []);
+    return handover(
+      out.handover_reason === "none" ? "other" : out.handover_reason,
+      [],
+      [],
+      summary,
+    );
   if (out.action === "clarify" && opts.weakContextAction === "handover") {
-    return handover("no_information", []);
+    return handover("no_information", [], [], summary);
   }
 
   const flags: GuardFlag[] = [];
@@ -155,6 +164,13 @@ export function checkReply(opts: {
     flags,
     unsupported,
   };
+}
+
+/** The model's handover note, kept only if it is short plain text without our prompt markers. */
+export function teamSummary(raw: string): string | null {
+  const s = raw.replace(/\s+/g, " ").trim();
+  if (!s || PROMPT_MARKERS.some((m) => s.toLowerCase().includes(m.toLowerCase()))) return null;
+  return s.slice(0, 300);
 }
 
 /** What the customer is told when a human takes over (unless the business set its own text). */

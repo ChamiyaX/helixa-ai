@@ -23,6 +23,7 @@ import { decideReply, type ReplyOutcome } from "@helixa/ai/reply";
 import type { JobMap } from "@helixa/jobs";
 import { withTenant, type Tx } from "../db";
 import type { Deps } from "../deps";
+import { queueOwnerNotifications } from "./owner-notify";
 
 export type AiDeps = {
   chat: ChatProvider;
@@ -184,12 +185,14 @@ export async function aiReply(
         opted_out: boolean;
         baileys_automation_off: boolean;
         agent_idle_seconds: number | null;
+        customer_name: string | null;
       }[]
     >`
       select c.version, c.control_mode, c.status,
              extract(epoch from now() - app.last_agent_activity(c.id))::float8 as agent_idle_seconds,
              coalesce(c.last_inbound_at > now() - interval '24 hours', false) as recent,
              w.status as connection_status, ct.opted_out_at is not null as opted_out,
+             coalesce(ct.app_contact_name, ct.profile_name) as customer_name,
              (w.provider = 'baileys' and not w.automation_enabled) as baileys_automation_off
         from public.conversations c
         join public.whatsapp_connections w on w.id = c.connection_id
@@ -351,15 +354,23 @@ export async function aiReply(
     }
   };
 
-  const handover = (rec: Decision, reason: string) =>
+  const handover = (rec: Decision, reason: string, summary: string | null = null) =>
     assist
       ? // Already with the team: record the decision, send nothing, change nothing.
         commit(rec, async () => ({}))
-      : handToTeam(rec, reason);
-  const handToTeam = (rec: Decision, reason: string) =>
+      : handToTeam(rec, reason, summary);
+  const handToTeam = async (rec: Decision, reason: string, summary: string | null) => {
+    const outcome = await commitHandover(rec, reason, summary);
+    // The handover is committed. Telling the owner is separate and best-effort:
+    // it can never fail or delay the handover (the sweeper covers a lost job).
+    await queueOwnerNotifications(deps, tenantId, conversationId);
+    return outcome;
+  };
+  const commitHandover = (rec: Decision, reason: string, summary: string | null) =>
     commit(rec, async (tx) => {
       const [row] = await tx<{ ok: boolean }[]>`
-        select app.ai_handover(${conversationId}, ${conv.version}, ${reason}, ${notice}) as ok
+        select app.ai_handover(${conversationId}, ${conv.version}, ${reason}, ${notice},
+                               ${summary}) as ok
       `;
       if (!row?.ok) return { outcome: "superseded" };
       const [sys] = notice
@@ -437,6 +448,7 @@ export async function aiReply(
       passages,
       history,
       customerText,
+      customerName: conv.customer_name,
     });
     deps.log.info(
       { tenantId, conversationId, retrieve_ms: retrieveMs, model_ms: result.latencyMs },
@@ -459,6 +471,7 @@ export async function aiReply(
     return handover(
       { ...rec, outcome: d.reason === "guard_blocked" ? "blocked" : "handover" },
       d.reason,
+      d.summary,
     );
   }
   return commit({ ...rec, outcome: d.action === "clarify" ? "clarify" : "sent" }, async (tx) => {

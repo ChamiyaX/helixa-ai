@@ -130,6 +130,20 @@ export async function sweep(deps: Deps): Promise<Record<string, number>> {
     });
   }
 
+  // Owner notifications: expire stale ones, re-queue those whose job was lost.
+  await sql`select app.owner_notifications_maintain()`;
+  const notifications = await sql<
+    { tenant_id: string; notification_id: string; attempt_count: number }[]
+  >`select tenant_id, notification_id, attempt_count from app.owner_notifications_due()`;
+  for (const n of notifications) {
+    counts.owner_notification = (counts.owner_notification ?? 0) + 1;
+    await enqueue.add("baileys.notify", {
+      tenantId: n.tenant_id,
+      notificationId: n.notification_id,
+      attempt: n.attempt_count,
+    });
+  }
+
   const purged = await sql`
     delete from public.webhook_events
     where status in ('processed', 'ignored')

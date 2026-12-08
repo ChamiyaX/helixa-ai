@@ -10,6 +10,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { formatBytes } from "@/components/usage";
 import { formatDateTime } from "@/lib/utils";
 import { SettingsForm, TransferOwnershipForm } from "./forms";
+import { NotificationsCard } from "./notifications-card";
 import {
   CancelDeletionForm,
   DeleteWorkspaceForm,
@@ -139,6 +140,14 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
           )}
         </CardContent>
       </Card>
+
+      {can(role, "settings.manage") ? (
+        <NotificationsCard
+          tenantId={tenant.id}
+          slug={tenant.slug}
+          active={tenant.status === "active"}
+        />
+      ) : null}
 
       <Card>
         <CardHeader>

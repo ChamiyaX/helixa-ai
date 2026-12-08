@@ -18,6 +18,7 @@ import { createSql } from "../db";
 import { safeError } from "../deps";
 import { createLogger } from "../logger";
 import { BaileysManager } from "./manager";
+import { sendOwnerNotification } from "./notify";
 import { RetryLater, sendBaileysMessage } from "./send";
 
 const env = parseBaileysServiceEnv(process.env);
@@ -86,6 +87,19 @@ if (!env.WHATSAPP_BAILEYS_ENABLED) {
             errorSpike: env.BAILEYS_ERROR_SPIKE,
           },
           job.data as JobMap["baileys.send"],
+        );
+      case "baileys.notify":
+        return sendOwnerNotification(
+          {
+            sql,
+            log,
+            limiter,
+            manager: mgr,
+            perMinute: env.BAILEYS_SEND_PER_MINUTE,
+            perDay: env.BAILEYS_SEND_PER_DAY,
+            appUrl: env.APP_URL ?? null,
+          },
+          job.data as JobMap["baileys.notify"],
         );
       default:
         throw new Error(`Unknown job ${job.name}`);

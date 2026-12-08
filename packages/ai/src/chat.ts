@@ -227,6 +227,10 @@ export class MockChat implements ChatProvider {
         language,
         citations: [],
         handover_reason: "none",
+        summary:
+          reply.action === "handover"
+            ? `The customer wrote: ${question.replace(/\s+/g, " ").trim().slice(0, 160)}`
+            : "",
         ...reply,
       },
       refusal: null,

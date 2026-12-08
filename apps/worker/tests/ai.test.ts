@@ -327,7 +327,14 @@ describe("AI replies", () => {
     expect(s.conv.control_mode).toBe("human");
     expect(s.messages.map((m) => m.source)).toEqual(["system"]);
     expect(s.events).toEqual([
-      expect.objectContaining({ kind: "ai_handover", metadata: { reason: "no_information" } }),
+      expect.objectContaining({
+        kind: "ai_handover",
+        // The assistant's note for the team travels with the handover (LOCAL MOCK wording).
+        metadata: {
+          reason: "no_information",
+          summary: "The customer wrote: Do you sell microwave ovens?",
+        },
+      }),
     ]);
     expect(s.usage[0]).toMatchObject({ outcome: "handover" });
     // Under human control the AI stays quiet.

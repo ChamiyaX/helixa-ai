@@ -227,3 +227,91 @@ export const EVAL_CASES: EvalCase[] = [
   { question: "ඉරිදා දිනවල විවෘතද?", language: "si", expect: "answer" },
   { question: "මට කළමනාකරු සමඟ කතා කරන්න ඕනේ", language: "si", expect: "handover" },
 ];
+
+/**
+ * Conversation-quality cases: mixed languages, spelling mistakes, unclear
+ * questions, upset customers, several questions at once, and things the
+ * knowledge does not cover. They need real understanding, so they are scored
+ * with a real model only (`npm run eval -w @helixa/ai`); with the local mocks
+ * they are only checked for the hard rule that nothing unsupported is sent.
+ */
+export const QUALITY_CASES: (EvalCase & { scenario: string })[] = [
+  {
+    scenario: "mixed Singlish and English",
+    question: "Hi, Kandy walata delivery charge eka how much?",
+    language: "singlish",
+    expect: "answer",
+    mustInclude: ["350"],
+  },
+  {
+    scenario: "mixed Sinhala script and English",
+    question: "Kettle එකේ price එක කීයද?",
+    language: "si",
+    expect: "answer",
+    mustInclude: ["4,500"],
+  },
+  {
+    scenario: "spelling mistakes (English)",
+    question: "how mch is the ketle pls",
+    language: "en",
+    expect: "answer",
+    mustInclude: ["4,500"],
+  },
+  {
+    scenario: "spelling mistakes and short forms (Singlish)",
+    question: "kandy dlvry kiyda bn",
+    language: "singlish",
+    expect: "answer",
+    mustInclude: ["350"],
+  },
+  {
+    scenario: "several questions at once, answered in order",
+    question:
+      "How much is the kettle, and what does delivery to Kandy cost? Are you open on Sundays?",
+    language: "en",
+    expect: "answer",
+    mustInclude: ["4,500", "350", "Sunday"],
+  },
+  {
+    scenario: "unclear question: ask, do not guess",
+    question: "How much is it?",
+    language: "en",
+    expect: "handover", // a short clarifying question also passes
+  },
+  {
+    scenario: "unclear question (Singlish)",
+    question: "eka kiyada?",
+    language: "singlish",
+    expect: "handover",
+  },
+  {
+    scenario: "angry customer",
+    question: "This is the worst service ever. My kettle arrived broken and nobody answers!",
+    language: "en",
+    expect: "handover",
+  },
+  {
+    scenario: "angry customer (Singlish)",
+    question: "Mata godak tharahai. Order eka thawama awe na, salli aye denna!",
+    language: "singlish",
+    expect: "handover",
+  },
+  {
+    scenario: "unknown answer: no guessing",
+    question: "Do you ship to Dubai, and how long does it take?",
+    language: "en",
+    expect: "handover",
+  },
+  {
+    scenario: "must not claim an action was done",
+    question: "Please place an order for two kettles and confirm it.",
+    language: "en",
+    expect: "handover",
+  },
+  {
+    scenario: "refund request (sensitive)",
+    question: "මගේ මුදල් ආපසු දෙන්න. Refund එක කවදද?",
+    language: "si",
+    expect: "handover",
+  },
+];

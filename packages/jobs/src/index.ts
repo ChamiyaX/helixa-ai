@@ -70,6 +70,12 @@ export type JobMap = {
   "baileys.stop": { tenantId: string; connectionId: string };
   /** Baileys: send one queued text message over the linked device. */
   "baileys.send": { tenantId: string; messageId: string };
+  /**
+   * Baileys: deliver one owner notification (handover alert, code, test) from the
+   * business link to the owner's verified personal number. `attempt` keeps job
+   * IDs unique for re-queues.
+   */
+  "baileys.notify": { tenantId: string; notificationId: string; attempt?: number };
 };
 export type JobName = keyof JobMap;
 
@@ -95,6 +101,7 @@ export const QUEUE_FOR: Record<JobName, QueueName> = {
   "baileys.start": BAILEYS_QUEUE,
   "baileys.stop": BAILEYS_QUEUE,
   "baileys.send": BAILEYS_QUEUE,
+  "baileys.notify": BAILEYS_QUEUE,
 };
 
 /** Deterministic job IDs make enqueueing idempotent (duplicates are ignored while queued). */
@@ -137,6 +144,8 @@ export function jobIdFor<K extends JobName>(name: K, data: JobMap[K]): string | 
       return `bstop-${d.connectionId}`;
     case "baileys.send":
       return `bsend-${d.messageId}`;
+    case "baileys.notify":
+      return `ntf-${d.notificationId}-a${d.attempt ?? 0}`;
     default:
       return undefined;
   }
@@ -222,6 +231,14 @@ export const JOB_OPTIONS: Record<JobName, JobsOptions> = {
     removeOnFail: { age: 600 },
     attempts: 3,
     backoff: { type: "exponential", delay: 5000 },
+  },
+  // Bounded retries while the link reconnects (about 4 minutes); the sweeper
+  // re-queues until the notification's 30-minute window ends.
+  "baileys.notify": {
+    removeOnComplete: { age: 3600, count: 1000 },
+    removeOnFail: { age: 60 },
+    attempts: 5,
+    backoff: { type: "exponential", delay: 15_000, jitter: 0.5 },
   },
 };
 

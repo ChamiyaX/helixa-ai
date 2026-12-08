@@ -57,6 +57,13 @@ const SAFE_MESSAGES: Record<string, string> = {
     "Another WhatsApp connection is active or being set up. Disconnect it first; connections are never switched automatically.",
   HX041: "The unofficial connection pilot is full. Please use the Official WhatsApp Cloud API.",
   HX042: "Follow-ups and templates are not available on the unofficial WhatsApp Web connection.",
+  HX043: "Link your WhatsApp number with a QR code first. Notifications are sent from that number.",
+  HX044: "Too many attempts. Please wait an hour and try again.",
+  HX045: "No code is waiting. Send a new code.",
+  HX046: "Use a different number: that one is the business WhatsApp number.",
+  HX047: "Tick the box to agree before saving the number.",
+  HX048: "Verify the personal number first.",
+  HX049: "This notification cannot be sent again.",
   "22023": "Please check the details you entered.",
 };
 
