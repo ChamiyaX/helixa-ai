@@ -547,3 +547,88 @@ test("public store: publish, guest order, tracking, and closing again", async ({
   await expect(visitor.getByTestId("track-number")).toContainText(orderNumber);
   await visitorContext.close();
 });
+
+test("a return puts stock back and a refund is recorded on the order", async ({ page }) => {
+  const name = `Return Cup ${Date.now()}`;
+  await signIn(page, "owner@acme.test", `/t/${SLUG}/products`);
+  await page.getByTestId("add-product").click();
+  const product = page.getByTestId("product-form");
+  await product.getByLabel("Name").fill(name);
+  await product.getByLabel(/^Price/).fill("1000");
+  await product.getByRole("button", { name: "Add product" }).click();
+  await expect(page.getByTestId("product-name")).toHaveText(name);
+  const productUrl = page.url();
+  const row = page.getByTestId("stock-row");
+  await row.getByLabel(/^Quantity for/).fill("5");
+  await row.getByRole("button", { name: "Update" }).click();
+  await expect(row.getByTestId("available")).toHaveText("5");
+
+  await page.goto(`/t/${SLUG}/orders/new`);
+  const order = page.getByTestId("order-form");
+  await order.getByLabel("Item 1").selectOption({ label: `${name} · LKR 1,000.00 · 5 available` });
+  await order.getByLabel("Quantity 1").fill("3");
+  await order.getByLabel("Name").fill("Sunil Return");
+  await order.getByLabel("Phone").fill("077 555 1212");
+  await order.getByLabel("Address", { exact: true }).fill("9 Lake Road");
+  await order.getByRole("button", { name: "Create order" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Pending");
+  const orderUrl = page.url();
+  const total = (await page.getByTestId("order-totals").innerText()).match(
+    /Total\s*LKR ([\d,]+\.\d\d)/,
+  )![1]!;
+
+  // Nothing can come back before the order is sent.
+  await expect(page.getByTestId("return-form")).toHaveCount(0);
+  const status = page.getByTestId("order-status-form");
+  await status.getByRole("button", { name: "Update" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Confirmed");
+  await status.getByLabel("New status").selectOption("ready_to_ship");
+  await status.getByRole("button", { name: "Update" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Ready to ship");
+  await status.getByLabel("New status").selectOption("shipped");
+  await status.getByRole("button", { name: "Update" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Shipped");
+  // No money received yet: nothing to refund.
+  await expect(page.getByTestId("refund-form")).toHaveCount(0);
+  await page.getByTestId("payment-form").getByRole("button", { name: "Record payment" }).click();
+  await expect(page.getByTestId("payment-status")).toHaveText("Paid");
+
+  // One of the three comes back and goes on the shelf again.
+  const ret = page.getByTestId("return-form");
+  await ret.getByLabel("Why they came back").fill("Wrong size");
+  await ret.getByRole("button", { name: "Record return" }).click();
+  await expect(ret.getByText("Enter how many of an item came back.")).toBeVisible();
+  await ret.getByLabel(`Returned: ${name}`).fill("1");
+  await ret.getByRole("button", { name: "Record return" }).click();
+  await expect(page.getByTestId("returns")).toContainText(`1 × ${name}`);
+  await expect(page.getByTestId("returns")).toContainText("put back in stock · Wrong size");
+  await expect(page.getByTestId("order-items")).toContainText("1 returned");
+  await expect(page.getByTestId("return-form").getByText("(up to 2)")).toBeVisible();
+  await expect(page.getByTestId("order-status")).toHaveText("Shipped");
+  await expect(page.getByTestId("payment-status")).toHaveText("Paid");
+
+  // The refund is its own step, and cannot exceed what was received.
+  const refund = page.getByTestId("refund-form");
+  await expect(refund.getByLabel(/^Amount given back/)).toHaveValue(total.replace(/,/g, ""));
+  await refund.getByLabel(/^Amount given back/).fill("999999");
+  await refund.getByLabel("Reason for the refund").fill("One cup returned");
+  await refund.getByRole("button", { name: "Record refund" }).click();
+  await expect(refund.getByText("That is more than was received for this order.")).toBeVisible();
+  await refund.getByLabel(/^Amount given back/).fill("1000");
+  await refund.getByRole("button", { name: "Record refund" }).click();
+  await expect(page.getByTestId("payment-status")).toHaveText("Partly refunded");
+  await expect(page.getByTestId("refunds")).toContainText("Refunded LKR 1,000.00 · Cash");
+  await expect(page.getByTestId("refunds")).toContainText("One cup returned");
+  await expect(page.getByTestId("order-totals")).toContainText("Refunded");
+
+  // 5 − 3 sent + 1 back.
+  await page.goto(productUrl);
+  await expect(page.getByTestId("stock-row").getByTestId("on-hand")).toHaveText("3");
+  await expect(page.getByTestId("movements")).toContainText("Returned from ORD-");
+
+  // An agent can record a return but is not offered the refund.
+  await page.context().clearCookies();
+  await signIn(page, "agent@acme.test", new URL(orderUrl).pathname);
+  await expect(page.getByTestId("return-form")).toBeVisible();
+  await expect(page.getByTestId("refund-form")).toHaveCount(0);
+});

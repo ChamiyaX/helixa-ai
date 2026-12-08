@@ -1813,6 +1813,7 @@ export type Database = {
           product_id: string | null;
           product_name_snapshot: string;
           quantity: number;
+          returned_quantity: number;
           sku_snapshot: string | null;
           tenant_id: string;
           unit_price: number;
@@ -1830,6 +1831,7 @@ export type Database = {
           product_id?: string | null;
           product_name_snapshot: string;
           quantity: number;
+          returned_quantity?: number;
           sku_snapshot?: string | null;
           tenant_id: string;
           unit_price: number;
@@ -1846,6 +1848,7 @@ export type Database = {
           product_id?: string | null;
           product_name_snapshot?: string;
           quantity?: number;
+          returned_quantity?: number;
           sku_snapshot?: string | null;
           tenant_id?: string;
           unit_price?: number;
@@ -1945,6 +1948,148 @@ export type Database = {
           },
         ];
       };
+      order_refunds: {
+        Row: {
+          amount: number;
+          created_at: string;
+          id: string;
+          method: string;
+          order_id: string;
+          reason: string;
+          recorded_by: string | null;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount: number;
+          created_at?: string;
+          id?: string;
+          method: string;
+          order_id: string;
+          reason: string;
+          recorded_by?: string | null;
+          tenant_id: string;
+        };
+        Update: {
+          amount?: number;
+          created_at?: string;
+          id?: string;
+          method?: string;
+          order_id?: string;
+          reason?: string;
+          recorded_by?: string | null;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "order_refunds_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_refunds_tenant_id_order_id_fkey";
+            columns: ["tenant_id", "order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      order_return_items: {
+        Row: {
+          id: string;
+          order_item_id: string;
+          quantity: number;
+          return_id: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: string;
+          order_item_id: string;
+          quantity: number;
+          return_id: string;
+          tenant_id: string;
+        };
+        Update: {
+          id?: string;
+          order_item_id?: string;
+          quantity?: number;
+          return_id?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "order_return_items_order_item_id_fkey";
+            columns: ["order_item_id"];
+            isOneToOne: false;
+            referencedRelation: "order_items";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_return_items_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_return_items_tenant_id_return_id_fkey";
+            columns: ["tenant_id", "return_id"];
+            isOneToOne: false;
+            referencedRelation: "order_returns";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      order_returns: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          order_id: string;
+          reason: string;
+          restocked: boolean;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          order_id: string;
+          reason: string;
+          restocked: boolean;
+          tenant_id: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          order_id?: string;
+          reason?: string;
+          restocked?: boolean;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "order_returns_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_returns_tenant_id_order_id_fkey";
+            columns: ["tenant_id", "order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
       order_status_history: {
         Row: {
           actor_type: string;
@@ -2000,6 +2145,7 @@ export type Database = {
       orders: {
         Row: {
           amount_paid: number;
+          amount_refunded: number;
           cancel_reason: string | null;
           cancelled_at: string | null;
           confirmed_at: string | null;
@@ -2035,6 +2181,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           amount_paid?: number;
+          amount_refunded?: number;
           cancel_reason?: string | null;
           cancelled_at?: string | null;
           confirmed_at?: string | null;
@@ -2069,6 +2216,7 @@ export type Database = {
         };
         Update: {
           amount_paid?: number;
+          amount_refunded?: number;
           cancel_reason?: string | null;
           cancelled_at?: string | null;
           confirmed_at?: string | null;
@@ -3835,6 +3983,26 @@ export type Database = {
           p_method: string;
           p_note?: string;
           p_order: string;
+          p_tenant: string;
+        };
+        Returns: string;
+      };
+      record_order_refund: {
+        Args: {
+          p_amount: number;
+          p_method: string;
+          p_order: string;
+          p_reason: string;
+          p_tenant: string;
+        };
+        Returns: string;
+      };
+      record_order_return: {
+        Args: {
+          p_items: Json;
+          p_order: string;
+          p_reason: string;
+          p_restock: boolean;
           p_tenant: string;
         };
         Returns: string;

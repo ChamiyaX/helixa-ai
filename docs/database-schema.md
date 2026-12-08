@@ -355,3 +355,7 @@ Workspace deletion: a request (typed address) suspends the workspace at once, an
 ## 4.20 Order management, part 7 (`20261222100000_public_store.sql`)
 
 No new tables or columns. Functions: `public.store_catalog`, `public.store_quote`, `public.store_checkout`, `public.store_track` (execute granted to `anon` and `authenticated`), and internal `app.open_store`, `app.store_items_ok`. Website orders are ordinary rows in `orders` with `source = 'website'`, `created_by` null and `idempotency_key` prefixed `web:`.
+
+## 4.21 Order management, part 8 (`20261223100000_order_returns.sql`)
+
+Columns `orders.amount_refunded` (0 to `amount_paid`) and `order_items.returned_quantity` (0 to `quantity`). Tables `order_returns` (reason, restocked), `order_return_items` (return, order item, quantity), `order_refunds` (amount, method cash/bank_transfer/other, reason). Functions `public.record_order_return`, `public.record_order_refund`; `record_order_payment` and `sales_report` replaced (`sales_report` gains `refunded`; `collected` is net of refunds).

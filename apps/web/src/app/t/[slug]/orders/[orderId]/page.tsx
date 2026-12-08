@@ -8,6 +8,7 @@ import {
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
+  REFUND_METHOD_LABELS,
   type OrderStatus,
 } from "@helixa/core/commerce";
 import { can } from "@helixa/core/rbac";
@@ -19,7 +20,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/feedback";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { hasUnprintableText } from "@/lib/sales-invoice-pdf";
-import { IssueInvoiceForm, OrderStatusForm, PaymentForm } from "../forms";
+import { IssueInvoiceForm, OrderStatusForm, PaymentForm, RefundForm, ReturnForm } from "../forms";
 import { ORDER_STATUS_BADGE } from "../shared";
 
 export const metadata: Metadata = { title: "Order" };
@@ -42,6 +43,8 @@ export default async function OrderPage({
     { data: items },
     { data: history },
     { data: payments },
+    { data: returns },
+    { data: refunds },
   ] = await Promise.all([
     supabase
       .from("order_customer_messages")
@@ -57,7 +60,7 @@ export default async function OrderPage({
     supabase
       .from("orders")
       .select(
-        "id, order_number, order_status, payment_status, payment_method, source, subtotal, discount_total, delivery_fee, tax_total, grand_total, amount_paid, currency, customer_snapshot, delivery_snapshot, delivery_address_snapshot, customer_note, cancel_reason, conversation_id, customer_id, created_at",
+        "id, order_number, order_status, payment_status, payment_method, source, subtotal, discount_total, delivery_fee, tax_total, grand_total, amount_paid, amount_refunded, currency, customer_snapshot, delivery_snapshot, delivery_address_snapshot, customer_note, cancel_reason, conversation_id, customer_id, created_at",
       )
       .eq("tenant_id", tenant.id)
       .eq("id", orderId)
@@ -65,7 +68,7 @@ export default async function OrderPage({
     supabase
       .from("order_items")
       .select(
-        "id, product_name_snapshot, variant_snapshot, sku_snapshot, unit_price, quantity, line_total",
+        "id, product_name_snapshot, variant_snapshot, sku_snapshot, unit_price, quantity, returned_quantity, line_total",
       )
       .eq("tenant_id", tenant.id)
       .eq("order_id", orderId)
@@ -82,6 +85,18 @@ export default async function OrderPage({
       .eq("tenant_id", tenant.id)
       .eq("order_id", orderId)
       .order("created_at"),
+    supabase
+      .from("order_returns")
+      .select("id, reason, restocked, created_at, order_return_items(order_item_id, quantity)")
+      .eq("tenant_id", tenant.id)
+      .eq("order_id", orderId)
+      .order("created_at"),
+    supabase
+      .from("order_refunds")
+      .select("id, amount, method, reason, created_at")
+      .eq("tenant_id", tenant.id)
+      .eq("order_id", orderId)
+      .order("created_at"),
   ]);
   if (!order) notFound();
   const canManage = can(role, "orders.manage") && tenant.status === "active";
@@ -91,6 +106,14 @@ export default async function OrderPage({
   const address = (order.delivery_address_snapshot ?? {}) as Snapshot;
   const money = (n: number) => formatMoney(n, order.currency);
   const balance = order.grand_total - order.amount_paid;
+  const refundable = order.amount_paid - order.amount_refunded;
+  const canRefund = can(role, "commerce.manage") && tenant.status === "active";
+  const itemLabel = (i: { product_name_snapshot: string; variant_snapshot: string | null }) =>
+    `${i.product_name_snapshot}${i.variant_snapshot ? ` (${i.variant_snapshot})` : ""}`;
+  const returnable = (items ?? [])
+    .filter((i) => i.quantity > i.returned_quantity)
+    .map((i) => ({ id: i.id, label: itemLabel(i), remaining: i.quantity - i.returned_quantity }));
+  const wasSent = status === "shipped" || status === "delivered";
   const unprintable = [
     customer.name,
     [address.line1, address.line2, address.city].filter(Boolean).join(" "),
@@ -169,7 +192,14 @@ export default async function OrderPage({
                     ) : null}
                   </TD>
                   <TD>{money(i.unit_price)}</TD>
-                  <TD>{i.quantity}</TD>
+                  <TD>
+                    {i.quantity}
+                    {i.returned_quantity > 0 ? (
+                      <span className="block text-xs text-muted-foreground">
+                        {i.returned_quantity} returned
+                      </span>
+                    ) : null}
+                  </TD>
                   <TD className="text-right">{money(i.line_total)}</TD>
                 </TR>
               ))}
@@ -184,6 +214,9 @@ export default async function OrderPage({
             {order.tax_total > 0 ? <Line label="Tax" value={money(order.tax_total)} /> : null}
             <Line label="Total" value={money(order.grand_total)} bold />
             <Line label="Paid" value={money(order.amount_paid)} />
+            {order.amount_refunded > 0 ? (
+              <Line label="Refunded" value={money(order.amount_refunded)} />
+            ) : null}
             <Line label="Balance due" value={money(balance)} />
           </dl>
         </CardContent>
@@ -313,8 +346,73 @@ export default async function OrderPage({
               currency={order.currency}
             />
           ) : null}
+          {(refunds ?? []).length ? (
+            <ul className="space-y-1 text-sm" data-testid="refunds">
+              {(refunds ?? []).map((r) => (
+                <li key={r.id}>
+                  Refunded {money(r.amount)} · {REFUND_METHOD_LABELS[r.method] ?? r.method} ·{" "}
+                  {formatDateTime(r.created_at)} · {r.reason}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {canRefund && refundable > 0 ? (
+            <div className="space-y-2 border-t border-border pt-4">
+              <p className="text-sm text-muted-foreground">
+                Gave money back? Record it here. This only keeps the record: it does not send money
+                to the customer.
+              </p>
+              <RefundForm
+                key={refundable}
+                slug={tenant.slug}
+                orderId={order.id}
+                refundable={refundable}
+                currency={order.currency}
+              />
+            </div>
+          ) : null}
         </CardContent>
       </Card>
+
+      {wasSent || (returns ?? []).length ? (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle>Returns</CardTitle>
+            <CardDescription>
+              Items the customer sent back. Recording a return does not change the order total or
+              refund any money.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {(returns ?? []).length ? (
+              <ul className="space-y-1 text-sm" data-testid="returns">
+                {(returns ?? []).map((r) => (
+                  <li key={r.id}>
+                    <span className="text-muted-foreground">{formatDateTime(r.created_at)}</span> ·{" "}
+                    {r.order_return_items
+                      .map((ri) => {
+                        const item = (items ?? []).find((i) => i.id === ri.order_item_id);
+                        return `${ri.quantity} × ${item ? itemLabel(item) : "item"}`;
+                      })
+                      .join(", ")}{" "}
+                    · {r.restocked ? "put back in stock" : "not put back in stock"} · {r.reason}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">Nothing has been returned.</p>
+            )}
+            {canManage && wasSent && returnable.length ? (
+              <ReturnForm
+                key={returnable.map((i) => `${i.id}:${i.remaining}`).join(",")}
+                slug={tenant.slug}
+                orderId={order.id}
+                items={returnable}
+              />
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card className="mt-6">
         <CardHeader>

@@ -27,6 +27,7 @@ type Report = {
   delivery_fees: number;
   discounts: number;
   collected: number;
+  refunded: number;
   outstanding: number;
   average: number;
   other_currency_orders: number;
@@ -82,7 +83,12 @@ export default async function SalesReportPage({
   const figures: { label: string; value: string; hint?: string; testId: string }[] = [
     { label: "Orders", value: String(r.orders), testId: "report-orders" },
     { label: "Sales", value: money(r.sales), hint: "Paid or not", testId: "report-sales" },
-    { label: "Collected", value: money(r.collected), testId: "report-collected" },
+    {
+      label: "Collected",
+      value: money(r.collected),
+      hint: Number(r.refunded) > 0 ? `After ${money(r.refunded)} refunded` : undefined,
+      testId: "report-collected",
+    },
     { label: "Still to collect", value: money(r.outstanding), testId: "report-outstanding" },
     { label: "Average order", value: money(r.average), testId: "report-average" },
     { label: "Cancelled orders", value: String(r.cancelled), testId: "report-cancelled" },

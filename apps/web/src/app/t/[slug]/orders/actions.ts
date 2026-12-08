@@ -8,6 +8,7 @@ import {
   manualOrderSchema,
   ORDER_STATUSES,
   phoneToE164,
+  REFUND_METHODS,
   storeSettingsSchema,
 } from "@helixa/core/commerce";
 import { safeErrorMessage, type ActionResult } from "@helixa/core/errors";
@@ -131,6 +132,70 @@ export async function recordPaymentAction(_prev: State, formData: FormData): Pro
   revalidatePath(`/t/${auth.ctx.tenant.slug}/orders`);
   revalidatePath(`/t/${auth.ctx.tenant.slug}/orders/${order.data}`);
   return { ok: true, message: "Payment recorded." };
+}
+
+/**
+ * Items that came back from a sent order. Quantities arrive as "qty:<item id>"
+ * fields; the database checks them against what was sent.
+ */
+export async function recordReturnAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "orders.manage");
+  if (!auth.ok) return auth;
+  const order = uuidSchema.safeParse(formString(formData, "orderId"));
+  if (!order.success) return BAD;
+  const reason = formString(formData, "reason").trim().slice(0, 300);
+  const items: { order_item_id: string; quantity: number }[] = [];
+  for (const [key, value] of formData.entries()) {
+    if (!key.startsWith("qty:") || typeof value !== "string" || value.trim() === "") continue;
+    const id = uuidSchema.safeParse(key.slice(4));
+    const quantity = z.coerce.number().int().min(0).max(999).safeParse(value.trim());
+    if (!id.success || !quantity.success) return { ok: false, error: "Enter whole numbers." };
+    if (quantity.data > 0) items.push({ order_item_id: id.data, quantity: quantity.data });
+  }
+  if (!items.length) return { ok: false, error: "Enter how many of an item came back." };
+  if (reason.length < 2) return { ok: false, error: "Say why the items came back." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("record_order_return", {
+    p_tenant: auth.ctx.tenant.id,
+    p_order: order.data,
+    p_items: items,
+    p_restock: formData.get("restock") === "on",
+    p_reason: reason,
+  });
+  if (error) return fail(error.code);
+  const base = `/t/${auth.ctx.tenant.slug}`;
+  revalidatePath(`${base}/orders/${order.data}`);
+  revalidatePath(`${base}/products`);
+  return { ok: true, message: "Return recorded." };
+}
+
+/** Money given back to the customer by hand. Owners and admins only. */
+export async function recordRefundAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "commerce.manage");
+  if (!auth.ok) return auth;
+  const order = uuidSchema.safeParse(formString(formData, "orderId"));
+  const amount = z.coerce
+    .number()
+    .positive()
+    .max(9_999_999_999)
+    .safeParse(formString(formData, "amount"));
+  const method = z.enum(REFUND_METHODS).safeParse(formString(formData, "method"));
+  const reason = formString(formData, "reason").trim().slice(0, 300);
+  if (!order.success || !method.success) return BAD;
+  if (!amount.success) return { ok: false, error: "Enter the amount given back." };
+  if (reason.length < 2) return { ok: false, error: "Say why the money was given back." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("record_order_refund", {
+    p_tenant: auth.ctx.tenant.id,
+    p_order: order.data,
+    p_amount: amount.data,
+    p_method: method.data,
+    p_reason: reason,
+  });
+  if (error) return fail(error.code);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/orders`);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/orders/${order.data}`);
+  return { ok: true, message: "Refund recorded." };
 }
 
 export async function saveDeliveryZoneAction(_prev: State, formData: FormData): Promise<State> {

@@ -5,6 +5,8 @@ import {
   formatMoney,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
+  REFUND_METHOD_LABELS,
+  REFUND_METHODS,
   STORE_CURRENCIES,
   type OrderStatus,
 } from "@helixa/core/commerce";
@@ -16,6 +18,8 @@ import {
   deleteDeliveryZoneAction,
   issueInvoiceAction,
   recordPaymentAction,
+  recordRefundAction,
+  recordReturnAction,
   saveDeliveryZoneAction,
   saveStoreSettingsAction,
   setAssistantOrdersAction,
@@ -362,6 +366,129 @@ export function PaymentForm({
         />
         <SubmitButton variant="outline" pendingText="…">
           Record payment
+        </SubmitButton>
+      </div>
+      {state ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+export function ReturnForm({
+  slug,
+  orderId,
+  items,
+}: {
+  slug: string;
+  orderId: string;
+  /** Items that can still come back. */
+  items: { id: string; label: string; remaining: number }[];
+}) {
+  const [state, action] = useActionState(recordReturnAction, null);
+  return (
+    <form
+      action={action}
+      onSubmit={submitKeepingValues(action)}
+      className="space-y-3"
+      data-testid="return-form"
+    >
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="orderId" value={orderId} />
+      <ul className="space-y-2 text-sm">
+        {items.map((i) => (
+          <li key={i.id} className="flex flex-wrap items-center gap-3">
+            <Input
+              name={`qty:${i.id}`}
+              type="number"
+              min={0}
+              max={i.remaining}
+              step={1}
+              defaultValue={0}
+              aria-label={`Returned: ${i.label}`}
+              className="w-20"
+            />
+            <span>
+              {i.label} <span className="text-muted-foreground">(up to {i.remaining})</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <label className="flex items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          name="restock"
+          defaultChecked
+          className={`mt-0.5 ${checkboxClass}`}
+        />
+        <span>
+          <span className="font-medium">Put the items back in stock</span>
+          <span className="mt-0.5 block text-muted-foreground">
+            Untick this if they came back damaged or cannot be sold again.
+          </span>
+        </span>
+      </label>
+      <Field id="return-reason" label="Why they came back">
+        <Input id="return-reason" name="reason" maxLength={300} required />
+      </Field>
+      <SubmitButton variant="outline" pendingText="…">
+        Record return
+      </SubmitButton>
+      {state ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+export function RefundForm({
+  slug,
+  orderId,
+  refundable,
+  currency,
+}: {
+  slug: string;
+  orderId: string;
+  refundable: number;
+  currency: string;
+}) {
+  const [state, action] = useActionState(recordRefundAction, null);
+  return (
+    <form
+      action={action}
+      onSubmit={submitKeepingValues(action)}
+      className="space-y-2"
+      data-testid="refund-form"
+    >
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="orderId" value={orderId} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          name="amount"
+          inputMode="decimal"
+          defaultValue={refundable.toFixed(2)}
+          aria-label={`Amount given back (${currency})`}
+          className="w-36"
+          required
+        />
+        <Select
+          name="method"
+          defaultValue="cash"
+          aria-label="How it was given back"
+          className="w-44"
+        >
+          {REFUND_METHODS.map((m) => (
+            <option key={m} value={m}>
+              {REFUND_METHOD_LABELS[m]}
+            </option>
+          ))}
+        </Select>
+        <Input
+          name="reason"
+          placeholder="Reason"
+          aria-label="Reason for the refund"
+          maxLength={300}
+          className="w-56"
+          required
+        />
+        <SubmitButton variant="outline" pendingText="…">
+          Record refund
         </SubmitButton>
       </div>
       {state ? <FormMessage state={state} /> : null}

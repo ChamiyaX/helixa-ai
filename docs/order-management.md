@@ -1,6 +1,6 @@
 # Order management (OMS)
 
-Status on 2026-12-08: **parts 1 to 7 are built and tested**. Part 7: the public store, guest checkout and order tracking (section 12). Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 6: order updates to the customer on WhatsApp (section 11). Part 5: sales invoices as PDF (section 10). Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
+Status on 2026-12-08: **parts 1 to 8 are built and tested**. Part 8: returns and refunds recorded by staff (section 13). Part 7: the public store, guest checkout and order tracking (section 12). Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 6: order updates to the customer on WhatsApp (section 11). Part 5: sales invoices as PDF (section 10). Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
 
 Source specification: "Helixa AI OMS — final technical architecture". This document records what was found in the repository first, how the specification was adapted to it, what exists, and how to deploy and roll back.
 
@@ -77,9 +77,9 @@ Error codes: `HX050`–`HX059` (`packages/core/src/errors.ts`).
 | Part of the specification                                    | State                                                                                                                         |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
 | Tax on orders and invoices; sending an invoice by WhatsApp | Not started. `orders.tax_total` is always 0 and invoices say they are not tax invoices. The assistant's `get_invoice` / `send_invoice` are not built. |
-| Online payment gateway and webhooks, refunds                 | Not started. The interface (`createPayment`, `verifyPayment`, `handleWebhook`, `refundPayment`, `getPaymentStatus`) is not written; `order_payments.provider` / `provider_reference` are reserved for it. |
+| Online payment gateway and webhooks, refunds through a provider               | Not started. The interface (`createPayment`, `verifyPayment`, `handleWebhook`, `refundPayment`, `getPaymentStatus`) is not written; `order_payments.provider` / `provider_reference` are reserved for it. |
 | Order updates for orders entered by staff or placed on a website; updates outside the 24-hour window (templates) | Not started. Only orders placed in a WhatsApp conversation are messaged, and only inside the window (section 11). |
-| Editing an order's items, returns, deleting a customer | Not started. A returned item is recorded today as a manual `returned` stock change. |
+| Editing an order's items, exchanges, deleting a customer | Not started. Returns and refunds are recorded since part 8 (section 13); an exchange is a return plus a new order. |
 | Custom store domains                                         | Out of scope for now (as in the specification).                                                                               |
 
 ## 5. Deploying part 1
@@ -300,3 +300,34 @@ Consequence for owners: check website orders regularly and cancel fake ones (can
 ### Deploying and rolling back
 
 No new environment variables, containers, queues or storage. `npx supabase db push --remote`, then rebuild and redeploy **web** only. Nothing is public until an owner switches a store on. Rolling back: switch the store off (immediate), or redeploy the previous web image. To remove the database side: drop the four `public.store_*` functions, `app.store_items_ok` and `app.open_store`; website orders already placed stay as ordinary orders.
+
+## 13. Part 8: returns and refunds
+
+What staff get on an order's page:
+
+- **Returns** (shown once the order is shipped or delivered): enter how many of each item came back, why, and whether to put them back in stock. Anyone who can manage orders (owner, admin, supervisor, agent) can record one.
+- **Refund** (in the Payment card, shown when money was received): amount, how it was given back (cash, bank transfer, other) and a reason. Owners and admins only.
+
+Both are **records of what staff did by hand**. Recording a refund does not send money anywhere; there is no payment provider. The dashboard says so next to the form.
+
+Rules, enforced in the database:
+
+- only an order that was sent can have returns, never more of an item than was sent, counting earlier returns (`order_items.returned_quantity`);
+- "put back in stock" adds the quantity to the stock count with a `returned` movement linked to the order; items whose stock is not tracked have no movement; unticked, the count is untouched;
+- a refund is never more than was received less earlier refunds; `orders.amount_paid` keeps what was received and `orders.amount_refunded` what went back;
+- payment status becomes "Partly refunded" or "Refunded"; a later payment on a refunded order does not turn it back to "Paid";
+- a cancelled order that had been paid can be refunded, but has nothing to return;
+- a return and a refund are independent (goods can come back without money, and the other way round); a return does not change the order's status, total or invoice;
+- a reason is required for both, and both are in the audit log.
+
+Sales report: "Collected" is now what was received less what was refunded, across all orders in the period including cancelled ones (before, money received on an order that was later cancelled was left out). "Sales" is unchanged: a returned item still counts as sold, so sales are overstated by the value of returns.
+
+Not covered: a refund through a payment provider; credit notes or changing an invoice already created (the PDF still shows the original items and total); exchanges as one step; undoing a return or refund entered by mistake (correct stock with a manual adjustment; a wrong refund cannot be reversed in the product today); telling the customer; return requests from the public store or the WhatsApp assistant.
+
+Migration `supabase/migrations/20261223100000_order_returns.sql`: columns `orders.amount_refunded`, `order_items.returned_quantity`; tables `order_returns`, `order_return_items`, `order_refunds` (RLS: members and the worker select, no direct writes); `public.record_order_return`, `public.record_order_refund`; `public.record_order_payment` and `public.sales_report` replaced.
+
+Code: `recordReturnAction`, `recordRefundAction` in `apps/web/src/app/t/[slug]/orders/actions.ts`; `ReturnForm`, `RefundForm` in `forms.tsx`; the order page and the report page; error messages HX060, HX061 in `packages/core/src/errors.ts`.
+
+Tests: `supabase/tests/database/21_order_returns.test.sql` (43 checks: every rule above, roles, isolation, direct writes) and one browser test (ship, pay, return one item, stock back, refund, agent sees no refund form).
+
+Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web** only. No environment variables, containers or worker changes. Rolling back: redeploy the previous web image (the new columns default to 0 and are ignored by it). The database side can be removed only while no return or refund has been recorded: drop the two functions and three tables, restore `record_order_payment` and `sales_report` from their earlier migrations, then drop the two columns.

@@ -74,6 +74,8 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX057: "That name or SKU is already used.",
   HX058: "That would leave less stock than is reserved for open orders.",
   HX059: "That item was not found.",
+  HX060: "That is more than was sent on this order.",
+  HX061: "That is more than was received for this order.",
   "22023": "Please check the details you entered.",
 };
 

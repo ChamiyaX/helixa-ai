@@ -280,3 +280,9 @@ See `docs/runbooks/incident-response.md` (alert playbook, security containment, 
 - A guest cannot overwrite an existing customer's saved name or email by typing their phone number.
 - Tracking is by a random token in the URL (bearer link). The page returns no address, phone, email or notes, sets the referrer policy to `no-referrer` (meta tag) and is not indexed. Anyone holding the link can see the items and status.
 - The catalog exposes product names, prices, pictures and the store's contact phone/email to the public once published; the owner is told this on the switch.
+
+## Order management (part 8: returns and refunds)
+
+- Writes go through `record_order_return` (order roles) and `record_order_refund` (owner/admin only), both `SECURITY DEFINER` with `search_path = ''`; the three new tables are select-only under RLS for members of the workspace.
+- A refund is a bookkeeping record; no money is moved by the platform. It is capped at what was received, needs a reason, and is audited with amount and method. There is no way to delete or edit a return or refund.
+- A return can raise the stock count, so it is capped at what the order actually sent and audited.

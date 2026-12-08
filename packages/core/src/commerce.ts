@@ -40,6 +40,13 @@ export const NEXT_ORDER_STATUSES: Record<OrderStatus, readonly OrderStatus[]> = 
   cancelled: [],
 };
 
+export const REFUND_METHODS = ["cash", "bank_transfer", "other"] as const;
+export const REFUND_METHOD_LABELS: Record<string, string> = {
+  cash: "Cash",
+  bank_transfer: "Bank transfer",
+  other: "Other",
+};
+
 export const PAYMENT_STATUS_LABELS: Record<string, string> = {
   pending: "Unpaid",
   paid: "Paid",
