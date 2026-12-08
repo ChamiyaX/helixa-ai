@@ -28,8 +28,6 @@ export const brand = {
   supportEmail: emailOr(process.env.SUPPORT_EMAIL, "support@helacode.lk"),
   /** Plans, invoices and payments. BILLING_EMAIL overrides it. */
   billingEmail: emailOr(process.env.BILLING_EMAIL, "billing@helacode.lk"),
-  /** General and sales enquiries (public pages). */
-  contactEmail: "info@helacode.lk",
   legal: {
     privacyUrl: "/legal/privacy",
     termsUrl: "/legal/terms",

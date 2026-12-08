@@ -120,12 +120,17 @@ test("the privacy policy and terms are public and linked from sign-up", async ({
   await page.getByTestId("signup-legal").getByRole("link", { name: "Terms of Service" }).click();
   await expect(page).toHaveURL(/\/legal\/terms$/);
   await expect(page.getByTestId("legal-title")).toHaveText("Terms of Service");
-  await page.getByRole("navigation").getByRole("link", { name: "Privacy" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "Privacy" }).click();
   await expect(page).toHaveURL(/\/legal\/privacy$/);
   await expect(page.getByTestId("legal-title")).toHaveText("Privacy Policy");
   await expect(
     page.getByRole("link", { name: "helacode.lk", exact: true }).first(),
   ).toHaveAttribute("href", "https://helacode.lk");
+  // The footer carries the copyright and the two legal links, and no email address.
+  const footer = page.getByTestId("site-footer");
+  await expect(footer).toContainText("Helixa AI");
+  await expect(footer.getByRole("link")).toHaveText(["Privacy", "Terms"]);
+  await expect(footer).not.toContainText("@");
   // Privacy questions go to the support address.
   await expect(page.getByRole("link", { name: "support@helacode.lk" }).first()).toHaveAttribute(
     "href",

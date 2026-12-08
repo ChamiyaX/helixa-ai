@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { brand } from "@helixa/config/brand";
+import { SiteFooter } from "@/components/site-footer";
 import { Wordmark } from "@/components/wordmark";
 
 export default function LegalLayout({ children }: { children: React.ReactNode }) {
@@ -23,14 +24,7 @@ export default function LegalLayout({ children }: { children: React.ReactNode })
           {children}
         </article>
       </main>
-      <footer className="border-t border-border">
-        <div className="mx-auto max-w-3xl px-4 py-6 text-xs text-muted-foreground">
-          © {new Date().getFullYear()} {brand.productName} · Developed by{" "}
-          <a href="https://helacode.lk" className="text-accent hover:underline" rel="noopener">
-            helacode.lk
-          </a>
-        </div>
-      </footer>
+      <SiteFooter width="max-w-3xl" />
     </div>
   );
 }

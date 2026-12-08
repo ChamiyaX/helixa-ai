@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Bot, Languages, MessageSquareText, ShieldCheck, Users, BookOpen } from "lucide-react";
 import { brand } from "@helixa/config/brand";
+import { SiteFooter } from "@/components/site-footer";
 import { Wordmark } from "@/components/wordmark";
 import { buttonVariants } from "@/components/ui/button";
 import { getUser } from "@/lib/auth";
@@ -139,32 +140,7 @@ export default async function LandingPage() {
         </section>
       </main>
 
-      <footer className="border-t border-border">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-6 text-sm text-muted-foreground">
-          <span>
-            © {new Date().getFullYear()} {brand.productName}
-          </span>
-          <nav className="flex flex-wrap gap-4">
-            <Link href={brand.legal.privacyUrl} className="hover:text-foreground">
-              Privacy Policy
-            </Link>
-            <Link href={brand.legal.termsUrl} className="hover:text-foreground">
-              Terms of Service
-            </Link>
-            <a
-              href={`mailto:${brand.contactEmail}`}
-              className="hover:text-foreground"
-              data-testid="contact-email"
-            >
-              {brand.contactEmail}
-            </a>
-            <a href="https://helacode.lk" rel="noopener" className="hover:text-foreground">
-              Developed by helacode.lk
-            </a>
-          </nav>
-          <span className="w-full text-xs">WhatsApp is a trademark of Meta Platforms, Inc.</span>
-        </div>
-      </footer>
+      <SiteFooter notice />
     </div>
   );
 }
