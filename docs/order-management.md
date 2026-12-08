@@ -99,7 +99,7 @@ Order: migrate first, then deploy. The new pages query the new tables; the old i
 
 ## 7. Part 2: orders on WhatsApp
 
-Off by default. An owner or admin switches it on under **Orders → Orders on WhatsApp** (`stores.assistant_orders_enabled`). It also needs cash on delivery to be on and the AI assistant to be replying in that conversation. It works the same on the Meta Cloud API and on Baileys, because it lives in the shared reply path; no connection code changed.
+On by default since `20261227100000_store_settings_default_on.sql` (an existing store was switched on only where nobody had ever saved the setting). An owner or admin switches it under **Orders → Orders on WhatsApp** (`stores.assistant_orders_enabled`). It also needs cash on delivery to be on and the AI assistant to be replying in that conversation. It works the same on the Meta Cloud API and on Baileys, because it lives in the shared reply path; no connection code changed.
 
 ### Adaptation of the specification
 
@@ -222,7 +222,7 @@ Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web** on
 
 ## 11. Part 6: order updates to the customer
 
-Off by default. An owner or admin switches it on under **Orders → Orders on WhatsApp → Tell customers when their order moves on** (`stores.customer_order_messages_enabled`).
+On by default since `20261227100000_store_settings_default_on.sql` (an existing store was switched on only where nobody had ever saved the setting). An owner or admin switches it under **Orders → Orders on WhatsApp → Tell customers when their order moves on** (`stores.customer_order_messages_enabled`).
 
 When staff move an order to **confirmed, shipped, delivered or cancelled**, and the order was **placed in a WhatsApp conversation**, the customer gets one short fixed message in that conversation ("Your order *ORD-00012* is on its way."), in the language the assistant last used with them, else the workspace default.
 

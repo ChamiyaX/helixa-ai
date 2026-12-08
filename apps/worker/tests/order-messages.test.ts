@@ -167,6 +167,8 @@ afterAll(async () => {
 
 describe("order updates to the customer", () => {
   it("sends nothing while the switch is off", async () => {
+    // A new store starts with order updates on; this owner switched them off.
+    await rpc("set_customer_order_messages", { p_tenant: tenantId, p_enabled: false });
     const c = await customer();
     const o = await whatsappOrder(c.conversationId, c.waId);
     await step(o.orderId, "confirmed");

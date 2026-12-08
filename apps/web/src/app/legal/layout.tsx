@@ -30,8 +30,8 @@ export default function LegalLayout({ children }: { children: React.ReactNode })
             helacode.lk
           </a>{" "}
           ·{" "}
-          <a href={`mailto:${brand.contactEmail}`} className="text-accent hover:underline">
-            {brand.contactEmail}
+          <a href={`mailto:${brand.supportEmail}`} className="text-accent hover:underline">
+            {brand.supportEmail}
           </a>
         </div>
       </footer>

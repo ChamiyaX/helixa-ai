@@ -104,12 +104,12 @@ export default async function OrdersPage({
           <CardContent className="space-y-6">
             <AssistantOrdersForm
               slug={tenant.slug}
-              enabled={store?.assistant_orders_enabled ?? false}
+              enabled={store?.assistant_orders_enabled ?? true}
             />
             <div className="border-t border-border pt-6">
               <CustomerOrderMessagesForm
                 slug={tenant.slug}
-                enabled={store?.customer_order_messages_enabled ?? false}
+                enabled={store?.customer_order_messages_enabled ?? true}
               />
             </div>
           </CardContent>

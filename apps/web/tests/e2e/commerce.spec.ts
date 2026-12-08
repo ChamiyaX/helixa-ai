@@ -414,6 +414,12 @@ test("owner: the order updates switch can be turned on and off", async ({ page }
   await signIn(page, "owner@acme.test", `/t/${SLUG}/orders`);
   const form = page.getByTestId("customer-order-messages-form");
   const box = form.getByRole("checkbox");
+  // It starts switched on.
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText("Customers are no longer sent order updates.")).toBeVisible();
+  await page.reload();
   await expect(box).not.toBeChecked();
   await box.check();
   await form.getByRole("button", { name: "Save" }).click();

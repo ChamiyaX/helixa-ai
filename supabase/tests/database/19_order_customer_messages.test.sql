@@ -75,6 +75,13 @@ select set_config('test.manual', public.create_manual_order('b9b9b9b9-1900-4000-
   jsonb_build_array(jsonb_build_object('product_id', current_setting('test.mug'), 'quantity', 1)),
   null, '{"line1": "1 Main Street"}'::jsonb, 'cod', null, 0, 'ocm-manual-01')::text, true);
 reset role;
+-- A new store starts with both switches on. This workspace's owner switched
+-- order updates off, so the steps below start from "off".
+select ok((select assistant_orders_enabled and customer_order_messages_enabled from public.stores
+            where tenant_id = 'b9b9b9b9-1900-4000-8000-00000000000a'),
+          'a new store starts with orders on WhatsApp and order updates switched on');
+update public.stores set customer_order_messages_enabled = false
+ where tenant_id = 'b9b9b9b9-1900-4000-8000-00000000000a';
 select set_config('test.o0', pg_temp.wa_order('e9e9e9e9-1900-4000-8000-000000000001', 'ocm-key-0000')::text, true);
 select set_config('test.o1', pg_temp.wa_order('e9e9e9e9-1900-4000-8000-000000000001', 'ocm-key-0001')::text, true);
 select set_config('test.o2', pg_temp.wa_order('e9e9e9e9-1900-4000-8000-000000000002', 'ocm-key-0002')::text, true);
@@ -86,7 +93,7 @@ select set_config('test.o7', pg_temp.wa_order('e9e9e9e9-1900-4000-8000-000000000
 select set_config('test.o8', pg_temp.wa_order('e9e9e9e9-1900-4000-8000-000000000001', 'ocm-key-0008')::text, true);
 
 ---------------------------------------------------------------------------
--- Off by default; only owner/admin may switch it on
+-- Nothing while it is off; only owner/admin may switch it on
 ---------------------------------------------------------------------------
 set local role authenticated;
 select pg_temp.as_user('a9a9a9a9-1900-4000-8000-000000000001');
