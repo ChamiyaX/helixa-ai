@@ -296,3 +296,7 @@ See `docs/runbooks/incident-response.md` (alert playbook, security containment, 
 
 - One `SECURITY DEFINER` function, `update_order_details`, for order roles. The delivery fee comes from the order's saved area or the workspace's own active area, never from the caller; an area of another workspace is refused.
 - It changes the order's snapshots only, so a staff member cannot use it to rewrite a customer record or re-link an order to another customer. Changes are audited with the total before and after.
+
+## Order management (part 11: store search and product pages)
+
+- No new database access: the pages filter the result of `store_catalog` in the web app. The search text is used as plain text (no pattern or SQL is built from it), is cut to 60 characters, and is echoed only through React's escaping. The category parameter is accepted only if it is one of the store's own category names.

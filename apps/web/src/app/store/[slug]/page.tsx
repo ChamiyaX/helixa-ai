@@ -1,9 +1,17 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/form-controls";
 import { imageUrl, loadCatalog } from "./load";
+import { catalogCategories, filterProducts } from "./shared";
 import { CartLink, ProductCard } from "./storefront";
 
-type Props = { params: Promise<{ slug: string }> };
+type Props = {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ q?: string | string[]; category?: string | string[] }>;
+};
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const catalog = await loadCatalog((await params).slug);
@@ -12,11 +20,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     : { title: "Store not found" };
 }
 
-export default async function StorePage({ params }: Props) {
+export default async function StorePage({ params, searchParams }: Props) {
   const { slug } = await params;
   const catalog = await loadCatalog(slug);
   if (!catalog) notFound();
-  const { store, products } = catalog;
+  const { store } = catalog;
+  const sp = await searchParams;
+  const query = one(sp.q).trim().slice(0, 60);
+  const categories = catalogCategories(catalog.products);
+  const category = categories.includes(one(sp.category)) ? one(sp.category) : "";
+  const products = filterProducts(catalog.products, query, category);
+  const filtered = query !== "" || category !== "";
 
   return (
     <>
@@ -46,9 +60,52 @@ export default async function StorePage({ params }: Props) {
       ) : (
         <p className="mt-4 text-sm text-muted-foreground">Payment is cash on delivery.</p>
       )}
-      {products.length === 0 ? (
+      {catalog.products.length > 1 ? (
+        <form
+          method="get"
+          role="search"
+          className="mt-6 flex flex-wrap items-center gap-2"
+          data-testid="store-search"
+        >
+          <Input
+            type="search"
+            name="q"
+            defaultValue={query}
+            maxLength={60}
+            placeholder="Search products"
+            aria-label="Search products"
+            className="w-full sm:w-72"
+          />
+          {categories.length ? (
+            <Select name="category" defaultValue={category} aria-label="Category" className="w-48">
+              <option value="">All categories</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+          <Button type="submit" variant="outline">
+            Search
+          </Button>
+          {filtered ? (
+            <Link href={`/store/${store.slug}`} className="text-sm text-accent hover:underline">
+              Show everything
+            </Link>
+          ) : null}
+        </form>
+      ) : null}
+      {filtered ? (
+        <p className="mt-3 text-sm text-muted-foreground" data-testid="store-result-count">
+          {products.length === 0
+            ? "Nothing matches. Try another word."
+            : `${products.length} of ${catalog.products.length} products`}
+        </p>
+      ) : null}
+      {catalog.products.length === 0 ? (
         <p className="mt-10 text-sm text-muted-foreground">There is nothing for sale yet.</p>
-      ) : (
+      ) : products.length === 0 ? null : (
         <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="store-products">
           {products.map((p) => (
             <ProductCard

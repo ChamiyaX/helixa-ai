@@ -97,3 +97,30 @@ export function refusalMessage(q: { code: string; product?: string; available?: 
       return "Something went wrong. Please try again.";
   }
 }
+
+/** Category names used by the products of a catalog, in alphabetical order. */
+export function catalogCategories(products: CatalogProduct[]): string[] {
+  return [...new Set(products.map((p) => p.category).filter((c): c is string => !!c))].sort(
+    (a, b) => a.localeCompare(b),
+  );
+}
+
+/**
+ * Products matching what a shopper typed and the category they chose. Every
+ * word typed must appear in the name, description, category or an option name.
+ */
+export function filterProducts(
+  products: CatalogProduct[],
+  query: string,
+  category: string,
+): CatalogProduct[] {
+  const words = query.toLowerCase().trim().slice(0, 60).split(/\s+/).filter(Boolean);
+  return products.filter((p) => {
+    if (category && p.category !== category) return false;
+    if (!words.length) return true;
+    const text = [p.name, p.description, p.category ?? "", ...p.options.map((o) => o.name)]
+      .join(" ")
+      .toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}

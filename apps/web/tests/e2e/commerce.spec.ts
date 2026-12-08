@@ -800,3 +800,81 @@ test("the customer, address and discount of an order can be corrected", async ({
   await page.goto(`${orderUrl}/details`);
   await expect(page.getByTestId("edit-blocked")).toBeVisible();
 });
+
+test("public store: search and a product's own page", async ({ page, browser }) => {
+  const stamp = Date.now();
+  const kettle = `Zeta Kettle ${stamp}`;
+  const other = `Omega Tray ${stamp}`;
+  const address = "acme-shop";
+  await signIn(page, "owner@acme.test", `/t/${SLUG}/products`);
+  for (const name of [kettle, other]) {
+    await page.goto(`/t/${SLUG}/products`);
+    await page.getByTestId("add-product").click();
+    const product = page.getByTestId("product-form");
+    await product.getByLabel("Name").fill(name);
+    await product.getByLabel(/^Price/).fill("750");
+    if (name === kettle) {
+      await product.getByLabel("Description").fill(`Boils fast.\nCode word quokka${stamp}.`);
+    }
+    await product.getByRole("button", { name: "Add product" }).click();
+    await expect(page.getByTestId("product-name")).toHaveText(name);
+    const row = page.getByTestId("stock-row");
+    await row.getByLabel(/^Quantity for/).fill("2");
+    await row.getByRole("button", { name: "Update" }).click();
+    await expect(row.getByTestId("available")).toHaveText("2");
+  }
+  await page.goto(`/t/${SLUG}/orders/settings`);
+  const form = page.getByTestId("store-settings-form");
+  await form.getByLabel("Store address").fill(address);
+  await form.getByLabel("Open the store to the public").check();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText("Saved. Your store is open to the public.")).toBeVisible();
+
+  const visitorContext = await browser.newContext();
+  const visitor = await visitorContext.newPage();
+  await visitor.goto(`/store/${address}`);
+  const cards = visitor.getByTestId("store-product");
+  await expect(cards.filter({ hasText: kettle })).toHaveCount(1);
+  await expect(cards.filter({ hasText: other })).toHaveCount(1);
+  await expect(visitor.getByTestId("store-result-count")).toHaveCount(0);
+
+  // A word from the description finds the product; the other one is gone.
+  const search = visitor.getByTestId("store-search");
+  await search.getByLabel("Search products").fill(`QUOKKA${stamp}`);
+  await search.getByRole("button", { name: "Search" }).click();
+  await expect(visitor).toHaveURL(/[?&]q=QUOKKA/);
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText(kettle);
+  await expect(visitor.getByTestId("store-result-count")).toContainText(/^1 of \d+ products$/);
+  await search.getByLabel("Search products").fill(`nothing-like-this-${stamp}`);
+  await search.getByRole("button", { name: "Search" }).click();
+  await expect(cards).toHaveCount(0);
+  await expect(visitor.getByTestId("store-result-count")).toHaveText(
+    "Nothing matches. Try another word.",
+  );
+  await visitor.getByRole("link", { name: "Show everything" }).click();
+  await expect(cards.filter({ hasText: other })).toHaveCount(1);
+
+  // The product's own page: full description, add to cart, back to the store.
+  await cards.filter({ hasText: kettle }).getByTestId("store-product-link").click();
+  await expect(visitor).toHaveURL(new RegExp(`/store/${address}/p/[0-9a-f-]{36}$`));
+  await expect(visitor.getByTestId("product-title")).toHaveText(kettle);
+  await expect(visitor.getByTestId("product-description")).toContainText("Boils fast.");
+  await expect(visitor.getByTestId("store-price")).toContainText("LKR 750.00");
+  await expect(visitor.getByText("Only 2 left")).toBeVisible();
+  await visitor.getByRole("button", { name: "Add to cart" }).click();
+  await expect(visitor.getByTestId("cart-link")).toHaveText("Cart (1)");
+  const productUrl = visitor.url();
+  await visitor.getByTestId("cart-link").click();
+  await expect(visitor.getByTestId("cart-line")).toContainText(kettle);
+  expect(
+    (await visitor.goto(`/store/${address}/p/00000000-0000-4000-8000-000000000000`))?.status(),
+  ).toBe(404);
+
+  // Closed again: the product page goes with the store.
+  await form.getByLabel("Open the store to the public").uncheck();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText("Saved. Your store is not public.")).toBeVisible();
+  expect((await visitor.goto(productUrl))?.status()).toBe(404);
+  await visitorContext.close();
+});

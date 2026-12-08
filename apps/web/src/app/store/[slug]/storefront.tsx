@@ -24,7 +24,8 @@ export function CartLink({ slug }: { slug: string }) {
   );
 }
 
-export function ProductCard({
+/** Price, option choice and the add-to-cart button for one product. */
+export function BuyBox({
   slug,
   currency,
   product,
@@ -32,7 +33,7 @@ export function ProductCard({
 }: {
   slug: string;
   currency: string;
-  product: ShownProduct;
+  product: CatalogProduct;
   canOrder: boolean;
 }) {
   const [optionId, setOptionId] = useState(product.options[0]?.id ?? "");
@@ -43,26 +44,7 @@ export function ProductCard({
   const soldOut = available !== null && available <= 0;
 
   return (
-    <li
-      className="flex flex-col rounded-lg border border-border bg-card p-4"
-      data-testid="store-product"
-    >
-      {product.imageUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={product.imageUrl}
-          alt={product.imageAlt}
-          loading="lazy"
-          className="mb-3 aspect-square w-full rounded-md object-cover"
-        />
-      ) : null}
-      <h2 className="font-medium">{product.name}</h2>
-      {product.category ? (
-        <p className="text-xs text-muted-foreground">{product.category}</p>
-      ) : null}
-      {product.description ? (
-        <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{product.description}</p>
-      ) : null}
+    <>
       <p className="mt-2 text-lg font-semibold tabular-nums" data-testid="store-price">
         {formatMoney(price, currency)}
         {product.compare_at_price && product.compare_at_price > price ? (
@@ -110,6 +92,50 @@ export function ProductCard({
           <p className="text-xs text-muted-foreground">Only {available} left</p>
         ) : null}
       </div>
+    </>
+  );
+}
+
+export function ProductCard({
+  slug,
+  currency,
+  product,
+  canOrder,
+}: {
+  slug: string;
+  currency: string;
+  product: ShownProduct;
+  canOrder: boolean;
+}) {
+  const href = `/store/${slug}/p/${product.id}`;
+  return (
+    <li
+      className="flex flex-col rounded-lg border border-border bg-card p-4"
+      data-testid="store-product"
+    >
+      {product.imageUrl ? (
+        <Link href={href} tabIndex={-1} aria-hidden="true">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={product.imageUrl}
+            alt=""
+            loading="lazy"
+            className="mb-3 aspect-square w-full rounded-md object-cover"
+          />
+        </Link>
+      ) : null}
+      <h2 className="font-medium">
+        <Link href={href} className="hover:underline" data-testid="store-product-link">
+          {product.name}
+        </Link>
+      </h2>
+      {product.category ? (
+        <p className="text-xs text-muted-foreground">{product.category}</p>
+      ) : null}
+      {product.description ? (
+        <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{product.description}</p>
+      ) : null}
+      <BuyBox slug={slug} currency={currency} product={product} canOrder={canOrder} />
     </li>
   );
 }

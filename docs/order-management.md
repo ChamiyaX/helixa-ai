@@ -1,6 +1,6 @@
 # Order management (OMS)
 
-Status on 2026-12-08: **parts 1 to 10 are built and tested**. Part 10: correcting an order's customer, delivery and discount before it is sent (section 15). Part 9: changing an order's items before it is sent (section 14). Part 8: returns and refunds recorded by staff (section 13). Part 7: the public store, guest checkout and order tracking (section 12). Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 6: order updates to the customer on WhatsApp (section 11). Part 5: sales invoices as PDF (section 10). Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
+Status on 2026-12-08: **parts 1 to 11 are built and tested**. Part 11: search, category filter and product pages on the public store (section 16). Part 10: correcting an order's customer, delivery and discount before it is sent (section 15). Part 9: changing an order's items before it is sent (section 14). Part 8: returns and refunds recorded by staff (section 13). Part 7: the public store, guest checkout and order tracking (section 12). Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 6: order updates to the customer on WhatsApp (section 11). Part 5: sales invoices as PDF (section 10). Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
 
 Source specification: "Helixa AI OMS — final technical architecture". This document records what was found in the repository first, how the specification was adapted to it, what exists, and how to deploy and roll back.
 
@@ -290,7 +290,7 @@ Consequence for owners: check website orders regularly and cancel fake ones (can
 - online payment (cash on delivery only; if the owner turned COD off, the store shows products but cannot take orders);
 - customer accounts, order history for a shopper, editing or cancelling an order from the tracking page;
 - order updates on WhatsApp for website orders (section 11 covers WhatsApp orders only), email or SMS confirmation;
-- search, categories filter, product detail pages, more than 200 products, custom domains, search-engine indexing;
+- more than 200 products, custom domains, search-engine indexing (search, category filter and product pages were added in part 11, section 16);
 - phone numbers are checked for format only, not that they belong to the shopper.
 
 ### Tests
@@ -381,3 +381,18 @@ Code: `apps/web/src/app/t/[slug]/orders/[orderId]/details/page.tsx` (new), `Edit
 Tests: `supabase/tests/database/23_order_detail_edits.test.sql` (32 checks) and one browser test (correct name, phone, address and discount; saved customer unchanged; locked once ready to ship).
 
 Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web** only. Rolling back: redeploy the previous web image; to remove the database side drop `public.update_order_details` and the column.
+
+## 16. Part 11: search and product pages on the public store
+
+- **Search and category filter** on `/store/<address>`: a search box and, when the shop uses categories, a category list. Every word typed must appear in the product's name, description, category or an option name. It is a plain link (`?q=…&category=…`), so a filtered view can be shared and works without JavaScript. Shown only when the store has more than one product.
+- **Product page** `/store/<address>/p/<product id>`: all pictures, the full description, price, options and "Add to cart". Product names and pictures on the store page link to it. A product that is not for sale, or a store that is closed, answers 404.
+
+No database change: both read the same `public.store_catalog` result as the store page (up to 200 products), and filtering happens on the server in the web app. Nothing new is exposed to visitors.
+
+Limits: search is a simple "contains" match (no spelling correction, no ranking, Sinhala and Tamil text matches only as typed); with more than 200 active products the ones beyond 200 are neither listed nor searchable; no sorting, price filter or paging; product pages are `noindex` like the rest of the app.
+
+Code: `filterProducts`, `catalogCategories` in `apps/web/src/app/store/[slug]/shared.ts`; the search form in `page.tsx`; `p/[productId]/page.tsx` (new); `BuyBox` in `storefront.tsx` (shared by the card and the product page).
+
+Tests: `apps/web/src/app/store/[slug]/shared.test.ts` (unit: words, case, category, special characters) and one browser test (search by a word in the description, no match, product page, add to cart from it, 404 for an unknown product and after the store is closed).
+
+Deploying: rebuild and redeploy **web** only; no migration. Rolling back: redeploy the previous web image.
