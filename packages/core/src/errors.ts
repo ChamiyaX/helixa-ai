@@ -81,6 +81,9 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX064: "This order has an invoice, so its items can no longer be changed.",
   HX065: "The discount on this order is more than the items that would be left.",
   HX066: "An order needs at least one item. Cancel the order instead.",
+  HX067: "The discount cannot be more than the items total.",
+  HX068: "A delivery address is needed for home delivery.",
+  HX069: "Keep a phone number on this order.",
   "22023": "Please check the details you entered.",
 };
 

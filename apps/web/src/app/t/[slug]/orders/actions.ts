@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   deliveryZoneSchema,
   manualOrderSchema,
+  orderDetailsSchema,
   ORDER_STATUSES,
   phoneToE164,
   REFUND_METHODS,
@@ -132,6 +133,56 @@ export async function recordPaymentAction(_prev: State, formData: FormData): Pro
   revalidatePath(`/t/${auth.ctx.tenant.slug}/orders`);
   revalidatePath(`/t/${auth.ctx.tenant.slug}/orders/${order.data}`);
   return { ok: true, message: "Payment recorded." };
+}
+
+/** Corrections to the customer, delivery and discount of an order that has not been sent. */
+export async function updateOrderDetailsAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "orders.manage");
+  if (!auth.ok) return auth;
+  const order = uuidSchema.safeParse(formString(formData, "orderId"));
+  if (!order.success) return BAD;
+  const parsed = orderDetailsSchema.safeParse({
+    customerName: formString(formData, "customerName"),
+    phone: formString(formData, "phone"),
+    line1: formString(formData, "line1"),
+    line2: formString(formData, "line2"),
+    city: formString(formData, "city"),
+    instructions: formString(formData, "instructions"),
+    zoneId: formString(formData, "zoneId"),
+    note: formString(formData, "note"),
+    discount: formString(formData, "discount") || "0",
+  });
+  if (!parsed.success) return validationFailure(parsed.error);
+  const v = parsed.data;
+  const phone = v.phone ? phoneToE164(v.phone) : null;
+  if (v.phone && !phone) {
+    return {
+      ok: false,
+      error: "Please fix the highlighted fields.",
+      fieldErrors: { phone: ["Enter a full phone number, e.g. 077 123 4567."] },
+    };
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("update_order_details", {
+    p_tenant: auth.ctx.tenant.id,
+    p_order: order.data,
+    p_data: {
+      name: v.customerName,
+      phone: phone ?? "",
+      line1: v.line1,
+      line2: v.line2,
+      city: v.city,
+      instructions: v.instructions,
+      zone_id: v.zoneId,
+      note: v.note,
+      discount: v.discount.toFixed(2),
+    },
+  });
+  if (error) return fail(error.code);
+  const base = `/t/${auth.ctx.tenant.slug}`;
+  revalidatePath(`${base}/orders`);
+  revalidatePath(`${base}/orders/${order.data}`);
+  redirect(`${base}/orders/${order.data}`);
 }
 
 const itemChangesSchema = z.object({

@@ -1,6 +1,6 @@
 # Order management (OMS)
 
-Status on 2026-12-08: **parts 1 to 9 are built and tested**. Part 9: changing an order's items before it is sent (section 14). Part 8: returns and refunds recorded by staff (section 13). Part 7: the public store, guest checkout and order tracking (section 12). Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 6: order updates to the customer on WhatsApp (section 11). Part 5: sales invoices as PDF (section 10). Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
+Status on 2026-12-08: **parts 1 to 10 are built and tested**. Part 10: correcting an order's customer, delivery and discount before it is sent (section 15). Part 9: changing an order's items before it is sent (section 14). Part 8: returns and refunds recorded by staff (section 13). Part 7: the public store, guest checkout and order tracking (section 12). Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 6: order updates to the customer on WhatsApp (section 11). Part 5: sales invoices as PDF (section 10). Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
 
 Source specification: "Helixa AI OMS — final technical architecture". This document records what was found in the repository first, how the specification was adapted to it, what exists, and how to deploy and roll back.
 
@@ -79,7 +79,7 @@ Error codes: `HX050`–`HX059` (`packages/core/src/errors.ts`).
 | Tax on orders and invoices; sending an invoice by WhatsApp | Not started. `orders.tax_total` is always 0 and invoices say they are not tax invoices. The assistant's `get_invoice` / `send_invoice` are not built. |
 | Online payment gateway and webhooks, refunds through a provider               | Not started. The interface (`createPayment`, `verifyPayment`, `handleWebhook`, `refundPayment`, `getPaymentStatus`) is not written; `order_payments.provider` / `provider_reference` are reserved for it. |
 | Order updates for orders entered by staff or placed on a website; updates outside the 24-hour window (templates) | Not started. Only orders placed in a WhatsApp conversation are messaged, and only inside the window (section 11). |
-| Exchanges as one step, changing the customer, address, delivery area or discount of an order, deleting a customer | Not started. Items can be changed before shipping (section 14); returns and refunds are recorded (section 13). |
+| Exchanges as one step, moving an order to another customer, changing a customer's phone number, deleting a customer | Not started. Items (section 14) and details (section 15) can be changed before shipping; returns and refunds are recorded (section 13). |
 | Custom store domains                                         | Out of scope for now (as in the specification).                                                                               |
 
 ## 5. Deploying part 1
@@ -346,7 +346,7 @@ Rules, enforced in `public.update_order_items`:
 - not possible once the order is ready to ship, sent or cancelled, or once an invoice was created for it (the PDF is produced from these items);
 - the whole change is applied or none of it; it is recorded in the audit log with the total before and after, and the order shows "Items were changed on …".
 
-Not covered: changing the customer, address, delivery area, discount or note; a history of what exactly changed (only the totals are kept); telling the customer or the owner about the change (no WhatsApp message is sent); editing by the customer from the public store or through the assistant; orders that already have an invoice.
+Not covered: a history of what exactly changed (only the totals are kept); telling the customer or the owner about the change (no WhatsApp message is sent); editing by the customer from the public store or through the assistant; orders that already have an invoice.
 
 Note for WhatsApp and website orders: the customer saw the original total when ordering. After a change the tracking page shows the new items and total, but nobody is told automatically.
 
@@ -357,3 +357,27 @@ Code: `apps/web/src/app/t/[slug]/orders/[orderId]/edit/page.tsx` (new), `EditIte
 Tests: `supabase/tests/database/22_order_item_edits.test.sql` (39 checks) and one browser test (increase, add, remove, stock after each, locked once ready to ship, viewer has no access).
 
 Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web** only. Rolling back: redeploy the previous web image; to remove the database side drop `public.update_order_items` and the column.
+
+## 15. Part 10: correcting an order's details
+
+On an order that is **pending, confirmed or processing** and has **no invoice**, staff who can manage orders see "Change customer, delivery or discount". The screen shows the order's current name, phone, delivery area, address, delivery instructions, customer note and discount, and saves them as a whole.
+
+Rules, enforced in `public.update_order_details`:
+
+- name, phone and address are corrected **on the order only**. The saved customer record keeps its own name and phone, and the order stays under the customer it was placed under (so a corrected phone number does not move the order to another customer or create one);
+- an order that had a phone number must keep one; phone numbers are stored in full international form;
+- leaving the delivery area as it is keeps the fee as it was when the order was placed; choosing a different area takes that area's fee and free-delivery rule as they are today; home delivery needs an address, pickup does not;
+- staff may set or remove a discount on any order, including WhatsApp and website orders (the assistant and the public store still cannot give one); it may not exceed the items;
+- the new total may not be less than what was already received; a paid order that becomes dearer shows a balance again;
+- not possible once the order is ready to ship, sent or cancelled, or has an invoice;
+- recorded in the audit log with the total before and after; the order shows "Details were changed on …".
+
+Not covered: moving the order to a different customer; correcting the saved customer's phone number; a field-by-field history of what changed; telling the customer (for WhatsApp and website orders the customer saw the original total; the tracking page shows the new one but nobody is told automatically); the customer's email on the order.
+
+Migration `supabase/migrations/20261225100000_order_detail_edits.sql`: column `orders.details_edited_at`, function `public.update_order_details`.
+
+Code: `apps/web/src/app/t/[slug]/orders/[orderId]/details/page.tsx` (new), `EditDetailsForm` in `forms.tsx`, `updateOrderDetailsAction` in `actions.ts`, `orderDetailsSchema` in `packages/core/src/commerce.ts`, error messages HX067 to HX069.
+
+Tests: `supabase/tests/database/23_order_detail_edits.test.sql` (32 checks) and one browser test (correct name, phone, address and discount; saved customer unchanged; locked once ready to ship).
+
+Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web** only. Rolling back: redeploy the previous web image; to remove the database side drop `public.update_order_details` and the column.

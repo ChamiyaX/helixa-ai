@@ -25,6 +25,7 @@ import {
   setAssistantOrdersAction,
   setCustomerOrderMessagesAction,
   setOrderStatusAction,
+  updateOrderDetailsAction,
   updateOrderItemsAction,
 } from "./actions";
 
@@ -529,6 +530,123 @@ export function EditItemsForm({
           (before any discount and delivery fee; worked out again when you save)
         </span>
       </p>
+      <SubmitButton pendingText="Saving…">Save changes</SubmitButton>
+      {state ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+export function EditDetailsForm({
+  slug,
+  orderId,
+  currency,
+  currentZone,
+  zones,
+  values,
+}: {
+  slug: string;
+  orderId: string;
+  currency: string;
+  /** Name of the delivery area saved on the order, if any. */
+  currentZone: string | null;
+  /** Other delivery areas the order can be moved to. */
+  zones: ZoneOption[];
+  values: {
+    name: string;
+    phone: string;
+    line1: string;
+    line2: string;
+    city: string;
+    instructions: string;
+    note: string;
+    discount: number;
+  };
+}) {
+  const [state, action] = useActionState(updateOrderDetailsAction, null);
+  return (
+    <form
+      onSubmit={submitKeepingValues(action)}
+      className="space-y-6"
+      data-testid="edit-details-form"
+    >
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="orderId" value={orderId} />
+
+      <fieldset className="grid gap-4 sm:grid-cols-2">
+        <legend className="mb-3 text-sm font-semibold">Customer</legend>
+        <Field id="customerName" label="Name" error={fieldError(state, "customerName")}>
+          <Input
+            id="customerName"
+            name="customerName"
+            defaultValue={values.name}
+            maxLength={120}
+            required
+          />
+        </Field>
+        <Field id="phone" label="Phone" error={fieldError(state, "phone")}>
+          <Input
+            id="phone"
+            name="phone"
+            inputMode="tel"
+            defaultValue={values.phone}
+            maxLength={32}
+          />
+        </Field>
+      </fieldset>
+
+      <fieldset className="grid gap-4 sm:grid-cols-2">
+        <legend className="mb-3 text-sm font-semibold">Delivery</legend>
+        <Field
+          id="zoneId"
+          label="Delivery area"
+          hint="A different area takes that area's fee as it is today."
+        >
+          <Select id="zoneId" name="zoneId" defaultValue="">
+            <option value="">
+              {currentZone ? `${currentZone} (as ordered)` : "No delivery area"}
+            </option>
+            {zones.map((z) => (
+              <option key={z.id} value={z.id}>
+                {z.name} · {z.method === "pickup" ? "pickup" : formatMoney(z.fee, currency)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field id="line1" label="Address">
+          <Input id="line1" name="line1" defaultValue={values.line1} maxLength={200} />
+        </Field>
+        <Field id="line2" label="Address line 2">
+          <Input id="line2" name="line2" defaultValue={values.line2} maxLength={200} />
+        </Field>
+        <Field id="city" label="City">
+          <Input id="city" name="city" defaultValue={values.city} maxLength={100} />
+        </Field>
+        <Field id="instructions" label="Delivery instructions">
+          <Input
+            id="instructions"
+            name="instructions"
+            defaultValue={values.instructions}
+            maxLength={300}
+          />
+        </Field>
+        <Field id="note" label="Note from the customer">
+          <Input id="note" name="note" defaultValue={values.note} maxLength={500} />
+        </Field>
+      </fieldset>
+
+      <fieldset className="grid gap-4 sm:grid-cols-2">
+        <legend className="mb-3 text-sm font-semibold">Payment</legend>
+        <Field id="discount" label={`Discount (${currency})`} error={fieldError(state, "discount")}>
+          <Input
+            id="discount"
+            name="discount"
+            inputMode="decimal"
+            defaultValue={values.discount ? values.discount.toFixed(2) : ""}
+            placeholder="0.00"
+          />
+        </Field>
+      </fieldset>
+
       <SubmitButton pendingText="Saving…">Save changes</SubmitButton>
       {state ? <FormMessage state={state} /> : null}
     </form>

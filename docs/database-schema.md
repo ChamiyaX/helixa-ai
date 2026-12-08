@@ -363,3 +363,7 @@ Columns `orders.amount_refunded` (0 to `amount_paid`) and `order_items.returned_
 ## 4.22 Order management, part 9 (`20261224100000_order_item_edits.sql`)
 
 Column `orders.items_edited_at`. Function `public.update_order_items(tenant, order, changes, add)`.
+
+## 4.23 Order management, part 10 (`20261225100000_order_detail_edits.sql`)
+
+Column `orders.details_edited_at`. Function `public.update_order_details(tenant, order, data)`.

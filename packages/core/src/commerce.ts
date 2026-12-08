@@ -191,6 +191,19 @@ export const manualOrderSchema = z.object({
   idempotencyKey: z.uuid(),
 });
 
+/** Corrections to an order that has not been sent. */
+export const orderDetailsSchema = z.object({
+  customerName: z.string().trim().min(1, "Enter the customer's name.").max(120),
+  phone: z.string().trim().max(32),
+  line1: z.string().trim().max(200),
+  line2: z.string().trim().max(200),
+  city: z.string().trim().max(100),
+  instructions: z.string().trim().max(300),
+  zoneId: z.union([z.literal(""), z.uuid()]),
+  note: z.string().trim().max(500),
+  discount: money(),
+});
+
 /** Currencies a workspace can choose. The value is a label; nothing is converted. */
 export const STORE_CURRENCIES = ["LKR", "USD", "EUR", "GBP", "INR", "AUD", "SGD", "AED"] as const;
 

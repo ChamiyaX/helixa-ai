@@ -61,7 +61,7 @@ export default async function OrderPage({
     supabase
       .from("orders")
       .select(
-        "id, order_number, order_status, payment_status, payment_method, source, subtotal, discount_total, delivery_fee, tax_total, grand_total, amount_paid, amount_refunded, currency, customer_snapshot, delivery_snapshot, delivery_address_snapshot, customer_note, cancel_reason, conversation_id, customer_id, created_at, items_edited_at",
+        "id, order_number, order_status, payment_status, payment_method, source, subtotal, discount_total, delivery_fee, tax_total, grand_total, amount_paid, amount_refunded, currency, customer_snapshot, delivery_snapshot, delivery_address_snapshot, customer_note, cancel_reason, conversation_id, customer_id, created_at, items_edited_at, details_edited_at",
       )
       .eq("tenant_id", tenant.id)
       .eq("id", orderId)
@@ -280,6 +280,22 @@ export default async function OrderPage({
         </CardContent>
       </Card>
 
+      {canManage && !invoice && (EDITABLE_ORDER_STATUSES as readonly string[]).includes(status) ? (
+        <p className="mt-6 text-sm">
+          <Link
+            href={`/t/${tenant.slug}/orders/${order.id}/details`}
+            className="text-accent hover:underline"
+            data-testid="edit-details"
+          >
+            Change customer, delivery or discount
+          </Link>
+        </p>
+      ) : null}
+      {order.details_edited_at ? (
+        <p className="mt-2 text-xs text-muted-foreground" data-testid="details-edited">
+          Details were changed on {formatDateTime(order.details_edited_at)}.
+        </p>
+      ) : null}
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>

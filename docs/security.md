@@ -291,3 +291,8 @@ See `docs/runbooks/incident-response.md` (alert playbook, security containment, 
 
 - One `SECURITY DEFINER` function, `update_order_items`, for order roles; prices come from the order line or the catalog, never from the caller, and input shape is validated in the function.
 - It takes the same per-workspace lock as order placement, so reservations stay exact under concurrent orders. Changes are audited with the total before and after.
+
+## Order management (part 10: correcting an order's details)
+
+- One `SECURITY DEFINER` function, `update_order_details`, for order roles. The delivery fee comes from the order's saved area or the workspace's own active area, never from the caller; an area of another workspace is refused.
+- It changes the order's snapshots only, so a staff member cannot use it to rewrite a customer record or re-link an order to another customer. Changes are audited with the total before and after.

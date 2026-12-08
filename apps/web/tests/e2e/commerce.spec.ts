@@ -727,3 +727,76 @@ test("the items of an order can be changed until it is ready to ship", async ({ 
   await page.goto(`${orderUrl}/edit`);
   await expect(page.getByTestId("edit-items-form")).toHaveCount(0);
 });
+
+test("the customer, address and discount of an order can be corrected", async ({ page }) => {
+  const name = `Detail Lamp ${Date.now()}`;
+  await signIn(page, "owner@acme.test", `/t/${SLUG}/products`);
+  await page.getByTestId("add-product").click();
+  const product = page.getByTestId("product-form");
+  await product.getByLabel("Name").fill(name);
+  await product.getByLabel(/^Price/).fill("2000");
+  await product.getByRole("button", { name: "Add product" }).click();
+  await expect(page.getByTestId("product-name")).toHaveText(name);
+  const row = page.getByTestId("stock-row");
+  await row.getByLabel(/^Quantity for/).fill("3");
+  await row.getByRole("button", { name: "Update" }).click();
+  await expect(row.getByTestId("available")).toHaveText("3");
+
+  await page.goto(`/t/${SLUG}/orders/new`);
+  const order = page.getByTestId("order-form");
+  await order.getByLabel("Item 1").selectOption({ label: `${name} · LKR 2,000.00 · 3 available` });
+  await order.getByLabel("Name").fill("Wrong Nmae");
+  await order.getByLabel("Phone").fill("077 321 0001");
+  await order.getByLabel("Address", { exact: true }).fill("1 Wrong Street");
+  await order.getByRole("button", { name: "Create order" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Pending");
+  const orderUrl = page.url();
+  await expect(page.getByTestId("details-edited")).toHaveCount(0);
+  const totalText = async () =>
+    (await page.getByTestId("order-totals").innerText()).match(/Total\s*LKR ([\d,]+\.\d\d)/)![1]!;
+  const before = Number((await totalText()).replace(/,/g, ""));
+
+  await page.getByTestId("edit-details").click();
+  const form = page.getByTestId("edit-details-form");
+  await expect(form.getByLabel("Name")).toHaveValue("Wrong Nmae");
+  await expect(form.getByLabel("Phone")).toHaveValue("+94773210001");
+  await expect(form.getByLabel("Address", { exact: true })).toHaveValue("1 Wrong Street");
+  await form.getByLabel("Name").fill("Right Name");
+  await form.getByLabel("Phone").fill("12");
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect(form.getByText("Enter a full phone number")).toBeVisible();
+  // A wrong field does not wipe the others.
+  await expect(form.getByLabel("Name")).toHaveValue("Right Name");
+  await form.getByLabel("Phone").fill("077 321 0002");
+  await form.getByLabel("Address", { exact: true }).fill("9 Right Road");
+  await form.getByLabel("City").fill("Matara");
+  await form.getByLabel(/^Discount/).fill("5000");
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect(form.getByText("The discount cannot be more than the items total.")).toBeVisible();
+  await form.getByLabel(/^Discount/).fill("250");
+  await form.getByRole("button", { name: "Save changes" }).click();
+
+  await expect(page).toHaveURL(orderUrl);
+  await expect(page.getByTestId("details-edited")).toBeVisible();
+  await expect(page.getByTestId("order-customer")).toHaveText("Right Name");
+  await expect(page.getByText("+94773210002")).toBeVisible();
+  await expect(page.getByText("9 Right Road, Matara")).toBeVisible();
+  await expect(page.getByTestId("order-totals")).toContainText("Discount");
+  expect(Number((await totalText()).replace(/,/g, ""))).toBe(before - 250);
+
+  // The saved customer keeps the name and number the order was placed under.
+  await page.getByTestId("order-customer").click();
+  await expect(page.getByText("+94773210001").first()).toBeVisible();
+
+  // Locked once the order is ready to ship.
+  await page.goto(orderUrl);
+  const status = page.getByTestId("order-status-form");
+  await status.getByRole("button", { name: "Update" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Confirmed");
+  await status.getByLabel("New status").selectOption("ready_to_ship");
+  await status.getByRole("button", { name: "Update" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Ready to ship");
+  await expect(page.getByTestId("edit-details")).toHaveCount(0);
+  await page.goto(`${orderUrl}/details`);
+  await expect(page.getByTestId("edit-blocked")).toBeVisible();
+});

@@ -2160,6 +2160,7 @@ export type Database = {
           delivery_fee: number;
           delivery_snapshot: NonNullable<Json>;
           delivery_zone_id: string | null;
+          details_edited_at: string | null;
           discount_total: number;
           fulfillment_status: string;
           grand_total: number;
@@ -2197,6 +2198,7 @@ export type Database = {
           delivery_fee?: number;
           delivery_snapshot?: NonNullable<Json>;
           delivery_zone_id?: string | null;
+          details_edited_at?: string | null;
           discount_total?: number;
           fulfillment_status?: string;
           grand_total: number;
@@ -2233,6 +2235,7 @@ export type Database = {
           delivery_fee?: number;
           delivery_snapshot?: NonNullable<Json>;
           delivery_zone_id?: string | null;
+          details_edited_at?: string | null;
           discount_total?: number;
           fulfillment_status?: string;
           grand_total?: number;
@@ -4206,6 +4209,10 @@ export type Database = {
           p_user: string;
         };
         Returns: undefined;
+      };
+      update_order_details: {
+        Args: { p_data: Json; p_order: string; p_tenant: string };
+        Returns: number;
       };
       update_order_items: {
         Args: { p_add: Json; p_changes: Json; p_order: string; p_tenant: string };
