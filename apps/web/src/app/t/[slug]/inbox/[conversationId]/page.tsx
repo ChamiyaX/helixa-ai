@@ -5,6 +5,7 @@ import { can } from "@helixa/core/rbac";
 import { localParts } from "@helixa/core/hours";
 import { uuidSchema } from "@helixa/core/schemas";
 import { getTenantContext } from "@/lib/auth";
+import { imageUrl } from "@/lib/product-image";
 import { createClient } from "@/lib/supabase/server";
 import { cn, formatDateTime } from "@/lib/utils";
 import { RealtimeRefresh } from "@/components/realtime-refresh";
@@ -35,6 +36,12 @@ export const metadata: Metadata = { title: "Conversation" };
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 const PAGE = 50;
+
+/** The stored product picture of an image message we sent, if it has one. */
+function photoPath(media: unknown): string | null {
+  const m = media as { bucket?: unknown; path?: unknown } | null;
+  return m && m.bucket === "product-images" && typeof m.path === "string" ? m.path : null;
+}
 const ASSIGNABLE = new Set(["owner", "admin", "supervisor", "agent"]);
 
 type TimelineItem =
@@ -52,6 +59,7 @@ type MessageRow = {
   occurred_at: string;
   sent_by_user_id: string | null;
   purpose: string | null;
+  media: unknown;
 };
 
 const FOLLOW_UP_STATUS: Record<string, string> = {
@@ -107,7 +115,7 @@ export default async function ConversationPage({
   let messagesQuery = supabase
     .from("messages")
     .select(
-      "id, direction, source, body, type, status, error_title, occurred_at, sent_by_user_id, purpose",
+      "id, direction, source, body, type, status, error_title, occurred_at, sent_by_user_id, purpose, media",
     )
     .eq("tenant_id", tenant.id)
     .eq("conversation_id", conv.id);
@@ -344,6 +352,17 @@ export default async function ConversationPage({
                         outbound ? "bg-primary/20" : "bg-muted",
                       )}
                     >
+                      {photoPath(m.media) ? (
+                        // A product picture the assistant sent; the text below is its caption.
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={imageUrl(photoPath(m.media)!)}
+                          alt="Product photo sent to the customer"
+                          loading="lazy"
+                          className="mb-2 max-h-64 rounded-md object-contain"
+                          data-testid="message-photo"
+                        />
+                      ) : null}
                       <p className="whitespace-pre-wrap break-words">
                         {m.body ?? (
                           <span className="italic text-muted-foreground">[{m.type} message]</span>

@@ -358,6 +358,95 @@ describe("baileys provider (fake link, real database)", () => {
     await admin`update public.conversations set last_inbound_at = now() where id = ${conv!.id}`;
   });
 
+  it("sends the assistant's product photo with its caption, and no other kind of image", async () => {
+    await owner.rpc("set_baileys_automation", { p_tenant: tenantId, p_enabled: true });
+    const [conv] = await q(
+      (tx) => tx`select id from public.conversations where connection_id = ${connectionId}`,
+    );
+    // Earlier tests handed this conversation to the team; the assistant has it again here.
+    await admin`update public.conversations set control_mode = 'ai' where id = ${conv!.id}`;
+    const path = `${tenantId}/${crypto.randomUUID()}/${crypto.randomUUID()}.png`;
+    const insert = async (source: "ai" | "agent") => {
+      const [m] = await admin`
+        insert into public.messages
+          (tenant_id, conversation_id, direction, source, type, body, status, conversation_version, media)
+        values (${tenantId}, ${conv!.id}, 'outbound', ${source}, 'image', '*Mug*
+Price: LKR 800.00', 'pending',
+                (select version from public.conversations where id = ${conv!.id}),
+                ${admin.json({ bucket: "product-images", path })})
+        returning id`;
+      return String(m!.id);
+    };
+    const pictures: { jid: string; mimetype: string; bytes: number; caption: string }[] = [];
+    const fetched: string[] = [];
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]);
+    const deps = {
+      ...sendDeps(),
+      storageUrl: "https://storage.example.test",
+      fetchImage: async (url: string) => {
+        fetched.push(url);
+        return { bytes: png, mimetype: "image/png" as const };
+      },
+      manager: {
+        session: () =>
+          ({
+            ...fakeSession,
+            sendImage: async (
+              jid: string,
+              image: { bytes: Buffer; mimetype: string },
+              caption: string,
+            ) =>
+              void pictures.push({
+                jid,
+                mimetype: image.mimetype,
+                bytes: image.bytes.length,
+                caption,
+              }),
+          }) as never,
+      },
+    };
+    const before = sent.length;
+    expect(await sendBaileysMessage(deps, { tenantId, messageId: await insert("ai") })).toBe(
+      "sent",
+    );
+    expect(fetched).toEqual([
+      `https://storage.example.test/storage/v1/object/public/product-images/${path}`,
+    ]);
+    expect(pictures).toEqual([
+      {
+        jid: `${phone}@s.whatsapp.net`,
+        mimetype: "image/png",
+        bytes: png.length,
+        caption: "*Mug*\nPrice: LKR 800.00",
+      },
+    ]);
+    expect(sent).toHaveLength(before);
+
+    // Only the assistant's product photos: a picture from anyone else is refused.
+    expect(await sendBaileysMessage(deps, { tenantId, messageId: await insert("agent") })).toBe(
+      "failed:UNSUPPORTED_ON_WHATSAPP_WEB",
+    );
+    // No storage address, or a picture that cannot be read: the message fails, nothing goes out.
+    expect(
+      await sendBaileysMessage(
+        { ...deps, storageUrl: undefined },
+        { tenantId, messageId: await insert("ai") },
+      ),
+    ).toBe("failed:BAD_MEDIA");
+    expect(
+      await sendBaileysMessage(
+        { ...deps, fetchImage: () => Promise.reject(new Error("IMAGE_HTTP_404")) },
+        { tenantId, messageId: await insert("ai") },
+      ),
+    ).toBe("failed:BAD_MEDIA");
+    expect(pictures).toHaveLength(1);
+    // The same rules as text still apply: with automation off, no photo.
+    await owner.rpc("set_baileys_automation", { p_tenant: tenantId, p_enabled: false });
+    expect(await sendBaileysMessage(deps, { tenantId, messageId: await insert("ai") })).toBe(
+      "failed:AUTOMATION_OFF",
+    );
+  });
+
   it("auto-pauses automation after a burst of send failures", async () => {
     await owner.rpc("set_baileys_automation", { p_tenant: tenantId, p_enabled: true });
     const [conv] = await q(

@@ -21,7 +21,7 @@
 | Owner/admin only, after agreeing to the notice (one combined statement since notice 2026-12-2; current notice 2026-12-3) | `start_baileys_connection` RPC + `whatsapp_connection_consents` (versioned, append-only) |
 | No switch away from a Cloud API connection | RPC refuses (HX040) while any Cloud API connection is live |
 | Replies only, within 24 h of the customer's last message | Baileys send processor (`WINDOW_CLOSED`) |
-| Text only; no templates, follow-ups, bulk or broadcast | trigger on `scheduled_messages` (HX042) + send processor |
+| Text only, plus the assistant's own product photos (a catalog picture with a system-written caption, sent as a reply under the same limits); no templates, follow-ups, bulk or broadcast | trigger on `scheduled_messages` (HX042) + send processor |
 | Automated replies start **on** for a new link (since 2026-12-06); the owner can turn them off | `automation_enabled` (set on by `app.baileys_automation_default`): `app.automation_message`, AI reply job, send processor |
 | STOP/START respected | the shared opt-out flow; confirmations are the only automated texts allowed while automation is off |
 | Per-link caps (default 20/min, 300/day) | Redis counters; over a cap the message fails with `RATE_LIMITED` |

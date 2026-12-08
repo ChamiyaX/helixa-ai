@@ -19,7 +19,12 @@ import { MockEmbeddings } from "@helixa/ai/embeddings";
 import type { ChatProvider, ChatRequest } from "@helixa/ai/chat";
 import type { Enqueuer, JobMap, JobName } from "@helixa/jobs";
 import { GraphClient } from "@helixa/meta/graph";
-import { createMockGraphFetch, mockInboundWebhook, mockSignupIds } from "@helixa/meta/mock";
+import {
+  createMockGraphFetch,
+  mockInboundWebhook,
+  mockSignupIds,
+  type MockSend,
+} from "@helixa/meta/mock";
 import { createSql, withTenant } from "../src/db";
 import { createLogger } from "../src/logger";
 import type { Deps } from "../src/deps";
@@ -28,6 +33,7 @@ import { automationInbound } from "../src/processors/automation";
 import { finalizeConnection } from "../src/processors/connection";
 import { ingestWebhook } from "../src/processors/ingest";
 import { processEvent } from "../src/processors/process-event";
+import { sendMessage } from "../src/processors/send";
 import { freshOwner, localEnv } from "./env";
 
 const env = localEnv();
@@ -42,18 +48,21 @@ const enqueue: Enqueuer = {
   async close() {},
 };
 const embeddings = new MockEmbeddings();
+const sends: MockSend[] = [];
+const STORAGE = "https://storage.example.test";
 const deps: Deps = {
   sql,
   graph: new GraphClient({
     version: "v27.0",
     appId: "1",
     appSecret: "orders-test-app-secret",
-    fetch: createMockGraphFetch({ onSend: () => {} }),
+    fetch: createMockGraphFetch({ onSend: (m) => sends.push(m) }),
   }),
   keyring: createKeyring(generateKey(), 1),
   enqueue,
   log: createLogger("silent"),
   mock: true,
+  storageUrl: STORAGE,
   knowledge: {
     embeddings,
     storage: { download: () => Promise.reject(new Error("unused")), remove: async () => {} },
@@ -158,6 +167,7 @@ type Refs = (name: string) => string;
 const empty = {
   intent: "none",
   items: [],
+  missing: [],
   delivery: "",
   name: "",
   address: "",
@@ -541,5 +551,170 @@ describe("orders on WhatsApp (scripted model, real database)", () => {
     const s = await look(B, job2.conversationId);
     expect(s.orders).toHaveLength(0);
     expect(s.last).toBe("I could not find an order from this WhatsApp number.");
+  });
+});
+
+describe("unclear order details (scripted model, real database)", () => {
+  it("the customer gets a numbered request for exactly what is unclear, and stays with the assistant", async () => {
+    const who = newCustomer();
+    const job = await customerSays(A, who, "Mug 10k ewanna, Nimal, 12 Galle Road, Colombo");
+    const m = model(() => ({
+      reply: "How many do you mean?",
+      order: { ...empty, intent: "details", missing: ["quantity"] },
+    }));
+    expect(await run(m, job)).toBe("sent");
+    const s = await look(A, job.conversationId);
+    expect(s.last).toBe(
+      "Sorry, some of the order details are not clear. Please send these again:\n\n1. How many you need (as a number, for example 2)",
+    );
+    expect(s.conv.control_mode).toBe("ai");
+    expect(s.usage.at(-1)!.flags).toContain("order_details");
+    expect(s.drafts).toHaveLength(0);
+  });
+
+  it("a quantity the model read as 10,000 is asked about, never ordered or capped", async () => {
+    const who = newCustomer();
+    const job = await customerSays(A, who, "Mug 10k");
+    expect(await run(quote([["Mug", 10000]]), job)).toBe("sent");
+    const s = await look(A, job.conversationId);
+    expect(s.last).toContain("1. How many you need");
+    expect(s.last).not.toContain("confirmed");
+    expect(s.drafts).toHaveLength(0);
+    expect(s.conv.control_mode).toBe("ai");
+  });
+
+  it("asked how to order, the full list goes out, with the delivery areas", async () => {
+    const job = await customerSays(
+      A,
+      newCustomer(),
+      "I would like to buy something. What do you need from me?",
+    );
+    const m = model(() => ({ order: { ...empty, intent: "details", missing: [] } }));
+    expect(await run(m, job)).toBe("sent");
+    const s = await look(A, job.conversationId);
+    expect(s.last.split("\n")).toEqual([
+      "To place your order, please send these details:",
+      "",
+      "1. Which item you want (its name)",
+      "2. How many you need (as a number, for example 2)",
+      "3. Your name",
+      "4. Delivery address",
+      "5. City",
+      "6. Delivery area (we deliver to: Colombo)",
+    ]);
+  });
+});
+
+describe("product photos (scripted model, real database, LOCAL MOCK Graph API)", () => {
+  const photoModel = () =>
+    model((ref) => ({
+      reply: "Here is the photo.",
+      citations: [ref("Mug")],
+      // Also an id it was never shown and a link: both are ignored.
+      photos: [ref("Mug"), "P999", "https://evil.example/x.jpg"],
+    }));
+  const images = (conversationId: string) =>
+    withTenant(
+      sql,
+      A.tenantId,
+      (tx) => tx<
+        { id: string; body: string; status: string; media: { path: string }; source: string }[]
+      >`
+        select id, body, status, media, source from public.messages
+         where conversation_id = ${conversationId} and type = 'image' order by created_at`,
+    );
+  const deliver = async () => {
+    sends.length = 0;
+    const out: string[] = [];
+    for (const j of queued.filter((x) => x.name === "message.send")) {
+      out.push(await sendMessage(deps, j.data as JobMap["message.send"], { final: false }));
+    }
+    return out;
+  };
+  let path = "";
+
+  it("without a picture the model is not offered a photo and none is sent", async () => {
+    const m = photoModel();
+    const job = await customerSays(A, newCustomer(), "Can I see a photo of the mug?");
+    expect(await run(m, job)).toBe("sent");
+    expect(JSON.stringify(m.requests[0]!.input)).not.toContain("Photo: available.");
+    expect(await images(job.conversationId)).toHaveLength(0);
+    expect(await deliver()).toEqual(["sent"]);
+  });
+
+  it("the product's picture follows the reply, with a caption from the live catalog", async () => {
+    // A WebP comes first; WhatsApp cannot carry it as an image, so the JPEG is used.
+    path = `${A.tenantId}/${mugId}/${crypto.randomUUID()}.jpg`;
+    await admin`insert into public.product_images (tenant_id, product_id, storage_path, position) values
+      (${A.tenantId}, ${mugId}, ${`${A.tenantId}/${mugId}/${crypto.randomUUID()}.webp`}, 0),
+      (${A.tenantId}, ${mugId}, ${path}, 1)`;
+    const m = photoModel();
+    const job = await customerSays(A, newCustomer(), "Can I see a photo of the mug?");
+    expect(await run(m, job)).toBe("sent");
+    expect(JSON.stringify(m.requests[0]!.input)).toContain("Photo: available.");
+    expect(m.requests[0]!.schema.name).toBe("whatsapp_reply_with_order");
+
+    const s = await look(A, job.conversationId);
+    expect(s.messages.map((x) => x.body)[0]).toBe("Here is the photo.");
+    expect(s.usage.at(-1)!.flags).toContain("photos_sent");
+    const [photo, ...more] = await images(job.conversationId);
+    expect(more).toHaveLength(0);
+    expect(photo!.media.path).toBe(path);
+    expect(photo!.source).toBe("ai");
+    expect(photo!.body).toContain("*Mug*\nPrice: LKR 800.00");
+    expect(photo!.body).toContain("A white ceramic mug.");
+
+    // Both are sent through the Cloud API (mock): the text, then the picture by its public link.
+    expect(await deliver()).toEqual(["sent", "sent"]);
+    expect(sends.map((x) => x.image ?? null)).toEqual([
+      null,
+      `${STORAGE}/storage/v1/object/public/product-images/${path}`,
+    ]);
+    expect(sends[1]!.body).toBe(photo!.body);
+    expect((await images(job.conversationId))[0]!.status).toBe("sent");
+  });
+
+  it("a picture is not sent once a person has taken the conversation over", async () => {
+    const job = await customerSays(A, newCustomer(), "photo of the mug please");
+    expect(await run(photoModel(), job)).toBe("sent");
+    await admin`update public.conversations set control_mode = 'human', version = version + 1
+                 where id = ${job.conversationId}`;
+    expect(await deliver()).toEqual(["failed:SUPERSEDED", "failed:SUPERSEDED"]);
+    expect(sends).toHaveLength(0);
+  });
+
+  it("an image message that does not point at this workspace's own picture is never sent", async () => {
+    const job = await customerSays(A, newCustomer(), "photo of the mug please");
+    expect(await run(photoModel(), job)).toBe("sent");
+    const [photo] = await images(job.conversationId);
+    // The database refuses a path outside the workspace's folder…
+    await expect(
+      admin`update public.messages set media = jsonb_set(media, '{path}', to_jsonb(${path.replace(A.tenantId, B.tenantId)}::text))
+             where id = ${photo!.id}`,
+    ).rejects.toThrow(/messages_media_image/);
+    // …and a worker with no storage address configured fails the message instead of guessing.
+    const noStorage = { ...deps, storageUrl: undefined };
+    expect(
+      await sendMessage(
+        noStorage,
+        { tenantId: A.tenantId, messageId: photo!.id },
+        { final: false },
+      ),
+    ).toBe("failed:BAD_MEDIA");
+  });
+
+  it("another workspace cannot attach this workspace's picture", async () => {
+    const job = await customerSays(B, newCustomer(), "hello there");
+    const m = model(() => ({ kind: "smalltalk", reply: "Hello!" }));
+    expect(await run(m, job)).toBe("sent");
+    const got = await withTenant(sql, B.tenantId, async (tx) => {
+      const [reply] = await tx<{ id: string }[]>`
+        select id from public.messages where conversation_id = ${job.conversationId}
+           and source = 'ai' and status = 'pending'`;
+      const [r] = await tx<{ id: string | null }[]>`
+        select app.ai_attach_photo(${reply!.id}, ${mugId}, 'Mug') as id`;
+      return r!.id;
+    });
+    expect(got).toBeNull();
   });
 });

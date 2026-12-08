@@ -379,6 +379,18 @@ describe("baileys session lifecycle (fake socket)", () => {
       { text: "hi" },
       { messageId: "ID1" },
     );
+    const bytes = Buffer.from([0xff, 0xd8, 0xff]);
+    await s.sendImage(
+      "94771234567@s.whatsapp.net",
+      { bytes, mimetype: "image/jpeg" },
+      "Mug",
+      "ID2",
+    );
+    expect(sock.sendMessage).toHaveBeenLastCalledWith(
+      "94771234567@s.whatsapp.net",
+      { image: bytes, mimetype: "image/jpeg", caption: "Mug" },
+      { messageId: "ID2" },
+    );
   });
 });
 

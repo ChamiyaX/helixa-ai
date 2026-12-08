@@ -19,9 +19,11 @@ import { DEFAULT_HANDOVER_MESSAGES, type GuardDecision } from "@helixa/ai/guard"
 import { chooseReplyLanguage, detectLanguage, type Language } from "@helixa/ai/language";
 import {
   formatOrderCancelled,
+  formatOrderDetailsRequest,
   formatOrderPlaced,
   formatOrderProblem,
   formatOrderStatus,
+  formatProductCaption,
   formatQuote,
   type OrderingContext,
   type OrderProblem,
@@ -206,11 +208,15 @@ export async function loadOrdering(
         price: string;
         track_inventory: boolean;
         available: number | null;
+        photo: boolean;
       }[]
     >`
     select p.id as product_id, v.id as variant_id, p.name, v.name as variant_name, p.description,
            coalesce(v.price_override, p.price)::text as price, p.track_inventory,
-           (i.on_hand - i.reserved) as available
+           (i.on_hand - i.reserved) as available,
+           -- A picture WhatsApp can carry as an image (JPEG or PNG, not WebP).
+           exists (select 1 from public.product_images g
+                    where g.product_id = p.id and g.storage_path ~ '[.](jpg|jpeg|png)$') as photo
       from public.products p
       left join public.product_variants v on v.product_id = p.id and v.active
       left join public.inventory i on i.product_id = p.id and i.variant_id is not distinct from v.id
@@ -255,6 +261,9 @@ export async function loadOrdering(
       description: r.description,
       price: Number(r.price),
       available: r.track_inventory ? Math.max(r.available ?? 0, 0) : null,
+      photo: r.photo,
+      productName: r.name,
+      variantName: r.variant_name,
     })),
     zones: zones.map((z, i) => ({
       ref: `D${i + 1}`,
@@ -290,7 +299,15 @@ async function runOrderStep(
   conversationId: string,
   language: Language,
   order: OrderRequest,
+  ordering: OrderingContext | null,
 ): Promise<{ text: string; flag: string }> {
+  if (order.intent === "details") {
+    // Nothing to do in the database: ask for what is missing, one detail per line.
+    return {
+      text: formatOrderDetailsRequest(language, order.missing, ordering?.zones ?? []),
+      flag: "order_details",
+    };
+  }
   const one = async (q: ReturnType<Tx>): Promise<SqlResult> =>
     ((await q) as unknown as { r: SqlResult }[])[0]!.r;
   const problem = (r: OrderProblem, flag: string, summary: string) => {
@@ -513,10 +530,13 @@ export async function aiReply(
   const history: Turn[] = state.recent
     .slice(0, HISTORY_LIMIT)
     .reverse()
-    .filter((m) => m.body && m.type === "text")
+    // Text, plus the photos we sent (so the model knows they went out).
+    .filter(
+      (m) => m.body && (m.type === "text" || (m.type === "image" && m.direction === "outbound")),
+    )
     .map((m) => ({
       role: m.direction === "inbound" ? "customer" : "business",
-      text: m.body!.slice(0, 1000),
+      text: (m.type === "image" ? `[photo sent] ${m.body!}` : m.body!).slice(0, 1000),
     }));
 
   const detected = detectLanguage(customerText);
@@ -543,7 +563,7 @@ export async function aiReply(
   };
   const commit = async (
     rec: Decision,
-    act: (tx: Tx) => Promise<{ outcome?: string; messageId?: string | null }>,
+    act: (tx: Tx) => Promise<{ outcome?: string; messageId?: string | null; alsoSend?: string[] }>,
   ): Promise<string> => {
     const commitStarted = Date.now();
     timings.processing_ms = commitStarted - jobStarted;
@@ -581,7 +601,7 @@ export async function aiReply(
         if (inserted.length === 0) throw new AlreadyDecided();
         if (applied.messageId) {
           // After commit (below) the send job delivers it; the sweeper covers a lost enqueue.
-          pending.push(applied.messageId);
+          pending.push(applied.messageId, ...(applied.alsoSend ?? []));
         }
         return outcome;
       });
@@ -704,14 +724,16 @@ export async function aiReply(
   let passages: Passage[] = [];
   let embeddingTokens = 0;
   let result: ReplyOutcome;
+  let ordering: OrderingContext | null = null;
   try {
     const waited = await retrieval!;
     ({ passages, embeddingTokens } = waited);
     timings.retrieval_ms = waited.ms;
     timings.embedding_ms = waited.embeddingMs;
     timings.vector_search_ms = waited.searchMs;
-    const { ordering, ms: orderingMs } = await orderingLoad!;
-    timings.ordering_ms = orderingMs;
+    const loaded = await orderingLoad!;
+    ordering = loaded.ordering;
+    timings.ordering_ms = loaded.ms;
     result = await decideReply({
       ordering,
       chat: ai.chat,
@@ -753,7 +775,7 @@ export async function aiReply(
     const step = { flag: `order_${order.intent}` };
     try {
       return await commit({ ...rec, outcome: "sent" }, async (tx) => {
-        const done = await runOrderStep(tx, conversationId, language, order);
+        const done = await runOrderStep(tx, conversationId, language, order, ordering);
         step.flag = done.flag;
         rec.flags.push(done.flag);
         const [row] = await begin(tx, done.text);
@@ -782,7 +804,18 @@ export async function aiReply(
   }
   return commit({ ...rec, outcome: d.action === "clarify" ? "clarify" : "sent" }, async (tx) => {
     const [row] = await begin(tx, d.reply);
-    return row?.id ? { messageId: row.id } : { outcome: "superseded" };
+    if (!row?.id) return { outcome: "superseded" };
+    // Product photos follow the reply. The picture is chosen by the database
+    // and the caption is written here from the live catalog, never by the model.
+    const alsoSend: string[] = [];
+    for (const item of ordering ? result.photos : []) {
+      const [photo] = await tx<{ id: string | null }[]>`
+        select app.ai_attach_photo(${row.id}, ${item.productId},
+                                   ${formatProductCaption(language, item, ordering!)}) as id`;
+      if (photo?.id) alsoSend.push(photo.id);
+    }
+    if (alsoSend.length) rec.flags.push("photos_sent");
+    return { messageId: row.id, alsoSend };
   });
 }
 

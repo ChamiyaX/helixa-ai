@@ -77,8 +77,13 @@ export const ORDER_REPLY_SCHEMA = {
   name: "whatsapp_reply_with_order",
   schema: {
     ...REPLY_SCHEMA.schema,
-    required: [...REPLY_SCHEMA.schema.required, "order"],
-    properties: { ...REPLY_SCHEMA.schema.properties, order: ORDER_SCHEMA_PROPERTY },
+    required: [...REPLY_SCHEMA.schema.required, "order", "photos"],
+    properties: {
+      ...REPLY_SCHEMA.schema.properties,
+      order: ORDER_SCHEMA_PROPERTY,
+      // Catalog ids (P1, P2…) whose photo to send; the system picks the picture and writes its caption.
+      photos: { type: "array", items: { type: "string" } },
+    },
   },
 } as const;
 

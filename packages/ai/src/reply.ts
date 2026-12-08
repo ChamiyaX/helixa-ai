@@ -8,7 +8,11 @@ import { checkReply, teamSummary, type GuardDecision, type GuardFlag } from "./g
 import type { Language } from "./language";
 import {
   orderingPassages,
+  isOrderDetailsRequest,
+  photoIntro,
   readOrderRequest,
+  readPhotoRequest,
+  type CatalogItem,
   type OrderingContext,
   type OrderRequest,
 } from "./orders";
@@ -38,6 +42,12 @@ export function looksLikeInjection(text: string): boolean {
   return INJECTION.some((r) => r.test(text));
 }
 
+/** The last two messages from the business were both requests for order details. */
+function askedTwice(history: Turn[]): boolean {
+  const ours = history.filter((t) => t.role === "business").slice(-2);
+  return ours.length === 2 && ours.every((t) => isOrderDetailsRequest(t.text));
+}
+
 export type ReplyOutcome = {
   decision: GuardDecision;
   usage: ChatUsage;
@@ -58,6 +68,12 @@ export type ReplyOutcome = {
    * fallback (hand over to a person) for a caller that cannot do so.
    */
   order: OrderRequest | null;
+  /**
+   * Catalog products whose photo should follow the reply (only when the reply
+   * itself is sent). The caller picks the picture and writes its caption from
+   * the catalog; the model only named the items.
+   */
+  photos: CatalogItem[];
 };
 
 export async function decideReply(opts: {
@@ -113,13 +129,20 @@ export async function decideReply(opts: {
     },
   });
   const answered = Date.now();
-  const raw = result.output as { action?: unknown; order?: unknown; summary?: unknown } | null;
+  const raw = result.output as {
+    action?: unknown;
+    order?: unknown;
+    summary?: unknown;
+    photos?: unknown;
+    reply?: unknown;
+  } | null;
   // An order step, unless the model is handing over (a complaint always goes to a person).
   const request =
     ordering && raw && !result.refusal && !result.incomplete && raw.action !== "handover"
       ? readOrderRequest(raw.order, ordering)
       : null;
   let order: OrderRequest | null = null;
+  let photos: CatalogItem[] = [];
   let decision: GuardDecision;
   if (request === "invalid") {
     decision = {
@@ -128,6 +151,16 @@ export async function decideReply(opts: {
       flags: ["invalid_output"],
       unsupported: [],
       summary: null,
+    };
+  } else if (request?.intent === "details" && askedTwice(opts.history)) {
+    // The numbered request for details went out twice already: a person takes it.
+    decision = {
+      decision: "handover",
+      reason: "other",
+      flags: [],
+      unsupported: [],
+      summary:
+        "The customer is trying to order, but the details are still not clear after asking twice.",
     };
   } else if (request) {
     order = request;
@@ -138,9 +171,16 @@ export async function decideReply(opts: {
       unsupported: [],
       summary: typeof raw?.summary === "string" ? teamSummary(raw.summary) : null,
     };
-  } else
+  } else {
+    if (ordering && raw && !result.refusal && !result.incomplete && raw.action !== "handover")
+      photos = readPhotoRequest(raw.photos, ordering);
+    // Photos with no text of its own: a fixed line goes with them.
+    const output =
+      photos.length && typeof raw?.reply === "string" && !raw.reply.trim()
+        ? { ...raw, action: "answer", kind: "smalltalk", reply: photoIntro(opts.language) }
+        : result.output;
     decision = checkReply({
-      output: result.output,
+      output,
       refusal: result.refusal,
       incomplete: result.incomplete,
       passages: evidence,
@@ -148,6 +188,8 @@ export async function decideReply(opts: {
       language: opts.language,
       weakContextAction: opts.profile.weakContextAction,
     });
+    if (decision.decision !== "send") photos = [];
+  }
   const out = result.output as { language?: unknown } | null;
   return {
     decision,
@@ -163,6 +205,7 @@ export async function decideReply(opts: {
     passages,
     modelLanguage: typeof out?.language === "string" ? out.language : null,
     order,
+    photos,
   };
 }
 

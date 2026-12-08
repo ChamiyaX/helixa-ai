@@ -17,7 +17,14 @@ import { randomBytes } from "node:crypto";
 
 export const MOCK_LABEL = "MOCK — not connected to Meta";
 
-export type MockSend = { phoneNumberId: string; to: string; body: string; waMessageId: string };
+export type MockSend = {
+  phoneNumberId: string;
+  to: string;
+  body: string;
+  waMessageId: string;
+  /** The picture's link, for an image message (body is then its caption). */
+  image?: string;
+};
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -142,10 +149,23 @@ export function createMockGraphFetch(options: { onSend?: (send: MockSend) => voi
       ) {
         return graphError(400, 132001, "Template name does not exist in the translation (mock).");
       }
+      const image =
+        body.type === "image" ? (body.image as { link?: string; caption?: string }) : null;
+      if (image && !/^https?:\/\/\S+\.(jpe?g|png)$/.test(image.link ?? "")) {
+        return graphError(400, 131053, "Media upload error (mock): not a JPEG or PNG link.");
+      }
       const text = template
         ? `[template ${template.name}]`
-        : ((body.text as { body?: string } | undefined)?.body ?? "");
-      options.onSend?.({ phoneNumberId: id, to, body: text, waMessageId });
+        : image
+          ? (image.caption ?? "")
+          : ((body.text as { body?: string } | undefined)?.body ?? "");
+      options.onSend?.({
+        phoneNumberId: id,
+        to,
+        body: text,
+        waMessageId,
+        ...(image ? { image: image.link } : {}),
+      });
       return json(200, {
         messaging_product: "whatsapp",
         contacts: [{ input: to, wa_id: to }],

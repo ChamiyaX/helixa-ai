@@ -2,7 +2,9 @@
  * Send one queued outbound message over a Baileys link.
  *
  * Rules (stricter than the Cloud API path):
- *   - text only: templates and follow-ups never go out over WhatsApp Web;
+ *   - text only, plus the assistant's product photos (a picture of the
+ *     workspace's own catalog with a caption written by the system); templates
+ *     and follow-ups never go out over WhatsApp Web;
  *   - replies only: the customer must have written in the last 24 hours;
  *   - AI and automated messages only while the owner has automation on
  *     (STOP/START confirmations excepted), never to opted-out contacts;
@@ -18,6 +20,7 @@ import type { RateLimiter } from "@helixa/jobs/rate-limit";
 import { withTenant, type Sql } from "../db";
 import { safeError } from "../deps";
 import type { Logger } from "../logger";
+import { downloadImage, productImageUrl, type DownloadedImage, type MessageMedia } from "../media";
 import { recipientJid } from "./mapping";
 import type { BaileysManager } from "./manager";
 
@@ -30,6 +33,10 @@ export type BaileysSendDeps = {
   perMinute: number;
   perDay: number;
   errorSpike: number;
+  /** Supabase API address (product pictures are read from its public bucket). */
+  storageUrl?: string;
+  /** Injected for tests. */
+  fetchImage?: (url: string) => Promise<DownloadedImage>;
 };
 
 type Row = {
@@ -40,6 +47,7 @@ type Row = {
   type: string;
   purpose: string | null;
   template: unknown;
+  media: MessageMedia;
   wa_message_id: string | null;
   conversation_version: number | null;
   control_mode: string;
@@ -83,7 +91,7 @@ export async function sendBaileysMessage(
 
   const claimed = await withTenant(sql, job.tenantId, async (tx) => {
     const [r] = await tx<Row[]>`
-      select m.id, m.status, m.body, m.source, m.type, m.purpose, m.template, m.wa_message_id,
+      select m.id, m.status, m.body, m.source, m.type, m.purpose, m.template, m.media, m.wa_message_id,
              m.conversation_version, c.control_mode, c.version as current_version, c.last_inbound_at,
              m.ai_assist, (m.ai_assist and app.last_agent_activity(c.id) > m.created_at) as agent_after,
              w.id as connection_id, w.provider, w.status as connection_status, w.automation_enabled,
@@ -107,11 +115,17 @@ export async function sendBaileysMessage(
   }
   if (r.connection_status !== "connected")
     return fail("NOT_CONNECTED", "WhatsApp is not connected.");
-  if (r.type !== "text" || r.template || !r.body || r.purpose === "follow_up") {
+  // The one non-text message allowed here: a product photo the assistant attached to its reply.
+  const photo = r.type === "image" && r.source === "ai" && !r.purpose;
+  if ((r.type !== "text" && !photo) || r.template || !r.body || r.purpose === "follow_up") {
     return fail(
       "UNSUPPORTED_ON_WHATSAPP_WEB",
-      "Not sent: only text replies are sent over the unofficial WhatsApp Web connection.",
+      "Not sent: only text replies and product photos are sent over the unofficial WhatsApp Web connection.",
     );
+  }
+  const imageUrl = photo ? productImageUrl(deps.storageUrl, job.tenantId, r.media) : null;
+  if (photo && !imageUrl) {
+    return fail("BAD_MEDIA", "Not sent: the picture for this message is not available.");
   }
   if (r.source !== "agent" && !CONFIRMATIONS.has(r.purpose ?? "") && !r.automation_enabled) {
     return fail("AUTOMATION_OFF", "Not sent: automation is off for the unofficial connection.");
@@ -133,6 +147,18 @@ export async function sendBaileysMessage(
 
   const session = deps.manager.session(r.connection_id);
   if (!session?.open) throw new RetryLater("link not open");
+
+  // Fetch the picture before anything is counted or marked: a missing picture
+  // fails this message only, and never counts against the link.
+  let image: DownloadedImage | null = null;
+  if (imageUrl) {
+    try {
+      image = await (deps.fetchImage ?? downloadImage)(imageUrl);
+    } catch (e) {
+      log.warn({ messageId: job.messageId, err: safeError(e) }, "product picture unavailable");
+      return fail("BAD_MEDIA", "Not sent: the picture for this message could not be read.");
+    }
+  }
 
   const limit = await deps.limiter.hit([
     {
@@ -166,7 +192,8 @@ export async function sendBaileysMessage(
 
   const sendStarted = Date.now();
   try {
-    await session.send(jid, r.body, messageId);
+    if (image) await session.sendImage(jid, image, r.body, messageId);
+    else await session.send(jid, r.body, messageId);
   } catch (e) {
     log.warn({ connectionId: r.connection_id, err: safeError(e) }, "baileys send failed");
     await countFailure(deps, job.tenantId, r.connection_id);

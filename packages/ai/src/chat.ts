@@ -197,26 +197,33 @@ const STOP = new Set(
     " ",
   ),
 );
+const PHOTO = /\b(photos?|pictures?|pics?|images?)\b|ෆොටෝ|පින්තූර/i;
 const HUMAN =
   /\b(human|agent|person|manager|staff|call me|minihek|kenek|kathakaranna)\b|මිනිසෙක්|නියෝජිත/i;
 const GREETING =
   /^(hi|hello|hey|hii+|good (morning|afternoon|evening)|ayubowan|aayubowan|thanks|thank you|thx|sthuthi|stuthi|ok|okay|bye)[\s!.,🙏😊]*$|^(ආයුබෝවන්|ස්තූතියි|හලෝ)[\s!.]*$/iu;
 
-const MOCK_TEXT: Record<Language, { greet: string; clarify: string; prefix: string }> = {
+const MOCK_TEXT: Record<
+  Language,
+  { greet: string; clarify: string; prefix: string; photo: string }
+> = {
   en: {
     greet: "Hello! How can we help you today?",
     clarify: "Could you tell us a little more about what you need?",
     prefix: "",
+    photo: "Here is the photo:",
   },
   si: {
     greet: "ආයුබෝවන්! අපට ඔබට උදව් කළ හැක්කේ කෙසේද?",
     clarify: "ඔබට අවශ්‍ය දේ ගැන තව ටිකක් කියන්න පුළුවන්ද?",
     prefix: "(MOCK: not translated) ",
+    photo: "මෙන්න ෆොටෝ එක:",
   },
   singlish: {
     greet: "Ayubowan! Api kohomada help karanna puluwan?",
     clarify: "Oyata ona de gena podi wistharayak kiyanna puluwanda?",
     prefix: "(MOCK: not translated) ",
+    photo: "Menna photo eka:",
   },
 };
 
@@ -227,7 +234,7 @@ export class MockChat implements ChatProvider {
 
   async generate(req: ChatRequest): Promise<ChatResult> {
     const { question, passages, language, weakContextAction } = req.hints;
-    const out = (reply: Partial<ModelReply>): ChatResult => ({
+    const out = (reply: Partial<ModelReply> & { photos?: string[] }): ChatResult => ({
       output: {
         action: "answer",
         kind: "knowledge",
@@ -256,6 +263,19 @@ export class MockChat implements ChatProvider {
     if (GREETING.test(question.trim())) return out({ kind: "smalltalk", reply: text.greet });
 
     const q = new Set(wordTokens(question).filter((w) => !STOP.has(w) && w.length > 1));
+    // A photo request: name the catalog entry (with a photo) that best matches.
+    if (PHOTO.test(question)) {
+      const withPhoto = passages
+        .filter((p) => /^P\d+$/.test(p.ref) && p.content.includes("Photo: available."))
+        .map((p) => ({
+          p,
+          score: wordTokens(p.content.split(". Price:")[0] ?? "").filter((w) => q.has(w)).length,
+        }))
+        .sort((a, b) => b.score - a.score);
+      const pick = withPhoto[0];
+      if (pick && pick.score > 0)
+        return out({ reply: text.photo, citations: [pick.p.ref], photos: [pick.p.ref] });
+    }
     // Pick the passage whose sentences share the most words with the question,
     // then quote its (at most two) best-matching sentences verbatim.
     let best: {

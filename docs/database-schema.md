@@ -373,3 +373,7 @@ Column `orders.details_edited_at`. Function `public.update_order_details(tenant,
 - `app.ai_reply_sent(message, send_ms)`: the worker adds the send time and the end-to-end time to its own workspace's record once the reply went out (the worker cannot update usage records directly).
 - `app.ai_latency_report(since, tenant, include_mock)`: percentiles per stage, for the platform's own monitoring. Not callable by `anon` or `authenticated`.
 - Index `ai_usage_records_reply` on `reply_message_id`.
+
+## 4.25 Product photos in messages (`20261228100000_ai_product_photos.sql`)
+- `messages.media` (jsonb, nullable): for an image message we send, `{bucket, path, product_id}` of a stored product picture. Constraint `messages_media_image`: only on outbound messages of type `image`, bucket `product-images`, a JPEG/PNG path inside the message's own workspace folder. Never a URL.
+- `app.ai_attach_photo(reply, product, caption)` (security invoker, worker only): adds one image message after the assistant's pending reply, for the first JPEG/PNG picture of an active product of the same workspace; at most three per reply; returns null when there is nothing to send.

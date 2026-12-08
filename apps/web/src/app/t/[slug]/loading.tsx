@@ -1,13 +1,17 @@
+import { LoadingBar } from "@/components/page-loader";
+
+/** Inside a workspace the menu stays; the page area shows its outline while it loads. */
 export default function Loading() {
   return (
-    <div className="space-y-4" aria-busy="true" aria-label="Loading">
-      <div className="h-8 w-48 animate-pulse rounded-md bg-muted" />
+    <div className="space-y-4" role="status" aria-busy="true" aria-label="Loading">
+      <LoadingBar />
+      <div className="hx-shimmer h-8 w-48 rounded-md" />
       <div className="grid gap-4 sm:grid-cols-3">
         {[0, 1, 2].map((i) => (
-          <div key={i} className="h-24 animate-pulse rounded-xl bg-muted" />
+          <div key={i} className="hx-shimmer h-24 rounded-xl" />
         ))}
       </div>
-      <div className="h-64 animate-pulse rounded-xl bg-muted" />
+      <div className="hx-shimmer h-64 rounded-xl" />
     </div>
   );
 }

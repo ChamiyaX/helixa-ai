@@ -272,6 +272,8 @@ export const baileysServiceEnvSchema = z.object({
   BAILEYS_ERROR_SPIKE: z.coerce.number().int().min(2).max(100).default(5),
   /** Dashboard address for links in owner notifications (already in worker.env). Optional. */
   APP_URL: z.url().optional(),
+  /** Supabase API address (already in worker.env): product photos are read from its public bucket. */
+  SUPABASE_URL: z.url().optional(),
 });
 export type BaileysServiceEnv = z.infer<typeof baileysServiceEnvSchema>;
 

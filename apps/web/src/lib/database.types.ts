@@ -1546,6 +1546,7 @@ export type Database = {
           error_code: string | null;
           error_title: string | null;
           id: string;
+          media: Json | null;
           occurred_at: string;
           purpose: string | null;
           sent_by_user_id: string | null;
@@ -1569,6 +1570,7 @@ export type Database = {
           error_code?: string | null;
           error_title?: string | null;
           id?: string;
+          media?: Json | null;
           occurred_at?: string;
           purpose?: string | null;
           sent_by_user_id?: string | null;
@@ -1591,6 +1593,7 @@ export type Database = {
           error_code?: string | null;
           error_title?: string | null;
           id?: string;
+          media?: Json | null;
           occurred_at?: string;
           purpose?: string | null;
           sent_by_user_id?: string | null;

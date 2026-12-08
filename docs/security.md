@@ -196,7 +196,7 @@ sending, no reconnect loops after WhatsApp ends a link).
 
 **QR codes:** only in Redis, as a module matrix with a 60-second TTL, deleted when the link opens, fails or is cancelled; returned only to owners/admins through a server action and drawn as SVG in memory. Never in Postgres, URLs, browser storage or logs. *Accepted risk:* Redis AOF may hold an expired code on disk until the next rewrite; codes are single-use and worthless after linking.
 
-**Messaging limits:** replies only (24 h after the customer's last message), text only, no templates/follow-ups (trigger, HX042), opt-outs respected, automation off by default, per-link caps (fail closed with `RATE_LIMITED`), a failure burst pauses automation, bounded reconnects. Logs hold metadata only (integration test checks no `hx1.`, phone numbers or message text).
+**Messaging limits:** replies only (24 h after the customer's last message), text only plus the assistant's product photos (a picture of the workspace's own catalog, its path checked in the database and again in the service; never a URL from the model), no templates/follow-ups (trigger, HX042), opt-outs respected, automation off by default, per-link caps (fail closed with `RATE_LIMITED`), a failure burst pauses automation, bounded reconnects. Logs hold metadata only (integration test checks no `hx1.`, phone numbers or message text).
 
 **Dependencies:** `baileys@7.1.0` and `qrcode@1.5.4` pinned exactly (MIT); `npm audit` 0 vulnerabilities at install. Baileys' own logger is silenced (its debug output can contain message data).
 

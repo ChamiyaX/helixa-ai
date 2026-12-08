@@ -83,6 +83,7 @@ const deps: Deps = {
   enqueue,
   log,
   mock: env.META_USE_MOCK,
+  storageUrl: env.SUPABASE_URL,
   knowledge: {
     embeddings,
     storage: createKnowledgeStorage({

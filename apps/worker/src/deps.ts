@@ -14,6 +14,8 @@ export type Deps = {
   log: Logger;
   /** True when the worker runs against the local mock Graph API. */
   mock: boolean;
+  /** Supabase API address; product pictures are sent by their public storage link. */
+  storageUrl?: string;
   knowledge: KnowledgeDeps;
   ai: AiDeps;
 };

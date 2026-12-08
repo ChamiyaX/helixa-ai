@@ -1,5 +1,6 @@
 /**
- * Send one queued outbound message (text, or an approved template) through the Cloud API.
+ * Send one queued outbound message (text, an approved template, or a product
+ * photo with its caption) through the Cloud API.
  *
  * Delivery safety: the message is marked `sending` (committed) before the API
  * call. Only failures where Meta definitely did not accept the request
@@ -13,6 +14,7 @@ import { GraphApiError } from "@helixa/meta/graph";
 import { STATUS_RANK } from "@helixa/meta/webhook";
 import { withTenant } from "../db";
 import { safeError, tokenContext, type Deps } from "../deps";
+import { productImageUrl, type MessageMedia } from "../media";
 import { applyStatus, changeConnectionState } from "./handlers";
 
 type SendRow = {
@@ -23,6 +25,7 @@ type SendRow = {
   type: string;
   purpose: string | null;
   template: { name?: unknown; language?: unknown; params?: unknown } | null;
+  media: MessageMedia;
   conversation_version: number | null;
   control_mode: string;
   ai_assist: boolean;
@@ -59,7 +62,7 @@ export async function sendMessage(
   // Claim the message (one transaction; the provider is read with it).
   const row = await withTenant(sql, job.tenantId, async (tx) => {
     const [r] = await tx<SendRow[]>`
-      select m.id, m.status, m.body, m.source, m.type, m.purpose, m.template, m.conversation_version, m.conversation_id, c.connection_id,
+      select m.id, m.status, m.body, m.source, m.type, m.purpose, m.template, m.media, m.conversation_version, m.conversation_id, c.connection_id,
              c.control_mode, c.version as current_version,
              m.ai_assist, (m.ai_assist and app.last_agent_activity(c.id) > m.created_at) as agent_after,
              w.status as connection_status, w.is_mock, w.phone_number_id, w.provider,
@@ -130,6 +133,13 @@ export async function sendMessage(
     return fail("NO_TOKEN", "WhatsApp access could not be read. Reconnect WhatsApp.");
   }
 
+  // A product photo: only a picture of this workspace's own product folder.
+  const imageLink =
+    row.type === "image" ? productImageUrl(deps.storageUrl, job.tenantId, row.media) : null;
+  if (row.type === "image" && !imageLink) {
+    return fail("BAD_MEDIA", "Not sent: the picture for this message is not available.");
+  }
+
   try {
     const sendStarted = Date.now();
     const tpl = row.type === "template" ? row.template : null;
@@ -143,7 +153,13 @@ export async function sendMessage(
           language: tpl.language,
           params: tpl.params,
         })
-      : await graph.sendText(token, row.phone_number_id, { to: row.wa_id, body: row.body });
+      : imageLink
+        ? await graph.sendImage(token, row.phone_number_id, {
+            to: row.wa_id,
+            link: imageLink,
+            caption: row.body,
+          })
+        : await graph.sendText(token, row.phone_number_id, { to: row.wa_id, body: row.body });
     const sendMs = Date.now() - sendStarted;
     await withTenant(
       sql,

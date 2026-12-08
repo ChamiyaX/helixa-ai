@@ -140,6 +140,60 @@ test("owner tests the assistant, turns it on, and it answers (or hands over) in 
   await expect(page.getByText("Assistant turned on").first()).toBeVisible();
 });
 
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+test("a customer asks for a product photo and gets it with the product's details", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const run = Date.now();
+  const name = `Photokettle ${run}`;
+  await signIn(page, "owner@acme.test", `/t/${SLUG}/products/new`);
+  const form = page.getByTestId("product-form");
+  await form.getByLabel("Name").fill(name);
+  await form.getByLabel(/^Price/).fill("4500");
+  await form.getByRole("button", { name: "Add product" }).click();
+  await expect(page.getByTestId("product-name")).toHaveText(name);
+  const upload = page.getByTestId("image-form");
+  await upload.getByLabel(/^Picture/).setInputFiles({
+    name: "kettle.png",
+    mimeType: "image/png",
+    buffer: PNG_1X1,
+  });
+  await upload.getByRole("button", { name: "Add picture" }).click();
+  await expect(page.getByTestId("product-image")).toHaveCount(1);
+  // New products are active, so it is in the catalog the assistant reads.
+
+  // The assistant may use the catalog (on by default; another test may have switched it off).
+  await page.goto(`/t/${SLUG}/orders`);
+  const orders = page.getByTestId("assistant-orders-form");
+  if (!(await orders.getByRole("checkbox").isChecked())) {
+    await orders.getByRole("checkbox").check();
+    await orders.getByRole("button", { name: "Save" }).click();
+    await expect(orders.getByText("The assistant can now take orders on WhatsApp.")).toBeVisible();
+  }
+  await setEnabled(page, true);
+
+  const asker = `Photo Customer ${run}`;
+  await customerWrites(page, asker, phoneFor(run, 5), `Can I see a photo of the ${name}?`);
+  await openConversation(page, asker);
+  const thread = page.getByTestId("thread");
+  const photo = thread.getByTestId("message-photo");
+  await expect(photo).toBeVisible({ timeout: 45_000 });
+  await expect(photo).toHaveCount(1);
+  // The picture really loads, and the product's details are under it.
+  await expect
+    .poll(() => photo.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0))
+    .toBe(true);
+  await expect(thread).toContainText(`*${name}*`);
+  await expect(thread).toContainText("Price: LKR 4,500.00");
+  await expect(page.getByTestId("control-mode")).toHaveText("AI handling");
+  await setEnabled(page, false);
+});
+
 test("supervisors can test but not change the assistant; agents can only view it", async ({
   page,
 }) => {

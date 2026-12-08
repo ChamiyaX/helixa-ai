@@ -19,7 +19,7 @@ export type SocketLike = {
   end(error: Error | undefined): Promise<void>;
   sendMessage(
     jid: string,
-    content: { text: string },
+    content: { text: string } | { image: Buffer; mimetype: string; caption: string },
     options?: { messageId?: string },
   ): Promise<unknown>;
   /** Whether numbers are registered on WhatsApp (used before an owner notification). */
@@ -242,5 +242,20 @@ export class BaileysSession {
   async send(jid: string, text: string, messageId: string): Promise<void> {
     if (!this.open || !this.sock) throw new Error("NOT_OPEN");
     await this.sock.sendMessage(jid, { text }, { messageId });
+  }
+
+  /** A picture with its caption. The bytes were fetched and checked by the caller. */
+  async sendImage(
+    jid: string,
+    image: { bytes: Buffer; mimetype: string },
+    caption: string,
+    messageId: string,
+  ): Promise<void> {
+    if (!this.open || !this.sock) throw new Error("NOT_OPEN");
+    await this.sock.sendMessage(
+      jid,
+      { image: image.bytes, mimetype: image.mimetype, caption },
+      { messageId },
+    );
   }
 }

@@ -1,6 +1,5 @@
 import "server-only";
 import { cache } from "react";
-import { publicEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import type { Catalog } from "./shared";
 
@@ -13,8 +12,4 @@ export const loadCatalog = cache(async (slug: string): Promise<Catalog | null> =
   return (data as unknown as Catalog | null) ?? null;
 });
 
-/** Public address of a product picture in the storage bucket. */
-export function imageUrl(path: string): string {
-  const safe = path.split("/").map(encodeURIComponent).join("/");
-  return `${publicEnv.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/product-images/${safe}`;
-}
+export { imageUrl } from "@/lib/product-image";

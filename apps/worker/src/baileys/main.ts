@@ -85,6 +85,7 @@ if (!env.WHATSAPP_BAILEYS_ENABLED) {
             perMinute: env.BAILEYS_SEND_PER_MINUTE,
             perDay: env.BAILEYS_SEND_PER_DAY,
             errorSpike: env.BAILEYS_ERROR_SPIKE,
+            storageUrl: env.SUPABASE_URL,
           },
           job.data as JobMap["baileys.send"],
         );

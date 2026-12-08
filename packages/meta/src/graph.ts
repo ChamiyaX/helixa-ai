@@ -287,6 +287,28 @@ export class GraphClient {
     });
     return { waMessageId: messageIdOf(json) };
   }
+
+  /**
+   * Send a picture by public link, with a caption. WhatsApp fetches the link
+   * itself; it must be an https address it can reach, serving JPEG or PNG (5 MB at most).
+   */
+  async sendImage(
+    token: string,
+    phoneNumberId: string,
+    message: { to: string; link: string; caption: string },
+  ): Promise<{ waMessageId: string }> {
+    const json = await this.request("POST", `${encodeURIComponent(phoneNumberId)}/messages`, {
+      token,
+      body: {
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: message.to,
+        type: "image",
+        image: { link: message.link, caption: message.caption.slice(0, 1024) },
+      },
+    });
+    return { waMessageId: messageIdOf(json) };
+  }
 }
 
 function messageIdOf(json: Json): string {

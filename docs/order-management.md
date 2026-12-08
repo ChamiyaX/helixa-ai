@@ -396,3 +396,50 @@ Code: `filterProducts`, `catalogCategories` in `apps/web/src/app/store/[slug]/sh
 Tests: `apps/web/src/app/store/[slug]/shared.test.ts` (unit: words, case, category, special characters) and one browser test (search by a word in the description, no match, product page, add to cart from it, 404 for an unknown product and after the store is closed).
 
 Deploying: rebuild and redeploy **web** only; no migration. Rolling back: redeploy the previous web image.
+
+## 17. Part 12: product photos and clearer questions on WhatsApp
+
+### Product photos
+
+When a customer asks to see a product (or asks for a photo of it), the assistant's reply is followed by the product's picture, with the product's details under it. It works on the Cloud API connection and on the optional WhatsApp Web (Baileys) link.
+
+- **Who decides what.** The model only names catalog entries (`photos: ["P3"]`, a new field of the reply schema) and only for entries whose passage says `Photo: available.`. The database picks the picture (`app.ai_attach_photo`: the product's first JPEG or PNG picture, of the worker's own workspace, product active, at most three per reply). The caption is written by the system from the live catalog (`formatProductCaption`): name, price, stock and a short description; a product with options lists each option with its price and stock. The model never writes a link, a caption or a price for a photo.
+- **When nothing is sent.** No JPEG/PNG picture (WhatsApp does not carry WebP as an image), an order step in the same reply, a hand-over, or a reply the grounding guard blocks: no photo. Ids the model was not shown are ignored.
+- **Storage.** An image message is an outbound message of type `image`; `body` is the caption and `messages.media` holds `{bucket, path, product_id}`, never a URL. A constraint refuses anything that is not a JPEG/PNG path inside the message's own workspace folder of the `product-images` bucket; the worker checks the same again before sending.
+- **Cloud API.** `GraphClient.sendImage` sends the picture by its public storage link (`SUPABASE_URL/storage/v1/object/public/product-images/<path>`); Meta fetches it. `SUPABASE_URL` must therefore be an address Meta can reach (it is for hosted Supabase).
+- **WhatsApp Web (Baileys).** The service downloads the picture itself (15 s limit, 5 MB limit, checked to be JPEG/PNG by its bytes) and sends it with the caption. This is the only non-text message that link sends, and only for the assistant's own product photos; the 24-hour, automation, opt-out and per-link limits apply to it exactly as to text. Each photo counts as one message against the per-minute and per-day caps. The unofficial link remains unofficial: nothing here makes it safe from restriction by WhatsApp.
+- **Take-over.** A photo carries the reply's conversation version, so it is not sent if a person took the conversation over in the meantime (`SUPERSEDED`).
+- **Inbox.** The thread shows the picture above its caption; the conversation preview starts with `[Photo]`.
+- **Order of delivery.** The text and the photos are separate messages queued one after the other; WhatsApp usually shows them in that order, but this is not guaranteed.
+
+### Asking for order details
+
+Before, the model wrote its own question when order details were missing. In a workspace set to hand unclear questions to the team (the default), that question was never sent: the conversation went to the team and the customer heard nothing about what was wrong.
+
+Now the model reports what is missing (`order.intent = "details"`, `order.missing` from `items`, `quantity`, `name`, `address`, `city`, `delivery`) and the system sends a fixed numbered list (`formatOrderDetailsRequest`), in the customer's language:
+
+- everything needed, when the customer asks how to order ("To place your order, please send these details: 1. … 2. …");
+- only the unclear details, with "Sorry, some of the order details are not clear. Please send these again:" in front, when something was given but cannot be used.
+
+A quantity the model cannot read as a plain count ("10k", "a few") is to be asked about, and a quantity outside 1–999 in an order request is turned into that question instead of being guessed, capped or handed over. After two such requests in a row a person takes the conversation (so a customer is never stuck in a loop). An item id the model was never shown is still blocked and handed over.
+
+### Code
+
+`packages/ai/src/orders.ts` (`readPhotoRequest`, `formatProductCaption`, `formatOrderDetailsRequest`, `isOrderDetailsRequest`, rule 13 b and h), `prompt.ts` (schema), `reply.ts`, `chat.ts` (the local mock answers a photo request); `apps/worker/src/media.ts` (new), `processors/ai-reply.ts`, `processors/send.ts`, `baileys/send.ts`, `baileys/session.ts`; `packages/meta/src/graph.ts` and its mock; the inbox thread page; migration `20261228100000_ai_product_photos.sql`.
+
+### Tests
+
+Unit (`packages/ai/src/orders.test.ts`, `apps/worker/src/media.test.ts`, `apps/worker/src/baileys/baileys.test.ts`), database (`25_ai_product_photos.test.sql`), worker integration with the mock Graph API and a fake Baileys link (`apps/worker/tests/orders.test.ts`, `baileys.test.ts`) and one browser test (`assistant.spec.ts`: a customer asks for a photo and the inbox shows it with the details).
+
+### Not verified
+
+- No message was sent through the real Cloud API or a real WhatsApp Web link in development: both paths were exercised against the local mock and a fake link. Send one photo on each connection after deploying.
+- How a real model follows the new rules (when it offers a photo, when it reports unclear details) was not measured; the tests use a scripted model and the local mock.
+- Baileys creates the small preview of a picture only when an image library (`jimp` or `sharp`) is installed in the image; without one the picture is still sent, possibly without a blurred preview while it loads.
+
+### Deploying and rolling back
+
+1. Apply migration `20261228100000_ai_product_photos.sql` (additive: one nullable column, one constraint, one function).
+2. Rebuild and redeploy **web**, **worker** and, if used, **baileys**. No new setting: the Baileys service reads `SUPABASE_URL` from `worker.env`, which it already loads.
+
+Rolling back: redeploy the previous images (image messages already queued then fail in the old worker's text path or are sent as plain text captions; mark them failed first if that matters), then optionally `drop function app.ai_attach_photo(uuid, uuid, text); alter table public.messages drop constraint messages_media_image; alter table public.messages drop column media;`. Dropping the column deletes which picture each past photo message showed; the captions stay.

@@ -260,7 +260,7 @@ Provider abstraction; language detection (Sinhala script range U+0D80–U+0DFF; 
 **Deliberate Phase 6 scope decisions**
 - Business hours and out-of-hours behaviour are Phase 7.
 - Limits are soft under concurrency (a few in-flight replies may pass the limit) and are platform-managed defaults (1000 replies, 5 M tokens per month) until plans arrive in Phase 8.
-- Media messages (images, voice) are handed to the team; the AI reads text only.
+- Media messages from customers (images, voice) are handed to the team; the AI reads text only. It can send a product's own picture with its details (see `docs/order-management.md`, part 12).
 - No LLM fallback for language detection yet: the heuristic is good enough on the evaluation set; revisit with real-model data.
 - A clarifying question is only used when the workspace chooses it; the default is to hand over.
 
