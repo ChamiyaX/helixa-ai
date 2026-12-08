@@ -6,6 +6,15 @@
  * beside the product name; apps/web/src/app/icon.png and apple-icon.png are the
  * browser and home-screen icons.
  */
+/**
+ * An address set in the environment, or the default when it is empty or is not
+ * an email address (a placeholder left in an env file must never reach a page).
+ */
+export function emailOr(setting: string | undefined, fallback: string): string {
+  const value = setting?.trim() ?? "";
+  return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value) ? value : fallback;
+}
+
 export const brand = {
   productName: "Helixa AI",
   shortName: "Helixa",
@@ -16,9 +25,9 @@ export const brand = {
   logoPath: "/brand/logo.png" as string | null,
   faviconPath: "/icon.png",
   /** Help with the product, account and privacy requests. SUPPORT_EMAIL overrides it. */
-  supportEmail: process.env.SUPPORT_EMAIL || "support@helacode.lk",
+  supportEmail: emailOr(process.env.SUPPORT_EMAIL, "support@helacode.lk"),
   /** Plans, invoices and payments. BILLING_EMAIL overrides it. */
-  billingEmail: process.env.BILLING_EMAIL || "billing@helacode.lk",
+  billingEmail: emailOr(process.env.BILLING_EMAIL, "billing@helacode.lk"),
   /** General and sales enquiries (public pages). */
   contactEmail: "info@helacode.lk",
   legal: {
