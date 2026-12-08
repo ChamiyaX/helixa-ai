@@ -180,3 +180,24 @@ export const manualOrderSchema = z.object({
   items: z.array(orderItemInputSchema).min(1, "Add at least one item.").max(50),
   idempotencyKey: z.uuid(),
 });
+
+/** Currencies a workspace can choose. The value is a label; nothing is converted. */
+export const STORE_CURRENCIES = ["LKR", "USD", "EUR", "GBP", "INR", "AUD", "SGD", "AED"] as const;
+
+export const storeSettingsSchema = z.object({
+  name: z.string().trim().min(2, "At least 2 characters.").max(80, "At most 80 characters."),
+  description: z.string().trim().max(1000, "At most 1000 characters."),
+  contactPhone: z
+    .string()
+    .trim()
+    .max(32, "At most 32 characters.")
+    .refine((v) => v === "" || phoneToE164(v) !== null, "Enter a full phone number."),
+  contactEmail: z.union([z.literal(""), z.email("Enter an email address.").max(254)]),
+  currency: z.enum(STORE_CURRENCIES),
+  orderPrefix: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9]{2,6}$/, "2 to 6 letters or digits."),
+  codEnabled: z.boolean(),
+});

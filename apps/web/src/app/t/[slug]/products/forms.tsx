@@ -10,7 +10,9 @@ import {
 import { Field, Input, Select } from "@/components/ui/form-controls";
 import { fieldError, FormMessage, SubmitButton, submitKeepingValues } from "@/components/shared";
 import {
+  addProductImageAction,
   adjustStockAction,
+  removeProductImageAction,
   saveCategoryAction,
   saveProductAction,
   saveVariantAction,
@@ -318,6 +320,61 @@ export function CategoryForm({ slug }: { slug: string }) {
         </SubmitButton>
       </div>
       {state ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+export function ProductImageForm({ slug, productId }: { slug: string; productId: string }) {
+  const [state, action] = useActionState(addProductImageAction, null);
+  return (
+    <form action={action} className="space-y-3" data-testid="image-form">
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="productId" value={productId} />
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="w-72">
+          <Field id="image-file" label="Picture (JPEG, PNG or WebP, up to 5 MB)">
+            <Input
+              id="image-file"
+              name="file"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              required
+            />
+          </Field>
+        </div>
+        <div className="w-64">
+          <Field id="image-alt" label="Description (optional)">
+            <Input id="image-alt" name="alt" maxLength={200} placeholder="e.g. Blue mug, front" />
+          </Field>
+        </div>
+        <SubmitButton variant="outline" pendingText="Uploading…">
+          Add picture
+        </SubmitButton>
+      </div>
+      {state ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+export function RemoveImageForm({
+  slug,
+  productId,
+  imageId,
+}: {
+  slug: string;
+  productId: string;
+  imageId: string;
+}) {
+  const [state, action] = useActionState(removeProductImageAction, null);
+  return (
+    <form action={action}>
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="productId" value={productId} />
+      <input type="hidden" name="imageId" value={imageId} />
+      <SubmitButton variant="outline" size="sm" pendingText="Removing…">
+        Remove
+      </SubmitButton>
+      {state && !state.ok ? <FormMessage state={state} /> : null}
     </form>
   );
 }

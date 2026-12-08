@@ -8,6 +8,7 @@ import {
   manualOrderSchema,
   ORDER_STATUSES,
   phoneToE164,
+  storeSettingsSchema,
 } from "@helixa/core/commerce";
 import { safeErrorMessage, type ActionResult } from "@helixa/core/errors";
 import { uuidSchema } from "@helixa/core/schemas";
@@ -201,4 +202,38 @@ export async function setAssistantOrdersAction(_prev: State, formData: FormData)
       ? "Saved. The assistant can now take orders on WhatsApp."
       : "Saved. The assistant no longer takes orders.",
   };
+}
+
+export async function saveStoreSettingsAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "commerce.manage");
+  if (!auth.ok) return auth;
+  const parsed = storeSettingsSchema.safeParse({
+    name: formString(formData, "name"),
+    description: formString(formData, "description"),
+    contactPhone: formString(formData, "contactPhone"),
+    contactEmail: formString(formData, "contactEmail").trim(),
+    currency: formString(formData, "currency"),
+    orderPrefix: formString(formData, "orderPrefix"),
+    codEnabled: formData.get("codEnabled") === "on",
+  });
+  if (!parsed.success) return validationFailure(parsed.error);
+  const v = parsed.data;
+  const supabase = await createClient();
+  // The store address and "published" are not sent: the database keeps them.
+  const { error } = await supabase.rpc("save_store_settings", {
+    p_tenant: auth.ctx.tenant.id,
+    p_data: {
+      name: v.name,
+      description: v.description,
+      contact_phone: v.contactPhone ? (phoneToE164(v.contactPhone) ?? "") : "",
+      contact_email: v.contactEmail,
+      currency: v.currency,
+      order_prefix: v.orderPrefix,
+      cod_enabled: v.codEnabled,
+    },
+  });
+  if (error) return fail(error.code);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/orders`, "layout");
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/products`, "layout");
+  return { ok: true, message: "Store details saved." };
 }

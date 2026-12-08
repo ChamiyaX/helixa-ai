@@ -1,6 +1,6 @@
 # Order management (OMS)
 
-Status on 2026-12-08: **parts 1 and 2 are built and tested**. Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
+Status on 2026-12-08: **parts 1, 2 and 3 are built and tested**. Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
 
 Source specification: "Helixa AI OMS — final technical architecture". This document records what was found in the repository first, how the specification was adapted to it, what exists, and how to deploy and roll back.
 
@@ -76,8 +76,6 @@ Error codes: `HX050`–`HX059` (`packages/core/src/errors.ts`).
 
 | Part of the specification                                    | State                                                                                                                         |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Product image upload in the dashboard                        | Table, bucket, policies and RPCs exist and are not exercised by any screen or test.                                           |
-| Store settings screen (name, address, currency, publish)     | `save_store_settings` exists; no screen. Currency is LKR and the order prefix is `ORD` until one is built.                    |
 | Public store `/store/<slug>`, guest checkout, order tracking | Not started. `stores.published` and `orders.tracking_token` are in place for it. Needs rate limits before it can be exposed.  |
 | WhatsApp assistant: `get_invoice`, `send_invoice`           | Not possible until sales invoices exist. The other assistant tools are covered in section 7.                                  |
 | Sales invoices, numbering, tax, PDF, sending by WhatsApp     | Not started. `orders.tax_total` is always 0. Generated invoices must not be described as legally compliant.                   |
@@ -152,7 +150,6 @@ Usage records keep outcome `sent` or `handover`; the step is visible in the flag
 - The dashboard test console does not take orders.
 - Catalogs above 60 active products are narrowed by word overlap with the customer's message; a product described in very different words may be missed.
 - Cash on delivery only. No customer message when the status later changes.
-- The dashboard switch has no browser test.
 
 ### Deploying part 2
 
@@ -161,3 +158,22 @@ No new environment variables, containers or queues. `npx supabase db push --remo
 ### Rolling back part 2
 
 Turn the switch off (immediate, per workspace), or redeploy the previous worker image. To remove the objects: drop the six `app.assistant_*` functions, `app.quote_order`, `public.set_assistant_orders`, table `order_drafts`, column `stores.assistant_orders_enabled`. Orders already placed stay.
+
+## 8. Part 3: product pictures and store details
+
+Both had their database side since part 1 and no screen.
+
+- **Pictures** (product page → Pictures): up to 8 per product, JPEG/PNG/WebP, 5 MB each. The type is read from the file's first bytes, not its name. Upload and delete go through the signed-in user's session, so the storage policies (owner/admin, own workspace's folder, existing product) decide. Removing a picture deletes the row and the file. The bucket is public: anyone with a picture's link can open it, which the screen says.
+- **Store details** (`/t/<slug>/orders/settings`, owner/admin): business name, description, contact phone and email, currency (a label; nothing is converted), order number prefix, cash on delivery on/off. The store address and "published" are not on the screen because there is no public store yet.
+- The assistant does not send pictures to customers; they are shown in the dashboard only until the public store exists.
+
+Migration `supabase/migrations/20261218100000_store_settings.sql`:
+
+- `public.save_store_settings` is replaced: the store address, "published" and cash on delivery are kept when the caller leaves them out (before, a save without them reset them), and lengths, currency and prefix are checked with a clear error.
+- Storage policy `product_images_read` (select for managers of that workspace's folder): the Storage API reads an object before deleting it.
+
+Other changes: `apps/web/src/lib/csp.ts` allows images from the Supabase origin (`img-src`), which is where the bucket is served from. `packages/core/src/commerce.ts` gains `storeSettingsSchema` and `STORE_CURRENCIES`.
+
+Tests: `supabase/tests/database/16_store_settings.test.sql` (16), three more browser tests in `apps/web/tests/e2e/commerce.spec.ts` (upload, a fake picture refused, the picture loads, removal deletes the file; store details; the WhatsApp orders switch; an agent is kept out).
+
+Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web** only (the worker did not change in part 3). No new environment variables. Rolling back: redeploy the previous web image; the migration can stay. To undo it, drop policy `product_images_read` and re-create `save_store_settings` from the part 1 migration.

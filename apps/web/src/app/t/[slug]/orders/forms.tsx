@@ -5,6 +5,7 @@ import {
   formatMoney,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
+  STORE_CURRENCIES,
   type OrderStatus,
 } from "@helixa/core/commerce";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import {
   deleteDeliveryZoneAction,
   recordPaymentAction,
   saveDeliveryZoneAction,
+  saveStoreSettingsAction,
   setAssistantOrdersAction,
   setOrderStatusAction,
 } from "./actions";
@@ -516,6 +518,110 @@ export function AssistantOrdersForm({ slug, enabled }: { slug: string; enabled: 
         </span>
       </label>
       <SubmitButton variant="outline" pendingText="Saving…">
+        Save
+      </SubmitButton>
+      {state ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+export type StoreValues = {
+  name: string;
+  description: string;
+  contact_phone: string | null;
+  contact_email: string | null;
+  currency: string;
+  order_prefix: string;
+  cod_enabled: boolean;
+};
+
+export function StoreSettingsForm({ slug, store }: { slug: string; store: StoreValues }) {
+  const [state, action, pending] = useActionState(saveStoreSettingsAction, null);
+  return (
+    <form
+      onSubmit={submitKeepingValues(action)}
+      className="space-y-4"
+      data-testid="store-settings-form"
+    >
+      <input type="hidden" name="slug" value={slug} />
+      <Field id="store-name" label="Business name" error={fieldError(state, "name")}>
+        <Input id="store-name" name="name" defaultValue={store.name} maxLength={80} required />
+      </Field>
+      <Field
+        id="store-description"
+        label="Short description"
+        error={fieldError(state, "description")}
+      >
+        <Input
+          id="store-description"
+          name="description"
+          defaultValue={store.description}
+          maxLength={1000}
+        />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="store-phone" label="Contact phone" error={fieldError(state, "contactPhone")}>
+          <Input
+            id="store-phone"
+            name="contactPhone"
+            inputMode="tel"
+            defaultValue={store.contact_phone ?? ""}
+            placeholder="077 123 4567"
+            maxLength={32}
+          />
+        </Field>
+        <Field id="store-email" label="Contact email" error={fieldError(state, "contactEmail")}>
+          <Input
+            id="store-email"
+            name="contactEmail"
+            type="email"
+            defaultValue={store.contact_email ?? ""}
+            maxLength={254}
+          />
+        </Field>
+        <Field id="store-currency" label="Currency" error={fieldError(state, "currency")}>
+          <Select id="store-currency" name="currency" defaultValue={store.currency}>
+            {[...new Set([store.currency, ...STORE_CURRENCIES])].map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          id="store-prefix"
+          label="Order number prefix"
+          error={fieldError(state, "orderPrefix")}
+        >
+          <Input
+            id="store-prefix"
+            name="orderPrefix"
+            defaultValue={store.order_prefix}
+            maxLength={6}
+            required
+          />
+        </Field>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        The currency is only a label: changing it does not convert your prices. Orders already
+        placed keep their number and currency.
+      </p>
+      <label className="flex items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          name="codEnabled"
+          defaultChecked={store.cod_enabled}
+          className={`mt-0.5 ${checkboxClass}`}
+        />
+        <span>
+          <span className="font-medium">Accept cash on delivery</span>
+          <span className="mt-0.5 block text-muted-foreground">
+            This is the only payment method for now. If you switch it off, no new orders can be
+            created.
+          </span>
+        </span>
+      </label>
+      <SubmitButton pendingText="Saving…" disabled={pending}>
         Save
       </SubmitButton>
       {state ? <FormMessage state={state} /> : null}

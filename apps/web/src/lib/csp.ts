@@ -21,7 +21,14 @@ export function buildCsp(
       ...(fb ? ["https://connect.facebook.net"] : []),
     ],
     "style-src": ["'self'", "'unsafe-inline'"],
-    "img-src": ["'self'", "blob:", "data:", ...(fb ? ["https://www.facebook.com"] : [])],
+    // Product pictures are served from the public storage bucket.
+    "img-src": [
+      "'self'",
+      "blob:",
+      "data:",
+      supabase.origin,
+      ...(fb ? ["https://www.facebook.com"] : []),
+    ],
     "font-src": ["'self'"],
     "connect-src": [
       "'self'",

@@ -10,7 +10,7 @@ import { formatDateTime } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/feedback";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { ProductForm, StockForm, VariantForm } from "../forms";
+import { ProductForm, ProductImageForm, RemoveImageForm, StockForm, VariantForm } from "../forms";
 
 export const metadata: Metadata = { title: "Product" };
 
@@ -28,7 +28,7 @@ export default async function ProductPage({
     supabase
       .from("products")
       .select(
-        "id, name, description, sku, price, cost_price, compare_at_price, category_id, status, featured, track_inventory, low_stock_threshold, product_variants (id, name, sku, price_override, active, position), inventory (id, variant_id, on_hand, reserved)",
+        "id, name, description, sku, price, cost_price, compare_at_price, category_id, status, featured, track_inventory, low_stock_threshold, product_variants (id, name, sku, price_override, active, position), inventory (id, variant_id, on_hand, reserved), product_images (id, storage_path, alt, position)",
       )
       .eq("tenant_id", tenant.id)
       .eq("id", productId)
@@ -38,6 +38,12 @@ export default async function ProductPage({
   ]);
   if (!product) notFound();
   const currency = store?.currency ?? "LKR";
+  const images = [...product.product_images]
+    .sort((a, b) => a.position - b.position)
+    .map((i) => ({
+      ...i,
+      url: supabase.storage.from("product-images").getPublicUrl(i.storage_path).data.publicUrl,
+    }));
   const variants = [...product.product_variants].sort((a, b) => a.position - b.position);
   const variantName = new Map(variants.map((v) => [v.id, v.name]));
   const stockRows = product.inventory
@@ -85,6 +91,45 @@ export default async function ProductPage({
               {product.description || "No description."} Only an owner or admin can change products.
             </p>
           )}
+        </CardContent>
+      </Card>
+
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle>Pictures</CardTitle>
+          <CardDescription>
+            Up to 8. Anyone who has a picture’s link can open it, so upload only pictures meant for
+            customers.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {images.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No pictures yet.</p>
+          ) : (
+            <ul className="flex flex-wrap gap-4" data-testid="product-images">
+              {images.map((i) => (
+                <li key={i.id} className="space-y-2" data-testid="product-image">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={i.url}
+                    alt={i.alt || product.name}
+                    width={128}
+                    height={128}
+                    loading="lazy"
+                    className="size-32 rounded-md border border-border object-cover"
+                  />
+                  {canManage ? (
+                    <RemoveImageForm slug={tenant.slug} productId={product.id} imageId={i.id} />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+          {canManage && images.length < 8 ? (
+            <div className="border-t border-border pt-4">
+              <ProductImageForm slug={tenant.slug} productId={product.id} />
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

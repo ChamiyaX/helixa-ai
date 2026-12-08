@@ -244,3 +244,10 @@ See `docs/runbooks/incident-response.md` (alert playbook, security containment, 
 - The `app.assistant_*` functions are executable only by the worker role and resolve the tenant from the conversation, never from an argument the model controls.
 - Catalog and delivery text goes through the same injection filter as knowledge-base passages.
 - Not verified: behaviour with the real model. The guarantees above do not depend on it, but reply quality does.
+
+## Order management (part 3: product pictures, store details)
+
+- Product pictures live in a public bucket by design; only pictures meant for customers belong there. Writes and deletes are limited by storage policies to owners and admins of the workspace named in the path, for a product that exists.
+- The uploaded file's type is taken from its content. Size is limited to 5 MB in the action and in the bucket.
+- The Content-Security-Policy `img-src` now includes the Supabase origin so those pictures can be shown. Scripts, frames and connections are unchanged.
+- Store details can be changed only by an owner or admin; each change is audited.

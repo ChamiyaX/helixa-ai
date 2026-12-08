@@ -65,6 +65,15 @@ export default async function OrdersPage({
         </div>
         <div className="flex gap-2">
           {can(role, "commerce.manage") ? (
+            <Link
+              href={`${base}/settings`}
+              className={buttonVariants({ variant: "outline" })}
+              data-testid="store-settings"
+            >
+              Store details
+            </Link>
+          ) : null}
+          {can(role, "commerce.manage") ? (
             <Link href={`${base}/delivery`} className={buttonVariants({ variant: "outline" })}>
               Delivery areas
             </Link>

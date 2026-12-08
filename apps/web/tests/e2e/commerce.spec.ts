@@ -165,3 +165,93 @@ test("an agent can create orders but not products or delivery areas", async ({ p
   await page.goto(`/t/${SLUG}/products/new`);
   await expect(page.getByText("You do not have access to this page")).toBeVisible();
 });
+
+// The smallest valid PNG (1×1 pixel).
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+test("owner: product pictures can be added, shown and removed", async ({ page }) => {
+  const name = `E2E Picture ${Date.now()}`;
+  await signIn(page, "owner@acme.test", `/t/${SLUG}/products/new`);
+  const form = page.getByTestId("product-form");
+  await form.getByLabel("Name").fill(name);
+  await form.getByLabel(/^Price/).fill("100");
+  await form.getByRole("button", { name: "Add product" }).click();
+  await expect(page.getByTestId("product-name")).toHaveText(name);
+  await expect(page.getByText("No pictures yet.")).toBeVisible();
+
+  // A file that only pretends to be a picture is refused.
+  const upload = page.getByTestId("image-form");
+  await upload.getByLabel(/^Picture/).setInputFiles({
+    name: "fake.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("this is not a picture at all"),
+  });
+  await upload.getByRole("button", { name: "Add picture" }).click();
+  await expect(upload.getByText("Use a JPEG, PNG or WebP picture.")).toBeVisible();
+
+  await upload.getByLabel(/^Picture/).setInputFiles({
+    name: "mug.png",
+    mimeType: "image/png",
+    buffer: PNG_1X1,
+  });
+  await upload.getByLabel("Description (optional)").fill("Front view");
+  await upload.getByRole("button", { name: "Add picture" }).click();
+  const picture = page.getByTestId("product-image");
+  await expect(picture).toHaveCount(1);
+  const img = picture.getByRole("img", { name: "Front view" });
+  await expect(img).toBeVisible();
+  // It really loads (public bucket URL, allowed by the Content-Security-Policy).
+  await expect
+    .poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0))
+    .toBe(true);
+  const src = await img.getAttribute("src");
+
+  await picture.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText("No pictures yet.")).toBeVisible();
+  // The file itself is gone from storage, not just the row.
+  await expect.poll(async () => (await page.request.get(src!)).status()).not.toBe(200);
+});
+
+test("owner: store details and the WhatsApp orders switch", async ({ page }) => {
+  await signIn(page, "owner@acme.test", `/t/${SLUG}/orders`);
+
+  const assistant = page.getByTestId("assistant-orders-form");
+  const box = assistant.getByRole("checkbox");
+  await box.check();
+  await assistant.getByRole("button", { name: "Save" }).click();
+  await expect(assistant.getByText("The assistant can now take orders on WhatsApp.")).toBeVisible();
+  await page.reload();
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await assistant.getByRole("button", { name: "Save" }).click();
+  await expect(assistant.getByText("The assistant no longer takes orders.")).toBeVisible();
+
+  await page.getByTestId("store-settings").click();
+  const form = page.getByTestId("store-settings-form");
+  const description = `Shop ${Date.now()}`;
+  await form.getByLabel("Short description").fill(description);
+  await form.getByLabel("Contact phone").fill("12");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText("Enter a full phone number.")).toBeVisible();
+  // A wrong field does not wipe the others.
+  await expect(form.getByLabel("Short description")).toHaveValue(description);
+  await form.getByLabel("Contact phone").fill("077 123 4567");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText("Store details saved.")).toBeVisible();
+  await page.reload();
+  await expect(form.getByLabel("Short description")).toHaveValue(description);
+  await expect(form.getByLabel("Contact phone")).toHaveValue("+94771234567");
+  await expect(form.getByLabel("Order number prefix")).toHaveValue("ORD");
+  await expect(form.getByLabel("Accept cash on delivery")).toBeChecked();
+});
+
+test("an agent cannot open store details", async ({ page }) => {
+  await signIn(page, "agent@acme.test", `/t/${SLUG}/orders`);
+  await expect(page.getByTestId("store-settings")).toHaveCount(0);
+  await expect(page.getByTestId("assistant-orders-form")).toHaveCount(0);
+  await page.goto(`/t/${SLUG}/orders/settings`);
+  await expect(page.getByText("You do not have access to this page")).toBeVisible();
+});

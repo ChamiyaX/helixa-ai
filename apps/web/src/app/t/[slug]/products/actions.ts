@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -135,4 +136,85 @@ export async function saveCategoryAction(_prev: State, formData: FormData): Prom
   if (error) return fail(error.code);
   revalidatePath(`/t/${auth.ctx.tenant.slug}/products`);
   return { ok: true, message: "Category added." };
+}
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/** The real type of an image, from its first bytes; the file name is not trusted. */
+function imageKind(b: Uint8Array): { ext: "jpg" | "png" | "webp"; mime: string } | null {
+  if (b.length < 12) return null;
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { ext: "jpg", mime: "image/jpeg" };
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47)
+    return { ext: "png", mime: "image/png" };
+  const ascii = (from: number) => String.fromCharCode(...b.slice(from, from + 4));
+  if (ascii(0) === "RIFF" && ascii(8) === "WEBP") return { ext: "webp", mime: "image/webp" };
+  return null;
+}
+
+export async function addProductImageAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "commerce.manage");
+  if (!auth.ok) return auth;
+  const product = uuidSchema.safeParse(formString(formData, "productId"));
+  if (!product.success) return BAD;
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false, error: "Choose a picture to upload." };
+  }
+  if (file.size > MAX_IMAGE_BYTES) return { ok: false, error: "Pictures can be at most 5 MB." };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const kind = imageKind(bytes);
+  if (!kind) return { ok: false, error: "Use a JPEG, PNG or WebP picture." };
+
+  const tenantId = auth.ctx.tenant.id;
+  const supabase = await createClient();
+  const { data: exists } = await supabase
+    .from("products")
+    .select("id")
+    .eq("tenant_id", tenantId)
+    .eq("id", product.data)
+    .maybeSingle();
+  if (!exists) return BAD;
+  const path = `${tenantId}/${product.data}/${randomUUID()}.${kind.ext}`;
+  // Uploaded with the user's session: the storage policy only allows an owner
+  // or admin to write under their own workspace's folder.
+  const { error: upErr } = await supabase.storage
+    .from("product-images")
+    .upload(path, bytes, { contentType: kind.mime, upsert: false });
+  if (upErr) return { ok: false, error: "The picture could not be uploaded. Please try again." };
+  const { error } = await supabase.rpc("add_product_image", {
+    p_tenant: tenantId,
+    p_product: product.data,
+    p_path: path,
+    p_alt: formString(formData, "alt").trim().slice(0, 200),
+  });
+  if (error) {
+    await supabase.storage.from("product-images").remove([path]);
+    return {
+      ok: false,
+      error:
+        error.message === "Too many images."
+          ? "A product can have up to 8 pictures."
+          : safeErrorMessage(error.code),
+    };
+  }
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/products/${product.data}`);
+  return { ok: true, message: "Picture added." };
+}
+
+export async function removeProductImageAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "commerce.manage");
+  if (!auth.ok) return auth;
+  const image = uuidSchema.safeParse(formString(formData, "imageId"));
+  const product = uuidSchema.safeParse(formString(formData, "productId"));
+  if (!image.success || !product.success) return BAD;
+  const supabase = await createClient();
+  const { data: path, error } = await supabase.rpc("remove_product_image", {
+    p_tenant: auth.ctx.tenant.id,
+    p_image: image.data,
+  });
+  if (error) return fail(error.code);
+  // The row is gone; a file that could not be deleted is only unused storage.
+  if (path) await supabase.storage.from("product-images").remove([path]);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/products/${product.data}`);
+  return { ok: true, message: "Picture removed." };
 }
