@@ -632,3 +632,98 @@ test("a return puts stock back and a refund is recorded on the order", async ({ 
   await expect(page.getByTestId("return-form")).toBeVisible();
   await expect(page.getByTestId("refund-form")).toHaveCount(0);
 });
+
+test("the items of an order can be changed until it is ready to ship", async ({ page }) => {
+  const stamp = Date.now();
+  const first = `Edit Pen ${stamp}`;
+  const second = `Edit Pad ${stamp}`;
+  await signIn(page, "owner@acme.test", `/t/${SLUG}/products`);
+  const urls: Record<string, string> = {};
+  for (const [name, price] of [
+    [first, "200"],
+    [second, "500"],
+  ] as const) {
+    await page.goto(`/t/${SLUG}/products`);
+    await page.getByTestId("add-product").click();
+    const product = page.getByTestId("product-form");
+    await product.getByLabel("Name").fill(name);
+    await product.getByLabel(/^Price/).fill(price);
+    await product.getByRole("button", { name: "Add product" }).click();
+    await expect(page.getByTestId("product-name")).toHaveText(name);
+    urls[name] = page.url();
+    const row = page.getByTestId("stock-row");
+    await row.getByLabel(/^Quantity for/).fill("6");
+    await row.getByRole("button", { name: "Update" }).click();
+    await expect(row.getByTestId("available")).toHaveText("6");
+  }
+
+  await page.goto(`/t/${SLUG}/orders/new`);
+  const order = page.getByTestId("order-form");
+  await order.getByLabel("Item 1").selectOption({ label: `${first} · LKR 200.00 · 6 available` });
+  await order.getByLabel("Quantity 1").fill("2");
+  await order.getByLabel("Name").fill("Edit Customer");
+  await order.getByLabel("Phone").fill("077 444 9090");
+  await order.getByLabel("Address", { exact: true }).fill("3 Hill Street");
+  await order.getByRole("button", { name: "Create order" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Pending");
+  const orderUrl = page.url();
+  await expect(page.getByTestId("items-edited")).toHaveCount(0);
+
+  // More of the first item, and a second item added.
+  await page.getByTestId("edit-items").click();
+  const edit = page.getByTestId("edit-items-form");
+  await edit.getByLabel(`Quantity of ${first}`).fill("4");
+  await edit.getByRole("button", { name: "Add an item" }).click();
+  // The item already on the order is not offered again.
+  await expect(edit.getByLabel("New item 1").locator("option", { hasText: first })).toHaveCount(0);
+  await edit
+    .getByLabel("New item 1")
+    .selectOption({ label: `${second} · LKR 500.00 · 6 available` });
+  await edit.getByLabel("New quantity 1").fill("9");
+  await expect(edit.getByText("Only 6 available.")).toBeVisible();
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(edit.getByText("There is not enough stock for one of the items.")).toBeVisible();
+  await edit.getByLabel("New quantity 1").fill("1");
+  await expect(page.getByTestId("edit-estimate")).toContainText("LKR 1,300.00");
+  await edit.getByRole("button", { name: "Save changes" }).click();
+
+  await expect(page).toHaveURL(orderUrl);
+  await expect(page.getByTestId("order-items")).toContainText(second);
+  await expect(page.getByTestId("order-totals")).toContainText("LKR 1,300.00");
+  await expect(page.getByTestId("items-edited")).toBeVisible();
+  await page.goto(urls[first]!);
+  await expect(page.getByTestId("stock-row").getByTestId("available")).toHaveText("2");
+  await page.goto(urls[second]!);
+  await expect(page.getByTestId("stock-row").getByTestId("available")).toHaveText("5");
+
+  // Take the first item off again.
+  await page.goto(`${orderUrl}/edit`);
+  await edit.getByLabel(`Quantity of ${first}`).fill("0");
+  await expect(edit.getByText("Will be taken off the order")).toBeVisible();
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(page).toHaveURL(orderUrl);
+  await expect(page.getByTestId("order-items")).not.toContainText(first);
+  await expect(page.getByTestId("order-totals")).toContainText("LKR 500.00");
+  await page.goto(urls[first]!);
+  await expect(page.getByTestId("stock-row").getByTestId("available")).toHaveText("6");
+
+  // Once it is ready to ship the items are fixed.
+  await page.goto(orderUrl);
+  const status = page.getByTestId("order-status-form");
+  await status.getByRole("button", { name: "Update" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Confirmed");
+  await expect(page.getByTestId("edit-items")).toBeVisible();
+  await status.getByLabel("New status").selectOption("ready_to_ship");
+  await status.getByRole("button", { name: "Update" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Ready to ship");
+  await expect(page.getByTestId("edit-items")).toHaveCount(0);
+  await page.goto(`${orderUrl}/edit`);
+  await expect(page.getByTestId("edit-blocked")).toBeVisible();
+
+  // A viewer cannot open the screen.
+  await page.context().clearCookies();
+  await signIn(page, "viewer@acme.test", new URL(orderUrl).pathname);
+  await expect(page.getByTestId("edit-items")).toHaveCount(0);
+  await page.goto(`${orderUrl}/edit`);
+  await expect(page.getByTestId("edit-items-form")).toHaveCount(0);
+});

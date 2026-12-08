@@ -25,6 +25,7 @@ import {
   setAssistantOrdersAction,
   setCustomerOrderMessagesAction,
   setOrderStatusAction,
+  updateOrderItemsAction,
 } from "./actions";
 
 const checkboxClass = "size-4 accent-[var(--color-primary)]";
@@ -368,6 +369,167 @@ export function PaymentForm({
           Record payment
         </SubmitButton>
       </div>
+      {state ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+export function EditItemsForm({
+  slug,
+  orderId,
+  currency,
+  items,
+  sellables,
+}: {
+  slug: string;
+  orderId: string;
+  currency: string;
+  items: { id: string; label: string; unitPrice: number; quantity: number }[];
+  /** Products that are not on the order yet. */
+  sellables: Sellable[];
+}) {
+  const [state, action] = useActionState(updateOrderItemsAction, null);
+  const [quantities, setQuantities] = useState<Record<string, number>>(
+    Object.fromEntries(items.map((i) => [i.id, i.quantity])),
+  );
+  const [added, setAdded] = useState<Line[]>([]);
+  const byKey = new Map(sellables.map((s) => [s.key, s]));
+  const whole = (value: string, min: number) =>
+    Math.min(999, Math.max(min, Math.trunc(Number(value)) || min));
+  const changes = items
+    .filter((i) => quantities[i.id] !== i.quantity)
+    .map((i) => ({ item_id: i.id, quantity: quantities[i.id] ?? i.quantity }));
+  const chosen = added.filter((l) => byKey.has(l.key));
+  const add = chosen.map((l) => ({
+    product_id: byKey.get(l.key)!.productId,
+    variant_id: byKey.get(l.key)!.variantId,
+    quantity: l.quantity,
+  }));
+  // An estimate for the person typing; the saved order uses the database's own figures.
+  const subtotal =
+    items.reduce((n, i) => n + i.unitPrice * (quantities[i.id] ?? i.quantity), 0) +
+    chosen.reduce((n, l) => n + byKey.get(l.key)!.price * l.quantity, 0);
+  const update = (i: number, patch: Partial<Line>) =>
+    setAdded((prev) => prev.map((l, n) => (n === i ? { ...l, ...patch } : l)));
+
+  return (
+    <form
+      onSubmit={submitKeepingValues(action)}
+      className="space-y-6"
+      data-testid="edit-items-form"
+    >
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="orderId" value={orderId} />
+      <input type="hidden" name="changes" value={JSON.stringify(changes)} />
+      <input type="hidden" name="add" value={JSON.stringify(add)} />
+
+      <fieldset className="space-y-3">
+        <legend className="text-sm font-semibold">On the order</legend>
+        {items.map((i) => (
+          <div
+            key={i.id}
+            className="flex flex-wrap items-center gap-3 text-sm"
+            data-testid="edit-line"
+          >
+            <Input
+              aria-label={`Quantity of ${i.label}`}
+              type="number"
+              min={0}
+              max={999}
+              value={quantities[i.id] ?? i.quantity}
+              onChange={(e) =>
+                setQuantities((prev) => ({ ...prev, [i.id]: whole(e.target.value, 0) }))
+              }
+              className="w-24"
+            />
+            <span>
+              {i.label}{" "}
+              <span className="text-muted-foreground">
+                · {formatMoney(i.unitPrice, currency)} each
+              </span>
+            </span>
+            {quantities[i.id] === 0 ? (
+              <span className="text-xs text-destructive">Will be taken off the order</span>
+            ) : null}
+          </div>
+        ))}
+        <p className="text-xs text-muted-foreground">Set a quantity to 0 to take the item off.</p>
+      </fieldset>
+
+      <fieldset className="space-y-3">
+        <legend className="text-sm font-semibold">Add items</legend>
+        {added.map((l, i) => {
+          const s = byKey.get(l.key);
+          const short = s && s.available !== null && l.quantity > s.available;
+          return (
+            <div key={i} className="flex flex-wrap items-center gap-2" data-testid="edit-add-line">
+              <Select
+                aria-label={`New item ${i + 1}`}
+                value={l.key}
+                onChange={(e) => update(i, { key: e.target.value })}
+                className="w-full sm:w-96"
+              >
+                <option value="">Choose a product…</option>
+                {sellables.map((o) => (
+                  <option
+                    key={o.key}
+                    value={o.key}
+                    disabled={
+                      (o.available !== null && o.available <= 0) ||
+                      added.some((x, n) => n !== i && x.key === o.key)
+                    }
+                  >
+                    {o.label} · {formatMoney(o.price, currency)}
+                    {o.available === null ? "" : ` · ${Math.max(o.available, 0)} available`}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                aria-label={`New quantity ${i + 1}`}
+                type="number"
+                min={1}
+                max={999}
+                value={l.quantity}
+                onChange={(e) => update(i, { quantity: whole(e.target.value, 1) })}
+                className="w-24"
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setAdded((prev) => prev.filter((_, n) => n !== i))}
+              >
+                Remove
+              </Button>
+              {short ? (
+                <span className="text-xs text-destructive" role="alert">
+                  Only {Math.max(s.available ?? 0, 0)} available.
+                </span>
+              ) : null}
+            </div>
+          );
+        })}
+        {sellables.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Every active product is already on this order.
+          </p>
+        ) : items.length + added.length < 50 ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setAdded((prev) => [...prev, { key: "", quantity: 1 }])}
+          >
+            Add an item
+          </Button>
+        ) : null}
+      </fieldset>
+
+      <p className="text-sm" data-testid="edit-estimate">
+        Items: <span className="font-medium">{formatMoney(subtotal, currency)}</span>{" "}
+        <span className="text-muted-foreground">
+          (before any discount and delivery fee; worked out again when you save)
+        </span>
+      </p>
+      <SubmitButton pendingText="Saving…">Save changes</SubmitButton>
       {state ? <FormMessage state={state} /> : null}
     </form>
   );

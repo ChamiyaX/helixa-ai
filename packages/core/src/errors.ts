@@ -76,6 +76,11 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX059: "That item was not found.",
   HX060: "That is more than was sent on this order.",
   HX061: "That is more than was received for this order.",
+  HX062: "The new total would be less than what the customer has already paid.",
+  HX063: "That item is already on the order. Change its quantity instead.",
+  HX064: "This order has an invoice, so its items can no longer be changed.",
+  HX065: "The discount on this order is more than the items that would be left.",
+  HX066: "An order needs at least one item. Cancel the order instead.",
   "22023": "Please check the details you entered.",
 };
 

@@ -7,7 +7,8 @@ import { createClient } from "@/lib/supabase/server";
 import { NoAccess } from "@/components/no-access";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
-import { NewOrderForm, type Sellable } from "../forms";
+import { NewOrderForm } from "../forms";
+import { loadSellables } from "../sellables";
 
 export const metadata: Metadata = { title: "New order" };
 
@@ -16,16 +17,8 @@ export default async function NewOrderPage({ params }: { params: Promise<{ slug:
   const { tenant, role } = await getTenantContext(slug);
   if (!can(role, "orders.manage")) return <NoAccess />;
   const supabase = await createClient();
-  const [{ data: products, error }, { data: zones }, { data: store }] = await Promise.all([
-    supabase
-      .from("products")
-      .select(
-        "id, name, price, track_inventory, product_variants (id, name, price_override, active, position), inventory (variant_id, on_hand, reserved)",
-      )
-      .eq("tenant_id", tenant.id)
-      .eq("status", "active")
-      .order("name")
-      .limit(500),
+  const [sellables, { data: zones }, { data: store }] = await Promise.all([
+    loadSellables(supabase, tenant.id),
     supabase
       .from("delivery_zones")
       .select("id, name, method, fee, free_over, is_default")
@@ -34,39 +27,6 @@ export default async function NewOrderPage({ params }: { params: Promise<{ slug:
       .order("name"),
     supabase.from("stores").select("currency").eq("tenant_id", tenant.id).maybeSingle(),
   ]);
-  if (error) throw new Error("Failed to load products.");
-
-  const sellables: Sellable[] = [];
-  for (const p of products ?? []) {
-    const stock = (variantId: string | null) => {
-      if (!p.track_inventory) return null;
-      const row = p.inventory.find((i) => i.variant_id === variantId);
-      return row ? row.on_hand - row.reserved : 0;
-    };
-    const variants = p.product_variants
-      .filter((v) => v.active)
-      .sort((a, b) => a.position - b.position);
-    if (variants.length === 0) {
-      sellables.push({
-        key: p.id,
-        productId: p.id,
-        variantId: null,
-        label: p.name,
-        price: p.price,
-        available: stock(null),
-      });
-    }
-    for (const v of variants) {
-      sellables.push({
-        key: `${p.id}:${v.id}`,
-        productId: p.id,
-        variantId: v.id,
-        label: `${p.name} (${v.name})`,
-        price: v.price_override ?? p.price,
-        available: stock(v.id),
-      });
-    }
-  }
 
   return (
     <>

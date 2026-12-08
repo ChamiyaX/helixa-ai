@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
+  EDITABLE_ORDER_STATUSES,
   formatMoney,
   NEXT_ORDER_STATUSES,
   ORDER_SOURCE_LABELS,
@@ -60,7 +61,7 @@ export default async function OrderPage({
     supabase
       .from("orders")
       .select(
-        "id, order_number, order_status, payment_status, payment_method, source, subtotal, discount_total, delivery_fee, tax_total, grand_total, amount_paid, amount_refunded, currency, customer_snapshot, delivery_snapshot, delivery_address_snapshot, customer_note, cancel_reason, conversation_id, customer_id, created_at",
+        "id, order_number, order_status, payment_status, payment_method, source, subtotal, discount_total, delivery_fee, tax_total, grand_total, amount_paid, amount_refunded, currency, customer_snapshot, delivery_snapshot, delivery_address_snapshot, customer_note, cancel_reason, conversation_id, customer_id, created_at, items_edited_at",
       )
       .eq("tenant_id", tenant.id)
       .eq("id", orderId)
@@ -172,6 +173,11 @@ export default async function OrderPage({
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {order.items_edited_at ? (
+            <p className="mb-3 text-xs text-muted-foreground" data-testid="items-edited">
+              Items were changed on {formatDateTime(order.items_edited_at)}.
+            </p>
+          ) : null}
           <Table data-testid="order-items">
             <THead>
               <TR>
@@ -219,6 +225,19 @@ export default async function OrderPage({
             ) : null}
             <Line label="Balance due" value={money(balance)} />
           </dl>
+          {canManage &&
+          !invoice &&
+          (EDITABLE_ORDER_STATUSES as readonly string[]).includes(status) ? (
+            <p className="mt-4 text-sm">
+              <Link
+                href={`/t/${tenant.slug}/orders/${order.id}/edit`}
+                className="text-accent hover:underline"
+                data-testid="edit-items"
+              >
+                Change items
+              </Link>
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 

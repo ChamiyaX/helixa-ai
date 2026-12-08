@@ -359,3 +359,7 @@ No new tables or columns. Functions: `public.store_catalog`, `public.store_quote
 ## 4.21 Order management, part 8 (`20261223100000_order_returns.sql`)
 
 Columns `orders.amount_refunded` (0 to `amount_paid`) and `order_items.returned_quantity` (0 to `quantity`). Tables `order_returns` (reason, restocked), `order_return_items` (return, order item, quantity), `order_refunds` (amount, method cash/bank_transfer/other, reason). Functions `public.record_order_return`, `public.record_order_refund`; `record_order_payment` and `sales_report` replaced (`sales_report` gains `refunded`; `collected` is net of refunds).
+
+## 4.22 Order management, part 9 (`20261224100000_order_item_edits.sql`)
+
+Column `orders.items_edited_at`. Function `public.update_order_items(tenant, order, changes, add)`.

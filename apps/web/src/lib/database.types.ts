@@ -2166,6 +2166,7 @@ export type Database = {
           id: string;
           idempotency_key: string;
           internal_note: string | null;
+          items_edited_at: string | null;
           order_number: string;
           order_status: string;
           payment_method: string;
@@ -2202,6 +2203,7 @@ export type Database = {
           id?: string;
           idempotency_key: string;
           internal_note?: string | null;
+          items_edited_at?: string | null;
           order_number: string;
           order_status?: string;
           payment_method: string;
@@ -2237,6 +2239,7 @@ export type Database = {
           id?: string;
           idempotency_key?: string;
           internal_note?: string | null;
+          items_edited_at?: string | null;
           order_number?: string;
           order_status?: string;
           payment_method?: string;
@@ -4203,6 +4206,10 @@ export type Database = {
           p_user: string;
         };
         Returns: undefined;
+      };
+      update_order_items: {
+        Args: { p_add: Json; p_changes: Json; p_order: string; p_tenant: string };
+        Returns: number;
       };
       update_tenant_settings: {
         Args: {

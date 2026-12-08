@@ -1,6 +1,6 @@
 # Order management (OMS)
 
-Status on 2026-12-08: **parts 1 to 8 are built and tested**. Part 8: returns and refunds recorded by staff (section 13). Part 7: the public store, guest checkout and order tracking (section 12). Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 6: order updates to the customer on WhatsApp (section 11). Part 5: sales invoices as PDF (section 10). Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
+Status on 2026-12-08: **parts 1 to 9 are built and tested**. Part 9: changing an order's items before it is sent (section 14). Part 8: returns and refunds recorded by staff (section 13). Part 7: the public store, guest checkout and order tracking (section 12). Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 6: order updates to the customer on WhatsApp (section 11). Part 5: sales invoices as PDF (section 10). Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
 
 Source specification: "Helixa AI OMS — final technical architecture". This document records what was found in the repository first, how the specification was adapted to it, what exists, and how to deploy and roll back.
 
@@ -79,7 +79,7 @@ Error codes: `HX050`–`HX059` (`packages/core/src/errors.ts`).
 | Tax on orders and invoices; sending an invoice by WhatsApp | Not started. `orders.tax_total` is always 0 and invoices say they are not tax invoices. The assistant's `get_invoice` / `send_invoice` are not built. |
 | Online payment gateway and webhooks, refunds through a provider               | Not started. The interface (`createPayment`, `verifyPayment`, `handleWebhook`, `refundPayment`, `getPaymentStatus`) is not written; `order_payments.provider` / `provider_reference` are reserved for it. |
 | Order updates for orders entered by staff or placed on a website; updates outside the 24-hour window (templates) | Not started. Only orders placed in a WhatsApp conversation are messaged, and only inside the window (section 11). |
-| Editing an order's items, exchanges, deleting a customer | Not started. Returns and refunds are recorded since part 8 (section 13); an exchange is a return plus a new order. |
+| Exchanges as one step, changing the customer, address, delivery area or discount of an order, deleting a customer | Not started. Items can be changed before shipping (section 14); returns and refunds are recorded (section 13). |
 | Custom store domains                                         | Out of scope for now (as in the specification).                                                                               |
 
 ## 5. Deploying part 1
@@ -331,3 +331,29 @@ Code: `recordReturnAction`, `recordRefundAction` in `apps/web/src/app/t/[slug]/o
 Tests: `supabase/tests/database/21_order_returns.test.sql` (43 checks: every rule above, roles, isolation, direct writes) and one browser test (ship, pay, return one item, stock back, refund, agent sees no refund form).
 
 Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web** only. No environment variables, containers or worker changes. Rolling back: redeploy the previous web image (the new columns default to 0 and are ignored by it). The database side can be removed only while no return or refund has been recorded: drop the two functions and three tables, restore `record_order_payment` and `sales_report` from their earlier migrations, then drop the two columns.
+
+## 14. Part 9: changing an order's items
+
+On an order that is **pending, confirmed or processing** and has **no invoice**, staff who can manage orders see "Change items" under the item list. On that screen they change quantities (0 takes an item off) and add products that are not on the order yet.
+
+Rules, enforced in `public.update_order_items`:
+
+- an item that stays keeps the price it was ordered at, even if the catalog price changed since; an item that is added takes today's catalog price; no price is ever accepted from the browser;
+- stock reservations follow the change exactly (more is reserved only if it is in stock; less is released), with stock movements marked "Order changed";
+- the delivery fee is worked out again from the delivery area as saved on the order (so free delivery over an amount switches on and off); the discount is kept and may not exceed the items;
+- the new total may not be less than what was already received; a paid order that grows shows a balance again, and "Paid" returns if it shrinks back;
+- at least one item must remain (cancel the order instead), at most 50;
+- not possible once the order is ready to ship, sent or cancelled, or once an invoice was created for it (the PDF is produced from these items);
+- the whole change is applied or none of it; it is recorded in the audit log with the total before and after, and the order shows "Items were changed on …".
+
+Not covered: changing the customer, address, delivery area, discount or note; a history of what exactly changed (only the totals are kept); telling the customer or the owner about the change (no WhatsApp message is sent); editing by the customer from the public store or through the assistant; orders that already have an invoice.
+
+Note for WhatsApp and website orders: the customer saw the original total when ordering. After a change the tracking page shows the new items and total, but nobody is told automatically.
+
+Migration `supabase/migrations/20261224100000_order_item_edits.sql`: column `orders.items_edited_at`, function `public.update_order_items`.
+
+Code: `apps/web/src/app/t/[slug]/orders/[orderId]/edit/page.tsx` (new), `EditItemsForm` in `forms.tsx`, `updateOrderItemsAction` in `actions.ts`, `sellables.ts` (the product list, now shared with the new-order screen), error messages HX062 to HX066.
+
+Tests: `supabase/tests/database/22_order_item_edits.test.sql` (39 checks) and one browser test (increase, add, remove, stock after each, locked once ready to ship, viewer has no access).
+
+Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web** only. Rolling back: redeploy the previous web image; to remove the database side drop `public.update_order_items` and the column.

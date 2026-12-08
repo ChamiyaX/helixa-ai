@@ -286,3 +286,8 @@ See `docs/runbooks/incident-response.md` (alert playbook, security containment, 
 - Writes go through `record_order_return` (order roles) and `record_order_refund` (owner/admin only), both `SECURITY DEFINER` with `search_path = ''`; the three new tables are select-only under RLS for members of the workspace.
 - A refund is a bookkeeping record; no money is moved by the platform. It is capped at what was received, needs a reason, and is audited with amount and method. There is no way to delete or edit a return or refund.
 - A return can raise the stock count, so it is capped at what the order actually sent and audited.
+
+## Order management (part 9: changing an order's items)
+
+- One `SECURITY DEFINER` function, `update_order_items`, for order roles; prices come from the order line or the catalog, never from the caller, and input shape is validated in the function.
+- It takes the same per-workspace lock as order placement, so reservations stay exact under concurrent orders. Changes are audited with the total before and after.

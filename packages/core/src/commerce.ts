@@ -40,6 +40,9 @@ export const NEXT_ORDER_STATUSES: Record<OrderStatus, readonly OrderStatus[]> = 
   cancelled: [],
 };
 
+/** Statuses in which the items of an order can still be changed. */
+export const EDITABLE_ORDER_STATUSES = ["pending", "confirmed", "processing"] as const;
+
 export const REFUND_METHODS = ["cash", "bank_transfer", "other"] as const;
 export const REFUND_METHOD_LABELS: Record<string, string> = {
   cash: "Cash",

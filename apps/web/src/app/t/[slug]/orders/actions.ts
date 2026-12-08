@@ -134,6 +134,55 @@ export async function recordPaymentAction(_prev: State, formData: FormData): Pro
   return { ok: true, message: "Payment recorded." };
 }
 
+const itemChangesSchema = z.object({
+  changes: z
+    .array(z.object({ item_id: uuidSchema, quantity: z.number().int().min(0).max(999) }))
+    .max(50),
+  add: z
+    .array(
+      z.object({
+        product_id: uuidSchema,
+        variant_id: uuidSchema.nullable(),
+        quantity: z.number().int().min(1).max(999),
+      }),
+    )
+    .max(50),
+});
+
+/** Changes to the items of an order that has not been sent. Prices come from the database. */
+export async function updateOrderItemsAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "orders.manage");
+  if (!auth.ok) return auth;
+  const order = uuidSchema.safeParse(formString(formData, "orderId"));
+  let raw: unknown;
+  try {
+    raw = {
+      changes: JSON.parse(formString(formData, "changes") || "[]"),
+      add: JSON.parse(formString(formData, "add") || "[]"),
+    };
+  } catch {
+    return BAD;
+  }
+  const parsed = itemChangesSchema.safeParse(raw);
+  if (!order.success || !parsed.success) return BAD;
+  if (parsed.data.changes.length + parsed.data.add.length === 0) {
+    return { ok: false, error: "Nothing was changed." };
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("update_order_items", {
+    p_tenant: auth.ctx.tenant.id,
+    p_order: order.data,
+    p_changes: parsed.data.changes,
+    p_add: parsed.data.add,
+  });
+  if (error) return fail(error.code);
+  const base = `/t/${auth.ctx.tenant.slug}`;
+  revalidatePath(`${base}/orders`);
+  revalidatePath(`${base}/orders/${order.data}`);
+  revalidatePath(`${base}/products`);
+  redirect(`${base}/orders/${order.data}`);
+}
+
 /**
  * Items that came back from a sent order. Quantities arrive as "qty:<item id>"
  * fields; the database checks them against what was sent.
