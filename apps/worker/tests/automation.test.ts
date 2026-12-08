@@ -304,6 +304,27 @@ describe("welcome, keywords, business hours", () => {
     expect(b.aiJob).toBeDefined();
   });
 
+  it("a rule that only hands over still tells the customer a person will be in touch", async () => {
+    await rpc("save_keyword_rule", {
+      p_tenant: W.tenantId,
+      p_id: null,
+      p_name: "Manager",
+      p_keywords: ["manager"],
+      p_action: "handover",
+      p_reply: null,
+      p_enabled: true,
+      p_position: 1,
+    });
+    const waId = newCustomer();
+    await customerSays(waId, "Hello");
+    const r = await customerSays(waId, "Can I talk to the manager please?");
+    expect(r.outcome).toBe("keyword_handover");
+    expect(r.sent).toEqual([
+      "A member of our team will contact you about this. If there is anything else you would like to know, just ask.",
+    ]);
+    expect(r.aiJob).toBeUndefined();
+  });
+
   it("a keyword rule replies, hands over and keeps the AI out", async () => {
     const waId = newCustomer();
     await customerSays(waId, "Hello");

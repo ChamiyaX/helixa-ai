@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ChatError } from "./chat";
 import { MockChat, OpenAIChat, parseResponsesBody, type ChatProvider } from "./chat";
-import { checkReply, factTokens, teamSummary } from "./guard";
-import { chooseReplyLanguage, detectLanguage } from "./language";
+import { checkReply, DEFAULT_HANDOVER_MESSAGES, factTokens, teamSummary } from "./guard";
+import { chooseReplyLanguage, detectLanguage, firstClearLanguage } from "./language";
 import {
   buildPrompt,
   cleanName,
@@ -46,6 +46,83 @@ describe("language detection", () => {
   };
   it.each(["en", "si", "singlish"] as const)("detects %s in at least 95% of samples", (lang) => {
     expect(accuracy(lang)).toBeGreaterThanOrEqual(0.95);
+  });
+
+  it("a reply that talks about 'the passages' is never sent: the team takes it", () => {
+    const passages = [
+      {
+        ref: "K1",
+        chunkId: "c1",
+        sourceId: "s1",
+        title: null,
+        location: null,
+        content: "Kaha Guli: in stock.",
+        similarity: 0.9,
+      },
+    ];
+    for (const reply of [
+      "Rasa gana me passage wala na. Kaha Guli eka in stock kiyala witharai thiyenne.",
+      "That is not in my knowledge base.",
+    ]) {
+      const d = checkReply({
+        output: {
+          action: "answer",
+          kind: "knowledge",
+          reply,
+          language: "singlish",
+          citations: ["K1"],
+          handover_reason: "none",
+          summary: "",
+        },
+        refusal: null,
+        incomplete: false,
+        passages,
+        customerText: "Mewa rasada?",
+        language: "singlish",
+        weakContextAction: "handover",
+      });
+      expect(d).toMatchObject({
+        decision: "handover",
+        reason: "no_information",
+        flags: ["internal_wording"],
+      });
+    }
+    // Every language has a message that says a person will be in touch.
+    expect(DEFAULT_HANDOVER_MESSAGES.singlish).toMatch(/team eke kenek/);
+    expect(DEFAULT_HANDOVER_MESSAGES.en).toMatch(/team will contact you/);
+    expect(DEFAULT_HANDOVER_MESSAGES.si).toMatch(/කණ්ඩායමේ කෙනෙක්/);
+  });
+
+  it("a chat keeps the language of the customer's first clear message", () => {
+    // A greeting or an emoji does not decide it; the first real message does.
+    expect(firstClearLanguage([])).toBeNull();
+    expect(firstClearLanguage(["hi", "👍"])).toBeNull();
+    expect(
+      firstClearLanguage(["hi", "Kandy walata delivery kiyada?", "How much is it please?"]),
+    ).toBe("singlish");
+    expect(firstClearLanguage(["මිල කීයද?", "ok thanks, what about delivery?"])).toBe("si");
+    // Once known, a later message in another language does not change it…
+    const later = detectLanguage("How much is the delivery to Kandy please?");
+    expect(later).toMatchObject({ language: "en" });
+    expect(
+      chooseReplyLanguage({
+        detected: later,
+        previous: "en",
+        chat: "singlish",
+        fallback: "en",
+        mode: "match_customer",
+      }),
+    ).toBe("singlish");
+    // …but a language fixed by the business still wins.
+    expect(
+      chooseReplyLanguage({
+        detected: later,
+        chat: "singlish",
+        fallback: "en",
+        mode: "fixed",
+        fixed: "si",
+      }),
+    ).toBe("si");
   });
 
   it("is unknown for emoji or numbers only, and falls back sensibly", () => {

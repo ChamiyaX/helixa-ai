@@ -43,6 +43,8 @@ import {
   type HoursConfig,
 } from "@helixa/core/hours";
 import { decrypt } from "@helixa/crypto";
+import { DEFAULT_HANDOVER_MESSAGES } from "@helixa/ai/guard";
+import { chooseReplyLanguage, detectLanguage, type Language } from "@helixa/ai/language";
 import { GraphApiError } from "@helixa/meta/graph";
 import type { JobMap } from "@helixa/jobs";
 import { withTenant, type Tx } from "../db";
@@ -79,6 +81,8 @@ type ContextRow = {
   business_name: string;
   timezone: string;
   service_state: string;
+  default_language: Language;
+  handover_message: string | null;
 };
 
 type LeadRow = {
@@ -138,7 +142,10 @@ export async function automationInbound(
              ct.follow_up_consent_at is not null as has_consent,
              coalesce(ct.app_contact_name, ct.profile_name) as customer_name,
              t.name as business_name, coalesce(s.timezone, 'UTC') as timezone,
-             app.service_state(c.tenant_id) as service_state
+             app.service_state(c.tenant_id) as service_state,
+             coalesce(s.default_language, 'en') as default_language,
+             (select a.handover_message from public.assistant_configurations a
+               where a.tenant_id = c.tenant_id) as handover_message
         from public.conversations c
         join public.contacts ct on ct.id = c.contact_id
         join public.tenants t on t.id = c.tenant_id
@@ -286,6 +293,15 @@ export async function automationInbound(
         outcomes.push(`keyword_${rule.action}`);
         if ((rule.action === "reply" || rule.action === "reply_and_handover") && rule.reply) {
           await say(renderText(rule.reply, values), "keyword");
+        }
+        // A rule that only hands over still tells the customer: never silently.
+        if (rule.action === "handover" || (rule.action === "reply_and_handover" && !rule.reply)) {
+          const language = chooseReplyLanguage({
+            detected: detectLanguage(text),
+            fallback: ctx.default_language,
+            mode: "match_customer",
+          });
+          await say(ctx.handover_message ?? DEFAULT_HANDOVER_MESSAGES[language], "keyword");
         }
         if (rule.action === "handover" || rule.action === "reply_and_handover") {
           await tx`select app.automation_handover(${conv}, ${rule.id})`;

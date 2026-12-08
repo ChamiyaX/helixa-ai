@@ -72,7 +72,6 @@ export function AssistantForm({
   const [state, action, pending] = useActionState(saveAssistantAction, null);
   const [enabled, setEnabled] = useState(values.enabled);
   const [mode, setMode] = useState(values.languageMode);
-  const [notice, setNotice] = useState(values.sendHandoverMessage);
   return (
     <form
       // Submitted via a transition (not the action prop) so a validation error
@@ -136,7 +135,7 @@ export function AssistantForm({
           <Field
             id="as-lang"
             label="Reply language"
-            hint="Customers who write in Sinhala, English or Singlish get answers in the same language."
+            hint="A chat is answered in the language of the customer's first clear message (Sinhala, English or Singlish) and stays in it."
           >
             <Select
               id="as-lang"
@@ -200,31 +199,21 @@ export function AssistantForm({
         </Field>
 
         <div className="space-y-3">
-          <Check
-            id="as-notice"
-            name="sendHandoverMessage"
-            checked={notice}
-            onChange={setNotice}
-            title="Tell the customer when the team takes over"
-          />
-          {notice ? (
-            <Field
+          <input type="hidden" name="sendHandoverMessage" value="on" />
+          <Field
+            id="as-notice-text"
+            label="Message to the customer when the team takes over (optional)"
+            hint="Customers are always told when a chat goes to your team. Leave empty to use a short default in the customer's language."
+            error={fieldError(state, "handoverMessage")}
+          >
+            <Input
               id="as-notice-text"
-              label="Message (optional)"
-              hint="Leave empty to use a short default in the customer's language."
-              error={fieldError(state, "handoverMessage")}
-            >
-              <Input
-                id="as-notice-text"
-                name="handoverMessage"
-                maxLength={500}
-                defaultValue={values.handoverMessage}
-                placeholder="Thanks! One of our team will reply soon."
-              />
-            </Field>
-          ) : (
-            <input type="hidden" name="handoverMessage" value={values.handoverMessage} />
-          )}
+              name="handoverMessage"
+              maxLength={500}
+              defaultValue={values.handoverMessage}
+              placeholder="One of our team will contact you about this. Anything else, just ask."
+            />
+          </Field>
         </div>
 
         {readOnly ? null : (
@@ -273,8 +262,9 @@ export function AssistForm({
         >
           When a conversation is with your team and nobody on the team has replied or taken over for
           the time below, the assistant still answers questions it can answer from your knowledge.
-          It stays silent when it is not sure, never answers while a team member is active, and the
-          conversation stays with your team.
+          When it is not sure, it tells the customer again that someone will reply (at most once in
+          10 minutes, and only if the handover message is on). It never answers while a team member
+          is active, and the conversation stays with your team.
         </Check>
         <Field
           id="as-idle"

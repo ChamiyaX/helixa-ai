@@ -25,6 +25,7 @@ export type GuardFlag =
   | "unsupported_fact"
   | "smalltalk_with_facts"
   | "instruction_leak"
+  | "internal_wording"
   | "language_mismatch";
 
 /** Soft flags are recorded but do not block a reply. */
@@ -54,6 +55,9 @@ export const MAX_REPLY_CHARS = 1000;
 const NUMBER = /\d+(?:[.,:/]\d+)*/g;
 const URL = /\b(?:https?:\/\/|www\.)[^\s<>"')]+/gi;
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+
+/** Words for our own reference material; a customer must never read them. */
+const INTERNAL_WORDING = /passages?|knowledge ?base|පැසේජ්/iu;
 
 const norm = (s: string) => s.toLowerCase().normalize("NFC");
 const digits = (s: string) => s.replace(/[,\s]/g, "");
@@ -109,8 +113,12 @@ export function checkReply(opts: {
     return handover("no_information", [], [], summary);
   }
 
-  const flags: GuardFlag[] = [];
   const reply = out.reply.trim();
+  // "It is not in the passages" tells the customer nothing and shows how we
+  // work: the team takes it, and the customer is told so in plain words.
+  if (INTERNAL_WORDING.test(reply))
+    return handover("no_information", ["internal_wording"], [], summary);
+  const flags: GuardFlag[] = [];
   if (!reply) flags.push("empty_reply");
   if (reply.length > MAX_REPLY_CHARS) flags.push("too_long");
   if (PROMPT_MARKERS.some((m) => reply.toLowerCase().includes(m.toLowerCase())))
@@ -173,9 +181,13 @@ export function teamSummary(raw: string): string | null {
   return s.slice(0, 300);
 }
 
-/** What the customer is told when a human takes over (unless the business set its own text). */
+/**
+ * What the customer is told when a human takes over (unless the business set
+ * its own text). It is always sent: a chat is never handed over silently.
+ */
 export const DEFAULT_HANDOVER_MESSAGES: Record<Language, string> = {
-  en: "Thanks for your message. A member of our team will reply to you soon.",
-  si: "ඔබගේ පණිවිඩයට ස්තූතියි. අපගේ කණ්ඩායමේ කෙනෙක් ඉක්මනින් ඔබට පිළිතුරු දෙනු ඇත.",
-  singlish: "Message ekata sthuthiyi. Apey team eken kenek ikmanin oyata reply karai.",
+  en: "A member of our team will contact you about this. If there is anything else you would like to know, just ask.",
+  si: "මේ ගැන අපේ කණ්ඩායමේ කෙනෙක් ඔබව සම්බන්ධ කරගනීවි. වෙනත් දෙයක් දැනගන්න තියෙනවා නම් අහන්න.",
+  singlish:
+    "Me gana apey team eke kenek oyawa sambanda karaganii. Wenath deyak dana ganna thiyenawanam ahanna.",
 };

@@ -208,7 +208,7 @@ Migration `20261207100000_phase6_ai.sql`.
 
 | Table | Notes |
 |---|---|
-| `assistant_configurations` | one row per workspace (created on first save): `enabled` (default off), display name, tone, reply language mode and fixed language, business description ≤1500, tenant instructions ≤2000, `weak_context_action` handover/clarify, handover notice on/off and text, platform-managed `monthly_reply_limit` / `monthly_token_limit`. Members read; writes only through the RPC |
+| `assistant_configurations` | one row per workspace (created on first save): `enabled` (default off), display name, tone, reply language mode and fixed language, business description ≤1500, tenant instructions ≤2000, `weak_context_action` handover/clarify, handover notice text (the on/off column `send_handover_message` is no longer read: the customer is always told), platform-managed `monthly_reply_limit` / `monthly_token_limit`. Members read; writes only through the RPC |
 | `ai_usage_records` | one row per AI decision: `kind` reply/test, conversation, `trigger_message_id` (**unique for replies** — idempotency), reply message, provider/model/embedding model, `mock`, `outcome` (sent, clarify, handover, blocked, superseded, skipped_limit, error, test), language, input/cached/output/embedding tokens, latency, `cost_usd` (estimate; null if the price is unknown), `retrieval` (chunk ids, similarity, cited — no text), guard `flags`, `error_code`. Members read; the worker inserts |
 | `conversation_events.kind` | adds `ai_handover` (metadata: `reason`) |
 

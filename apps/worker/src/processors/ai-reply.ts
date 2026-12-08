@@ -16,7 +16,12 @@
 import { ChatError, type ChatProvider } from "@helixa/ai/chat";
 import { EmbeddingError, type EmbeddingProvider } from "@helixa/ai/embeddings";
 import { DEFAULT_HANDOVER_MESSAGES, type GuardDecision } from "@helixa/ai/guard";
-import { chooseReplyLanguage, detectLanguage, type Language } from "@helixa/ai/language";
+import {
+  chooseReplyLanguage,
+  detectLanguage,
+  firstClearLanguage,
+  type Language,
+} from "@helixa/ai/language";
 import {
   formatOrderCancelled,
   formatOrderDetailsRequest,
@@ -57,7 +62,6 @@ type ConfigRow = {
   business_description: string;
   tenant_instructions: string;
   weak_context_action: "clarify" | "handover";
-  send_handover_message: boolean;
   handover_message: string | null;
   assist_after_handover: boolean;
   agent_idle_minutes: number;
@@ -79,6 +83,13 @@ type MessageRow = {
 const HISTORY_LIMIT = 12;
 const MEDIA_TYPES = new Set(["image", "audio", "voice", "video", "document"]);
 const BURST_LIMIT = 5;
+/**
+ * With the team already, and the assistant cannot answer: the customer is told
+ * again that someone will reply, at most once in this many minutes.
+ */
+const WAIT_NOTICE_MINUTES = 10;
+/** How many of a chat's first customer messages are read to find its language. */
+const OPENING_MESSAGES = 10;
 
 /**
  * Newest first, by when each message really happened.
@@ -103,7 +114,7 @@ async function loadConfig(tx: Tx): Promise<ConfigRow | null> {
   const [row] = await tx<ConfigRow[]>`
     select a.enabled, a.display_name, a.tone, a.reply_language_mode, a.fixed_language,
            a.business_description, a.tenant_instructions, a.weak_context_action,
-           a.send_handover_message, a.handover_message,
+           a.handover_message,
            a.assist_after_handover, a.agent_idle_minutes,
            -- The lower of the assistant's platform default and the plan's limit.
            least(a.monthly_reply_limit, l.max_ai_replies_month) as monthly_reply_limit,
@@ -414,7 +425,7 @@ export async function aiReply(
   // The reads do not depend on each other, so they are sent together and
   // answered in one round trip instead of one each.
   const state = await withTenant(deps.sql, tenantId, async (tx) => {
-    const [config, [conv], [decided], [gate], recent, [prev], [used]] = await Promise.all([
+    const [config, [conv], [decided], [gate], recent, [prev], [used], opening] = await Promise.all([
       loadConfig(tx),
       tx<
         {
@@ -469,6 +480,15 @@ export async function aiReply(
       tx<{ replies: string; tokens: string }[]>`
       select replies::text, tokens::text from app.ai_month_usage(${tenantId})
     `,
+      // How this chat began: the customer's first messages of the last 24 hours.
+      // The language of the first clear one is kept for the whole chat.
+      tx<{ body: string }[]>`
+      select left(body, 500) as body from public.messages
+       where conversation_id = ${conversationId} and direction = 'inbound' and source = 'customer'
+         and body is not null and occurred_at > now() - interval '24 hours'
+       order by occurred_at, created_at
+       limit ${OPENING_MESSAGES}
+    `,
     ]);
     return {
       config,
@@ -478,6 +498,7 @@ export async function aiReply(
       gate: gate?.ai_allowed ?? null,
       recent: newestFirst(recent),
       previousLanguage: prev?.language ?? null,
+      chatLanguage: firstClearLanguage(opening.map((m) => m.body)),
     };
   });
 
@@ -543,13 +564,13 @@ export async function aiReply(
   const language = chooseReplyLanguage({
     detected,
     previous: state.previousLanguage,
+    chat: state.chatLanguage,
     fallback: config.default_language,
     mode: config.reply_language_mode,
     fixed: config.fixed_language,
   });
-  const notice = config.send_handover_message
-    ? (config.handover_message ?? DEFAULT_HANDOVER_MESSAGES[language])
-    : null;
+  // Always told: a chat is never handed to the team without a word to the customer.
+  const notice = config.handover_message ?? DEFAULT_HANDOVER_MESSAGES[language];
 
   const pending: string[] = [];
   // Record the decision and apply it atomically; on a duplicate, roll back everything.
@@ -640,8 +661,25 @@ export async function aiReply(
 
   const handover = (rec: Decision, reason: string, summary: string | null = null) =>
     assist
-      ? // Already with the team: record the decision, send nothing, change nothing.
-        commit(rec, async () => ({}))
+      ? // Already with the team: nothing changes, but the customer is not left
+        // without any answer. They get the waiting notice again, unless one went
+        // out in the last WAIT_NOTICE_MINUTES or a person is active (the same
+        // idle rule as an assist reply, checked under the conversation lock).
+        commit(rec, async (tx) => {
+          const [recent] = await tx`
+            select 1 from public.messages
+             where conversation_id = ${conversationId} and direction = 'outbound'
+               and source in ('ai', 'system') and body = ${notice} and status <> 'failed'
+               and created_at > now() - make_interval(mins => ${WAIT_NOTICE_MINUTES})
+             limit 1`;
+          if (recent) return {};
+          const [row] = await tx<{ id: string | null }[]>`
+            select app.ai_assist_reply(${conversationId}, ${conv.version}, ${notice},
+                                       ${config.agent_idle_minutes}) as id`;
+          if (!row?.id) return {};
+          rec.flags.push("wait_notice");
+          return { messageId: row.id };
+        })
       : handToTeam(rec, reason, summary);
   const handToTeam = async (rec: Decision, reason: string, summary: string | null) => {
     const outcome = await commitHandover(rec, reason, summary);
@@ -657,13 +695,11 @@ export async function aiReply(
                                ${summary}) as ok
       `;
       if (!row?.ok) return { outcome: "superseded" };
-      const [sys] = notice
-        ? await tx<{ id: string }[]>`
-            select id from public.messages
-             where conversation_id = ${conversationId} and source = 'system' and status = 'pending'
-               and purpose is null
-             order by created_at desc limit 1`
-        : [];
+      const [sys] = await tx<{ id: string }[]>`
+        select id from public.messages
+         where conversation_id = ${conversationId} and source = 'system' and status = 'pending'
+           and purpose is null
+         order by created_at desc limit 1`;
       return { messageId: sys?.id ?? null };
     });
 
@@ -858,7 +894,7 @@ export async function aiTest(
         select false as enabled, 'Assistant' as display_name, 'friendly' as tone,
                'match_customer' as reply_language_mode, 'en' as fixed_language,
                '' as business_description, '' as tenant_instructions,
-               'handover' as weak_context_action, true as send_handover_message,
+               'handover' as weak_context_action, 
                null as handover_message, true as assist_after_handover, 10 as agent_idle_minutes,
                0 as monthly_reply_limit, '0' as monthly_token_limit,
                t.name as business_name, coalesce(s.default_language, 'en') as default_language

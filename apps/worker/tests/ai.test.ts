@@ -210,7 +210,8 @@ const state = (w: Workspace, conversationId: string) =>
       }[]
     >`select outcome, model, mock, language, input_tokens, output_tokens, cost_usd, retrieval, flags,
              error_code, reply_message_id
-        from public.ai_usage_records where conversation_id = ${conversationId}`;
+        from public.ai_usage_records where conversation_id = ${conversationId}
+       order by created_at`;
     const events = await tx<{ kind: string; metadata: { reason?: string } }[]>`
       select kind, metadata from public.conversation_events where conversation_id = ${conversationId}`;
     return { conv: conv!, messages, usage, events };
@@ -482,14 +483,41 @@ describe("after a handover (assist)", () => {
     expect(sends.at(-1)).toMatchObject({ to: first.waId });
   });
 
-  it("stays silent (no second notice) when it is not sure", async () => {
+  it("when it is not sure, the customer is told again that someone will reply, not more than once in 10 minutes", async () => {
     const first = await handedOver();
-    const before = (await state(C, first.job.conversationId)).messages.length;
-    const next = await customerSays(C, "Do you sell toasters?", first.waId);
-    expect(await aiReply(deps, ai, next.job, { final: false })).toBe("handover");
-    const s = await state(C, next.job.conversationId);
+    const conversationId = first.job.conversationId;
+    const before = (await state(C, conversationId)).messages.length;
+    // Right after the handover notice: not repeated.
+    const soon = await customerSays(C, "Do you sell toasters?", first.waId);
+    expect(await aiReply(deps, ai, soon.job, { final: false })).toBe("handover");
+    let s = await state(C, conversationId);
     expect(s.messages).toHaveLength(before);
     expect(s.events.filter((e) => e.kind === "ai_handover")).toHaveLength(1);
+
+    // A quarter of an hour later the customer writes again and still gets an answer.
+    await earlier(conversationId, "15 minutes");
+    const later = await customerSays(C, "Hello? Do you sell kettles?", first.waId);
+    expect(await aiReply(deps, ai, later.job, { final: false })).toBe("handover");
+    s = await state(C, conversationId);
+    const notice = s.messages.at(-1)!;
+    expect(notice.source).toBe("ai");
+    expect(notice.body).toBe(
+      "A member of our team will contact you about this. If there is anything else you would like to know, just ask.",
+    );
+    expect(s.conv.control_mode).toBe("human");
+    expect(s.events.filter((e) => e.kind === "ai_handover")).toHaveLength(1);
+    const send = queued.find((j) => j.name === "message.send")?.data as JobMap["message.send"];
+    expect(send.messageId).toBe(notice.id);
+    expect(await sendMessage(deps, send, { final: false })).toBe("sent");
+
+    // While a team member is active the assistant says nothing at all.
+    await earlier(conversationId, "15 minutes");
+    await rpc(C.client, "send_text_message", {
+      p_conversation: conversationId,
+      p_body: "One moment.",
+    });
+    const busy = await customerSays(C, "And blenders?", first.waId);
+    expect(await aiReply(deps, ai, busy.job, { final: false })).toBe("skipped:human");
   });
 
   it("never answers while a team member is active, and resumes after the idle time", async () => {
@@ -529,6 +557,37 @@ describe("after a handover (assist)", () => {
     const first = await handedOver();
     const next = await customerSays(C, "How much is delivery to Kandy?", first.waId);
     expect(await aiReply(deps, ai, next.job, { final: false })).toBe("skipped:human");
+  });
+});
+
+describe("the language of a chat", () => {
+  let L: Workspace;
+  beforeAll(async () => {
+    L = await workspace("lang");
+    await configure(L, true);
+  });
+  const languageOf = async (conversationId: string) =>
+    (await state(L, conversationId)).usage.at(-1)!.language;
+
+  it("is chosen from the customer's first clear message and kept when they switch", async () => {
+    const first = await customerSays(L, "Kandy walata delivery kiyada?");
+    await aiReply(deps, ai, first.job, { final: false });
+    expect(await languageOf(first.job.conversationId)).toBe("singlish");
+
+    const next = await customerSays(L, "How much is the delivery to Kandy please?", first.waId);
+    await aiReply(deps, ai, next.job, { final: false });
+    expect(await languageOf(next.job.conversationId)).toBe("singlish");
+  });
+
+  it("a greeting does not decide it: the first real message does", async () => {
+    const hello = await customerSays(L, "Hi");
+    await aiReply(deps, ai, hello.job, { final: false });
+    const real = await customerSays(L, "ඩිලිවරි එකට කීයද?", hello.waId);
+    await aiReply(deps, ai, real.job, { final: false });
+    expect(await languageOf(real.job.conversationId)).toBe("si");
+    const english = await customerSays(L, "Okay, and how long does it take to arrive?", hello.waId);
+    await aiReply(deps, ai, english.job, { final: false });
+    expect(await languageOf(english.job.conversationId)).toBe("si");
   });
 });
 

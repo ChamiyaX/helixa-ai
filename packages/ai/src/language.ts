@@ -72,15 +72,35 @@ export function detectLanguage(text: string): LanguageDetection {
   return { language: "en", confidence: words.length >= 3 ? 0.85 : 0.55 };
 }
 
-/** Pick the reply language: a confident detection, else the previous one, else the workspace default. */
+/**
+ * The language of a chat: that of the first customer message in which a
+ * language can be told with confidence. A greeting such as "hi" does not decide
+ * it; the next message does. Null while nothing decides it yet.
+ */
+export function firstClearLanguage(texts: readonly string[]): Language | null {
+  for (const text of texts) {
+    const d = detectLanguage(text);
+    if (d.language !== "unknown" && d.confidence >= 0.6) return d.language;
+  }
+  return null;
+}
+
+/**
+ * Pick the reply language. A chat keeps the language its customer started in
+ * (`chat`); until that is known: a confident detection, else the previous
+ * one, else the workspace default.
+ */
 export function chooseReplyLanguage(opts: {
   detected: LanguageDetection;
   previous?: Language | null;
+  /** The language of the customer's first clear message in this chat (see firstClearLanguage). */
+  chat?: Language | null;
   fallback: Language;
   mode: "match_customer" | "fixed";
   fixed?: Language | null;
 }): Language {
   if (opts.mode === "fixed" && opts.fixed) return opts.fixed;
+  if (opts.chat) return opts.chat;
   const d = opts.detected;
   if (d.language !== "unknown" && d.confidence >= 0.6) return d.language;
   return opts.previous ?? (d.language !== "unknown" ? d.language : opts.fallback);
