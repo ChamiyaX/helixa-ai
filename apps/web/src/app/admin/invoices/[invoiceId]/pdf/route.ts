@@ -50,7 +50,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ invoice
     paidAt: inv.paid_at,
     paidVerification: inv.paid_verification,
     paymentReference: events?.[0]?.reference ?? null,
-    from: { name: brand.productName, email: brand.supportEmail },
+    from: { name: brand.productName, email: brand.billingEmail },
     to: { name: tenant?.name ?? "Deleted workspace", slug: tenant?.slug ?? "-" },
   });
 

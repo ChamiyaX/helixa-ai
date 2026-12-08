@@ -116,6 +116,8 @@ export type NotificationPrefs = {
   conversationSummary: boolean;
   lastCustomerMessage: boolean;
   urgent: boolean;
+  newOrders: boolean;
+  orderStatus: boolean;
 };
 
 function Toggle({
@@ -184,17 +186,17 @@ export function NotificationPrefsForm({ slug, prefs }: { slug: string; prefs: No
         />
         <Toggle
           id="ntf-orders"
+          name="newOrders"
           label="A new order is placed"
-          hint="Not available yet: Helixa AI does not manage orders."
-          checked={false}
-          disabled
+          hint="Sent with the items, total and delivery details of the order."
+          checked={prefs.newOrders}
         />
         <Toggle
           id="ntf-order-status"
+          name="orderStatus"
           label="An order's status changes"
-          hint="Not available yet: Helixa AI does not manage orders."
-          checked={false}
-          disabled
+          hint="Confirmed, shipped, delivered or cancelled."
+          checked={prefs.orderStatus}
         />
       </fieldset>
       <fieldset className="space-y-3">

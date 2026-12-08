@@ -146,6 +146,12 @@ export async function saveNotificationSettingsAction(
     p_urgent: on("urgent"),
   });
   if (error) return { ok: false, error: safeErrorMessage(error.code) };
+  const orders = await supabase.rpc("save_owner_order_notification_settings", {
+    p_tenant: auth.ctx.tenant.id,
+    p_new_orders: on("newOrders"),
+    p_status_changes: on("orderStatus"),
+  });
+  if (orders.error) return { ok: false, error: safeErrorMessage(orders.error.code) };
   done(auth.ctx.tenant.slug);
   return {
     ok: true,

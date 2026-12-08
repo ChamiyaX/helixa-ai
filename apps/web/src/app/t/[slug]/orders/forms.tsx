@@ -1,0 +1,524 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import {
+  formatMoney,
+  ORDER_STATUS_LABELS,
+  PAYMENT_METHOD_LABELS,
+  type OrderStatus,
+} from "@helixa/core/commerce";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Select } from "@/components/ui/form-controls";
+import { fieldError, FormMessage, SubmitButton, submitKeepingValues } from "@/components/shared";
+import {
+  createOrderAction,
+  deleteDeliveryZoneAction,
+  recordPaymentAction,
+  saveDeliveryZoneAction,
+  setAssistantOrdersAction,
+  setOrderStatusAction,
+} from "./actions";
+
+const checkboxClass = "size-4 accent-[var(--color-primary)]";
+
+/** Something that can be put on an order: a product, or one option of it. */
+export type Sellable = {
+  key: string;
+  productId: string;
+  variantId: string | null;
+  label: string;
+  price: number;
+  /** null when stock is not tracked. */
+  available: number | null;
+};
+export type ZoneOption = {
+  id: string;
+  name: string;
+  method: string;
+  fee: number;
+  free_over: number | null;
+  is_default: boolean;
+};
+
+type Line = { key: string; quantity: number };
+
+export function NewOrderForm({
+  slug,
+  currency,
+  sellables,
+  zones,
+  idempotencyKey,
+}: {
+  slug: string;
+  currency: string;
+  sellables: Sellable[];
+  zones: ZoneOption[];
+  idempotencyKey: string;
+}) {
+  const [state, action, pending] = useActionState(createOrderAction, null);
+  const [lines, setLines] = useState<Line[]>([{ key: "", quantity: 1 }]);
+  const [zoneId, setZoneId] = useState(zones.find((z) => z.is_default)?.id ?? "");
+  const [discount, setDiscount] = useState("");
+  const byKey = new Map(sellables.map((s) => [s.key, s]));
+  const chosen = lines.filter((l) => byKey.has(l.key));
+  const zone = zones.find((z) => z.id === zoneId) ?? null;
+  // An estimate for the person typing; the saved order uses the database's own figures.
+  const subtotal = chosen.reduce((n, l) => n + byKey.get(l.key)!.price * l.quantity, 0);
+  const discountValue = Math.max(0, Number(discount) || 0);
+  const fee = zone
+    ? zone.free_over !== null && subtotal - discountValue >= zone.free_over
+      ? 0
+      : zone.fee
+    : 0;
+  const items = chosen.map((l) => ({
+    product_id: byKey.get(l.key)!.productId,
+    variant_id: byKey.get(l.key)!.variantId,
+    quantity: l.quantity,
+  }));
+  const update = (i: number, patch: Partial<Line>) =>
+    setLines((prev) => prev.map((l, n) => (n === i ? { ...l, ...patch } : l)));
+
+  return (
+    <form onSubmit={submitKeepingValues(action)} className="space-y-6" data-testid="order-form">
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
+      <input type="hidden" name="items" value={JSON.stringify(items)} />
+
+      <fieldset className="space-y-3">
+        <legend className="text-sm font-semibold">Items</legend>
+        {lines.map((l, i) => {
+          const s = byKey.get(l.key);
+          const short = s && s.available !== null && l.quantity > s.available;
+          return (
+            <div key={i} className="flex flex-wrap items-center gap-2" data-testid="order-line">
+              <Select
+                aria-label={`Item ${i + 1}`}
+                value={l.key}
+                onChange={(e) => update(i, { key: e.target.value })}
+                className="w-full sm:w-96"
+              >
+                <option value="">Choose a product…</option>
+                {sellables.map((o) => (
+                  <option
+                    key={o.key}
+                    value={o.key}
+                    disabled={o.available !== null && o.available <= 0}
+                  >
+                    {o.label} · {formatMoney(o.price, currency)}
+                    {o.available === null ? "" : ` · ${Math.max(o.available, 0)} available`}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                aria-label={`Quantity ${i + 1}`}
+                type="number"
+                min={1}
+                max={999}
+                value={l.quantity}
+                onChange={(e) =>
+                  update(i, {
+                    quantity: Math.min(999, Math.max(1, Math.trunc(Number(e.target.value)) || 1)),
+                  })
+                }
+                className="w-24"
+              />
+              {lines.length > 1 ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setLines((prev) => prev.filter((_, n) => n !== i))}
+                >
+                  Remove
+                </Button>
+              ) : null}
+              {short ? (
+                <span className="text-xs text-destructive" role="alert">
+                  Only {Math.max(s.available ?? 0, 0)} available.
+                </span>
+              ) : null}
+            </div>
+          );
+        })}
+        {lines.length < 50 ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setLines((prev) => [...prev, { key: "", quantity: 1 }])}
+          >
+            Add another item
+          </Button>
+        ) : null}
+        {fieldError(state, "items") ? (
+          <p className="text-xs text-destructive" role="alert">
+            {fieldError(state, "items")![0]}
+          </p>
+        ) : null}
+      </fieldset>
+
+      <fieldset className="grid gap-4 sm:grid-cols-2">
+        <legend className="mb-3 text-sm font-semibold">Customer</legend>
+        <Field id="customerName" label="Name" error={fieldError(state, "customerName")}>
+          <Input id="customerName" name="customerName" maxLength={120} required />
+        </Field>
+        <Field
+          id="phone"
+          label="Phone"
+          hint="Orders with the same number are kept under one customer."
+          error={fieldError(state, "phone")}
+        >
+          <Input
+            id="phone"
+            name="phone"
+            inputMode="tel"
+            placeholder="077 123 4567"
+            maxLength={32}
+          />
+        </Field>
+      </fieldset>
+
+      <fieldset className="grid gap-4 sm:grid-cols-2">
+        <legend className="mb-3 text-sm font-semibold">Delivery</legend>
+        {zones.length ? (
+          <Field id="zoneId" label="Delivery area">
+            <Select
+              id="zoneId"
+              name="zoneId"
+              value={zoneId}
+              onChange={(e) => setZoneId(e.target.value)}
+            >
+              {zones.some((z) => z.is_default) ? null : <option value="">Choose…</option>}
+              {zones.map((z) => (
+                <option key={z.id} value={z.id}>
+                  {z.name} · {z.method === "pickup" ? "pickup" : formatMoney(z.fee, currency)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : (
+          <p className="text-sm text-muted-foreground sm:col-span-2">
+            No delivery areas are set up, so no delivery fee is added.
+          </p>
+        )}
+        <Field id="line1" label="Address">
+          <Input id="line1" name="line1" maxLength={200} />
+        </Field>
+        <Field id="line2" label="Address line 2">
+          <Input id="line2" name="line2" maxLength={200} />
+        </Field>
+        <Field id="city" label="City">
+          <Input id="city" name="city" maxLength={100} />
+        </Field>
+        <Field id="instructions" label="Delivery instructions">
+          <Input id="instructions" name="instructions" maxLength={300} />
+        </Field>
+        <Field id="note" label="Note from the customer">
+          <Input id="note" name="note" maxLength={500} />
+        </Field>
+      </fieldset>
+
+      <fieldset className="grid gap-4 sm:grid-cols-2">
+        <legend className="mb-3 text-sm font-semibold">Payment</legend>
+        <Field id="discount" label={`Discount (${currency})`} error={fieldError(state, "discount")}>
+          <Input
+            id="discount"
+            name="discount"
+            inputMode="decimal"
+            value={discount}
+            onChange={(e) => setDiscount(e.target.value)}
+            placeholder="0.00"
+          />
+        </Field>
+        <div className="space-y-1.5 text-sm">
+          <p className="font-medium">Payment method</p>
+          <p className="text-muted-foreground">Cash on delivery.</p>
+        </div>
+      </fieldset>
+
+      <dl className="max-w-sm space-y-1 text-sm" data-testid="order-estimate">
+        <Row label="Subtotal" value={formatMoney(subtotal, currency)} />
+        {discountValue > 0 ? (
+          <Row label="Discount" value={`− ${formatMoney(discountValue, currency)}`} />
+        ) : null}
+        <Row label="Delivery" value={formatMoney(fee, currency)} />
+        <Row
+          label="Estimated total"
+          value={formatMoney(Math.max(subtotal - discountValue, 0) + fee, currency)}
+          bold
+        />
+      </dl>
+
+      <FormMessage state={state} />
+      <SubmitButton disabled={pending || items.length === 0} aria-busy={pending}>
+        {pending ? "Creating…" : "Create order"}
+      </SubmitButton>
+    </form>
+  );
+}
+
+function Row({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
+  return (
+    <div
+      className={`flex justify-between gap-4 ${bold ? "border-t border-border pt-1 font-semibold" : ""}`}
+    >
+      <dt className={bold ? "" : "text-muted-foreground"}>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}
+
+export function OrderStatusForm({
+  slug,
+  orderId,
+  next,
+}: {
+  slug: string;
+  orderId: string;
+  next: readonly OrderStatus[];
+}) {
+  const [state, action] = useActionState(setOrderStatusAction, null);
+  const [status, setStatus] = useState<string>(next[0] ?? "");
+  if (next.length === 0) return null;
+  return (
+    <form action={action} className="space-y-2" data-testid="order-status-form">
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="orderId" value={orderId} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Select
+          name="status"
+          aria-label="New status"
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+          className="w-48"
+        >
+          {next.map((s) => (
+            <option key={s} value={s}>
+              {s === "cancelled"
+                ? "Cancel the order"
+                : `Mark as ${ORDER_STATUS_LABELS[s].toLowerCase()}`}
+            </option>
+          ))}
+        </Select>
+        {status === "cancelled" ? (
+          <Input
+            name="reason"
+            placeholder="Reason"
+            aria-label="Reason"
+            maxLength={300}
+            required
+            className="w-64"
+          />
+        ) : null}
+        <SubmitButton variant={status === "cancelled" ? "destructive" : "default"} pendingText="…">
+          Update
+        </SubmitButton>
+      </div>
+      {state ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+export function PaymentForm({
+  slug,
+  orderId,
+  balance,
+  currency,
+}: {
+  slug: string;
+  orderId: string;
+  balance: number;
+  currency: string;
+}) {
+  const [state, action] = useActionState(recordPaymentAction, null);
+  return (
+    <form action={action} className="space-y-2" data-testid="payment-form">
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="orderId" value={orderId} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          name="amount"
+          inputMode="decimal"
+          defaultValue={balance.toFixed(2)}
+          aria-label={`Amount received (${currency})`}
+          className="w-36"
+          required
+        />
+        <Select name="method" defaultValue="cod" aria-label="How it was paid" className="w-44">
+          {(["cod", "bank_transfer", "other"] as const).map((m) => (
+            <option key={m} value={m}>
+              {PAYMENT_METHOD_LABELS[m]}
+            </option>
+          ))}
+        </Select>
+        <Input
+          name="note"
+          placeholder="Note (optional)"
+          aria-label="Note"
+          maxLength={300}
+          className="w-56"
+        />
+        <SubmitButton variant="outline" pendingText="…">
+          Record payment
+        </SubmitButton>
+      </div>
+      {state ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+export type ZoneValues = {
+  id: string;
+  name: string;
+  method: string;
+  fee: number;
+  free_over: number | null;
+  eta_text: string | null;
+  active: boolean;
+  is_default: boolean;
+};
+
+export function DeliveryZoneForm({
+  slug,
+  currency,
+  zone,
+}: {
+  slug: string;
+  currency: string;
+  zone?: ZoneValues;
+}) {
+  const [state, action] = useActionState(saveDeliveryZoneAction, null);
+  const [removed, remove] = useActionState(deleteDeliveryZoneAction, null);
+  const k = zone?.id ?? "new";
+  return (
+    <div className="space-y-2" data-testid={zone ? "zone-row" : "zone-add"}>
+      <form action={action} className="flex flex-wrap items-end gap-2">
+        <input type="hidden" name="slug" value={slug} />
+        {zone ? <input type="hidden" name="zoneId" value={zone.id} /> : null}
+        <div className="w-44">
+          <Field id={`zname-${k}`} label="Area">
+            <Input
+              id={`zname-${k}`}
+              name="name"
+              defaultValue={zone?.name}
+              placeholder="e.g. Colombo"
+              maxLength={80}
+              required
+            />
+          </Field>
+        </div>
+        <div className="w-40">
+          <Field id={`zmethod-${k}`} label="Type">
+            <Select
+              id={`zmethod-${k}`}
+              name="method"
+              defaultValue={zone?.method ?? "home_delivery"}
+            >
+              <option value="home_delivery">Home delivery</option>
+              <option value="pickup">Pickup</option>
+            </Select>
+          </Field>
+        </div>
+        <div className="w-28">
+          <Field id={`zfee-${k}`} label={`Fee (${currency})`}>
+            <Input
+              id={`zfee-${k}`}
+              name="fee"
+              inputMode="decimal"
+              defaultValue={zone?.fee ?? ""}
+              placeholder="0"
+            />
+          </Field>
+        </div>
+        <div className="w-32">
+          <Field id={`zfree-${k}`} label="Free over">
+            <Input
+              id={`zfree-${k}`}
+              name="freeOver"
+              inputMode="decimal"
+              defaultValue={zone?.free_over ?? ""}
+              placeholder="Never"
+            />
+          </Field>
+        </div>
+        <div className="w-32">
+          <Field id={`zeta-${k}`} label="Usually takes">
+            <Input
+              id={`zeta-${k}`}
+              name="etaText"
+              defaultValue={zone?.eta_text ?? ""}
+              placeholder="1-2 days"
+              maxLength={80}
+            />
+          </Field>
+        </div>
+        <label className="flex h-10 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="isDefault"
+            defaultChecked={zone?.is_default ?? false}
+            className={checkboxClass}
+          />
+          Default
+        </label>
+        {zone ? (
+          <label className="flex h-10 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              name="active"
+              defaultChecked={zone.active}
+              className={checkboxClass}
+            />
+            Active
+          </label>
+        ) : null}
+        <SubmitButton variant="outline" pendingText="…">
+          {zone ? "Save" : "Add area"}
+        </SubmitButton>
+      </form>
+      {zone ? (
+        <form action={remove}>
+          <input type="hidden" name="slug" value={slug} />
+          <input type="hidden" name="zoneId" value={zone.id} />
+          <SubmitButton
+            variant="link"
+            size="sm"
+            pendingText="…"
+            className="h-auto px-0 text-destructive"
+          >
+            Remove {zone.name}
+          </SubmitButton>
+        </form>
+      ) : null}
+      {state ? <FormMessage state={state} /> : null}
+      {removed && !removed.ok ? <FormMessage state={removed} /> : null}
+    </div>
+  );
+}
+
+export function AssistantOrdersForm({ slug, enabled }: { slug: string; enabled: boolean }) {
+  const [state, action] = useActionState(setAssistantOrdersAction, null);
+  return (
+    <form action={action} className="space-y-3" data-testid="assistant-orders-form">
+      <input type="hidden" name="slug" value={slug} />
+      <label className="flex items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          name="enabled"
+          defaultChecked={enabled}
+          className={`mt-0.5 ${checkboxClass}`}
+        />
+        <span>
+          <span className="font-medium">Let the assistant take orders on WhatsApp</span>
+          <span className="mt-0.5 block text-muted-foreground">
+            It offers only your active products at their current prices and stock. The customer
+            always gets a summary with the total and must confirm before an order is created.
+            Payment is cash on delivery.
+          </span>
+        </span>
+      </label>
+      <SubmitButton variant="outline" pendingText="Saving…">
+        Save
+      </SubmitButton>
+      {state ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}

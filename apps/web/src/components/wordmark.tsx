@@ -17,7 +17,7 @@ export function Wordmark({ href = "/", className }: { href?: string; className?:
         <Image
           src={brand.logoPath}
           alt=""
-          width={44}
+          width={56}
           height={32}
           priority
           className="h-8 w-auto"

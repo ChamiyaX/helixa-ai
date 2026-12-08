@@ -15,7 +15,12 @@ export const brand = {
   /** Path to the logo in apps/web/public, or null to use the text wordmark. */
   logoPath: "/brand/logo.png" as string | null,
   faviconPath: "/icon.png",
-  supportEmail: process.env.SUPPORT_EMAIL ?? "",
+  /** Help with the product, account and privacy requests. SUPPORT_EMAIL overrides it. */
+  supportEmail: process.env.SUPPORT_EMAIL || "support@helacode.lk",
+  /** Plans, invoices and payments. BILLING_EMAIL overrides it. */
+  billingEmail: process.env.BILLING_EMAIL || "billing@helacode.lk",
+  /** General and sales enquiries (public pages). */
+  contactEmail: "info@helacode.lk",
   legal: {
     privacyUrl: "/legal/privacy",
     termsUrl: "/legal/terms",

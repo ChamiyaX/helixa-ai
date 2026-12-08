@@ -10,7 +10,8 @@
     "./errors": "./src/errors.ts",
     "./hours": "./src/hours.ts",
     "./automation": "./src/automation.ts",
-    "./notifications": "./src/notifications.ts"
+    "./notifications": "./src/notifications.ts",
+    "./commerce": "./src/commerce.ts"
   },
   "scripts": {
     "lint": "eslint .",

@@ -1,14 +1,8 @@
 import { brand } from "@helixa/config/brand";
 
-/** How to reach us: the support email when configured, otherwise the developer's site. */
+/** How to reach us about the product, an account or a privacy request. */
 export function LegalContact() {
-  return brand.supportEmail ? (
-    <a href={`mailto:${brand.supportEmail}`}>{brand.supportEmail}</a>
-  ) : (
-    <a href="https://helacode.lk" rel="noopener">
-      helacode.lk
-    </a>
-  );
+  return <a href={`mailto:${brand.supportEmail}`}>{brand.supportEmail}</a>;
 }
 
 export const LEGAL_UPDATED = "6 December 2026";

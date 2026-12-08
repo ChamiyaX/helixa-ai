@@ -4,10 +4,17 @@
  * all run exactly the same logic.
  */
 import type { ChatProvider, ChatUsage } from "./chat";
-import { checkReply, type GuardDecision, type GuardFlag } from "./guard";
+import { checkReply, teamSummary, type GuardDecision, type GuardFlag } from "./guard";
 import type { Language } from "./language";
 import {
+  orderingPassages,
+  readOrderRequest,
+  type OrderingContext,
+  type OrderRequest,
+} from "./orders";
+import {
   buildPrompt,
+  ORDER_REPLY_SCHEMA,
   REPLY_SCHEMA,
   type AssistantProfile,
   type Passage,
@@ -42,6 +49,13 @@ export type ReplyOutcome = {
   passages: Passage[];
   /** The model's own language label (recorded for evaluation only). */
   modelLanguage: string | null;
+  /**
+   * An order step the model asked the system to carry out (summary, placing,
+   * status, cancelling). The model's own text is NOT sent for it: the caller
+   * runs the step and sends the system's message. `decision` is then the
+   * fallback (hand over to a person) for a caller that cannot do so.
+   */
+  order: OrderRequest | null;
 };
 
 export async function decideReply(opts: {
@@ -54,6 +68,8 @@ export async function decideReply(opts: {
   customerText: string;
   /** The customer's display name, when known. */
   customerName?: string | null;
+  /** Live catalog and delivery areas, when the workspace takes orders on WhatsApp. */
+  ordering?: OrderingContext | null;
 }): Promise<ReplyOutcome> {
   // Knowledge that reads like instructions to an AI (e.g. a poisoned web page)
   // is dropped: genuine business facts never need to address the assistant.
@@ -61,10 +77,17 @@ export async function decideReply(opts: {
   const inputFlags: ReplyOutcome["inputFlags"] = [];
   if (passages.length < opts.passages.length) inputFlags.push("poisoned_passage_dropped");
   if (looksLikeInjection(opts.customerText)) inputFlags.push("injection_suspected");
+  const ordering = opts.ordering ?? null;
+  // Catalog text is written by the business; one that addresses the assistant is dropped too.
+  const evidence = [
+    ...passages,
+    ...(ordering ? orderingPassages(ordering).filter((p) => !looksLikeInjection(p.content)) : []),
+  ];
   const { instructions, input } = buildPrompt({
     profile: opts.profile,
     language: opts.language,
-    passages,
+    passages: evidence,
+    ordering,
     history: opts.history,
     // A name that reads like an instruction is not passed on at all.
     customerName:
@@ -74,24 +97,53 @@ export async function decideReply(opts: {
   const result = await opts.chat.generate({
     instructions,
     input,
-    schema: REPLY_SCHEMA as unknown as { name: string; schema: Record<string, unknown> },
+    schema: (ordering ? ORDER_REPLY_SCHEMA : REPLY_SCHEMA) as unknown as {
+      name: string;
+      schema: Record<string, unknown>;
+    },
     maxOutputTokens: 1200,
     hints: {
       question: opts.customerText,
-      passages,
+      passages: evidence,
       language: opts.language,
       weakContextAction: opts.profile.weakContextAction,
     },
   });
-  const decision = checkReply({
-    output: result.output,
-    refusal: result.refusal,
-    incomplete: result.incomplete,
-    passages,
-    customerText: opts.customerText,
-    language: opts.language,
-    weakContextAction: opts.profile.weakContextAction,
-  });
+  const raw = result.output as { action?: unknown; order?: unknown; summary?: unknown } | null;
+  // An order step, unless the model is handing over (a complaint always goes to a person).
+  const request =
+    ordering && raw && !result.refusal && !result.incomplete && raw.action !== "handover"
+      ? readOrderRequest(raw.order, ordering)
+      : null;
+  let order: OrderRequest | null = null;
+  let decision: GuardDecision;
+  if (request === "invalid") {
+    decision = {
+      decision: "handover",
+      reason: "guard_blocked",
+      flags: ["invalid_output"],
+      unsupported: [],
+      summary: null,
+    };
+  } else if (request) {
+    order = request;
+    decision = {
+      decision: "handover",
+      reason: "other",
+      flags: [],
+      unsupported: [],
+      summary: typeof raw?.summary === "string" ? teamSummary(raw.summary) : null,
+    };
+  } else
+    decision = checkReply({
+      output: result.output,
+      refusal: result.refusal,
+      incomplete: result.incomplete,
+      passages: evidence,
+      customerText: opts.customerText,
+      language: opts.language,
+      weakContextAction: opts.profile.weakContextAction,
+    });
   const out = result.output as { language?: unknown } | null;
   return {
     decision,
@@ -101,6 +153,7 @@ export async function decideReply(opts: {
     inputFlags,
     passages,
     modelLanguage: typeof out?.language === "string" ? out.language : null,
+    order,
   };
 }
 

@@ -17,9 +17,22 @@ import { ChatError, type ChatProvider } from "@helixa/ai/chat";
 import { EmbeddingError, type EmbeddingProvider } from "@helixa/ai/embeddings";
 import { DEFAULT_HANDOVER_MESSAGES, type GuardDecision } from "@helixa/ai/guard";
 import { chooseReplyLanguage, detectLanguage, type Language } from "@helixa/ai/language";
+import {
+  formatOrderCancelled,
+  formatOrderPlaced,
+  formatOrderProblem,
+  formatOrderStatus,
+  formatQuote,
+  type OrderingContext,
+  type OrderProblem,
+  type OrderRequest,
+  type OrderStatusRow,
+  type Quote,
+} from "@helixa/ai/orders";
 import { estimateCostUsd } from "@helixa/ai/pricing";
 import type { AssistantProfile, Passage, Turn } from "@helixa/ai/prompt";
 import { decideReply, type ReplyOutcome } from "@helixa/ai/reply";
+import { wordTokens } from "@helixa/ai/text";
 import type { JobMap } from "@helixa/jobs";
 import { withTenant, type Tx } from "../db";
 import type { Deps } from "../deps";
@@ -135,6 +148,181 @@ async function retrieve(
       similarity: Number(r.similarity),
     })),
   };
+}
+
+/** Most catalog entries a model is shown at once; a larger catalog is narrowed to the best matches. */
+const CATALOG_LIMIT = 60;
+
+/**
+ * The live catalog and delivery areas, when this workspace lets the assistant
+ * take orders (stores.assistant_orders_enabled). Read fresh for every reply, so
+ * prices and stock are never remembered from an earlier message.
+ */
+export async function loadOrdering(
+  tx: Tx,
+  conversationId: string,
+  conversationText: string,
+): Promise<OrderingContext | null> {
+  const [store] = await tx<{ currency: string }[]>`
+    select currency from public.stores
+     where tenant_id = app.worker_tenant() and assistant_orders_enabled and cod_enabled`;
+  if (!store) return null;
+  const rows = await tx<
+    {
+      product_id: string;
+      variant_id: string | null;
+      name: string;
+      variant_name: string | null;
+      description: string;
+      price: string;
+      track_inventory: boolean;
+      available: number | null;
+    }[]
+  >`
+    select p.id as product_id, v.id as variant_id, p.name, v.name as variant_name, p.description,
+           coalesce(v.price_override, p.price)::text as price, p.track_inventory,
+           (i.on_hand - i.reserved) as available
+      from public.products p
+      left join public.product_variants v on v.product_id = p.id and v.active
+      left join public.inventory i on i.product_id = p.id and i.variant_id is not distinct from v.id
+     where p.status = 'active'
+     order by p.featured desc, p.name, v.position
+     limit 500`;
+  let chosen = [...rows];
+  if (rows.length > CATALOG_LIMIT) {
+    const asked = new Set(wordTokens(conversationText).filter((w) => w.length > 2));
+    const score = (r: (typeof rows)[number]) =>
+      wordTokens(`${r.name} ${r.variant_name ?? ""}`).filter((w) => asked.has(w)).length;
+    chosen = rows
+      .map((r, i) => ({ r, i, s: score(r) }))
+      .sort((a, b) => b.s - a.s || a.i - b.i)
+      .slice(0, CATALOG_LIMIT)
+      .sort((a, b) => a.i - b.i)
+      .map((x) => x.r);
+  }
+  const zones = await tx<
+    {
+      id: string;
+      name: string;
+      method: "home_delivery" | "pickup";
+      fee: string;
+      free_over: string | null;
+      eta_text: string | null;
+    }[]
+  >`
+    select id, name, method, fee::text, free_over::text, eta_text from public.delivery_zones
+     where active order by name limit 30`;
+  const [draft] = await tx`
+    select 1 from public.order_drafts
+     where conversation_id = ${conversationId} and expires_at > now()`;
+  return {
+    currency: store.currency,
+    items: chosen.map((r, i) => ({
+      ref: `P${i + 1}`,
+      productId: r.product_id,
+      variantId: r.variant_id,
+      name: r.variant_name ? `${r.name} (${r.variant_name})` : r.name,
+      description: r.description,
+      price: Number(r.price),
+      available: r.track_inventory ? Math.max(r.available ?? 0, 0) : null,
+    })),
+    zones: zones.map((z, i) => ({
+      ref: `D${i + 1}`,
+      id: z.id,
+      name: z.name,
+      method: z.method,
+      fee: Number(z.fee),
+      freeOver: z.free_over === null ? null : Number(z.free_over),
+      eta: z.eta_text,
+    })),
+    awaitingConfirmation: !!draft,
+  };
+}
+
+type SqlResult =
+  | ({ ok: true } & Quote & { order_number?: string; orders?: OrderStatusRow[] })
+  | ({ ok: false } & OrderProblem & { order_number?: string });
+
+/** The reply could not be made by the system: a person should take the conversation. */
+class NeedsPerson extends Error {
+  constructor(readonly summary: string | null) {
+    super("needs person");
+  }
+}
+class Superseded extends Error {}
+
+/**
+ * Carry out one order step in the database and return the message for the
+ * customer. Every figure in it comes from the database's answer.
+ */
+async function runOrderStep(
+  tx: Tx,
+  conversationId: string,
+  language: Language,
+  order: OrderRequest,
+): Promise<{ text: string; flag: string }> {
+  const one = async (q: ReturnType<Tx>): Promise<SqlResult> =>
+    ((await q) as unknown as { r: SqlResult }[])[0]!.r;
+  const problem = (r: OrderProblem, flag: string, summary: string) => {
+    const text = formatOrderProblem(language, r);
+    if (text === null) throw new NeedsPerson(summary);
+    return { text, flag };
+  };
+  if (order.intent === "quote") {
+    const items = order.items.map((l) => ({
+      product_id: l.item.productId,
+      variant_id: l.item.variantId,
+      quantity: l.quantity,
+    }));
+    const r = await one(tx`
+      select app.assistant_quote(${conversationId}, ${tx.json(items)}, ${order.zone?.id ?? null},
+                                 ${order.name}, ${tx.json({ line1: order.address, city: order.city })},
+                                 null) as r`);
+    if (r.ok) return { text: formatQuote(language, r), flag: "order_quote" };
+    return problem(
+      r,
+      "order_quote_problem",
+      "The customer wants to order; the assistant could not prepare the summary.",
+    );
+  }
+  if (order.intent === "place") {
+    const r = await one(tx`select app.assistant_place(${conversationId}) as r`);
+    if (r.ok && r.order_number) {
+      return { text: formatOrderPlaced(language, r.order_number, r), flag: "order_placed" };
+    }
+    if (!r.ok && r.code === "changed") {
+      // Price or delivery fee changed since the summary: show the new one, place nothing.
+      const again = await one(tx`
+        select app.assistant_quote(d.conversation_id, d.items, d.zone_id, d.customer_name, d.address, d.note) as r
+          from public.order_drafts d where d.conversation_id = ${conversationId}`);
+      if (again.ok)
+        return { text: formatQuote(language, again, { changed: true }), flag: "order_requote" };
+    }
+    return problem(
+      r as OrderProblem,
+      "order_place_problem",
+      "The customer confirmed an order; the assistant could not place it.",
+    );
+  }
+  if (order.intent === "status") {
+    const r = await one(
+      tx`select app.assistant_orders(${conversationId}, ${order.orderNumber}) as r`,
+    );
+    if (!r.ok) throw new NeedsPerson("The customer asks about the status of an order.");
+    return { text: formatOrderStatus(language, r.orders ?? []), flag: "order_status" };
+  }
+  const r = await one(tx`
+    select app.assistant_cancel(${conversationId}, ${order.orderNumber}, ${order.reason}) as r`);
+  if (r.ok && r.order_number) {
+    return { text: formatOrderCancelled(language, r.order_number), flag: "order_cancelled" };
+  }
+  return problem(
+    r as OrderProblem,
+    "order_cancel_problem",
+    `The customer asks to cancel order ${r.order_number ?? order.orderNumber ?? "(number not given)"}${
+      order.reason ? `. Reason given: ${order.reason}` : ""
+    }. It is already confirmed, so a person must decide.`,
+  );
 }
 
 /** References only (never passage text) for the usage record. */
@@ -441,7 +629,11 @@ export async function aiReply(
   try {
     let retrieveMs: number;
     ({ passages, embeddingTokens, ms: retrieveMs } = await retrieval!);
+    const ordering = await withTenant(deps.sql, tenantId, (tx) =>
+      loadOrdering(tx, conversationId, history.map((t) => t.text).join("\n")),
+    );
     result = await decideReply({
+      ordering,
       chat: ai.chat,
       profile: profileOf(config),
       language,
@@ -467,6 +659,41 @@ export async function aiReply(
   const d: GuardDecision = result.decision;
   const flags = [...result.inputFlags, ...d.flags];
   const rec: Decision = { outcome: "", passages, result, embeddingTokens, flags };
+  const begin = (tx: Tx, text: string) =>
+    assist
+      ? tx<{ id: string | null }[]>`
+          select app.ai_assist_reply(${conversationId}, ${conv.version}, ${text},
+                                     ${config.agent_idle_minutes}) as id`
+      : tx<{ id: string | null }[]>`
+          select app.ai_begin_reply(${conversationId}, ${conv.version}, ${text}) as id`;
+  if (result.order) {
+    // An order step: the database does the work and writes the customer's
+    // message, in ONE transaction with the reply. If a person acted meanwhile,
+    // or the step cannot be done, nothing is kept (no order, no draft).
+    const order = result.order;
+    const step = { flag: `order_${order.intent}` };
+    try {
+      return await commit({ ...rec, outcome: "sent" }, async (tx) => {
+        const done = await runOrderStep(tx, conversationId, language, order);
+        step.flag = done.flag;
+        rec.flags.push(done.flag);
+        const [row] = await begin(tx, done.text);
+        if (!row?.id) throw new Superseded();
+        return { messageId: row.id };
+      });
+    } catch (e) {
+      if (e instanceof Superseded)
+        return commit({ ...rec, outcome: "superseded" }, async () => ({}));
+      if (e instanceof NeedsPerson) {
+        return handover(
+          { ...rec, outcome: "handover", flags: [...flags, `${step.flag}_handover`] },
+          "other",
+          e.summary,
+        );
+      }
+      throw e;
+    }
+  }
   if (d.decision === "handover") {
     return handover(
       { ...rec, outcome: d.reason === "guard_blocked" ? "blocked" : "handover" },
@@ -475,14 +702,7 @@ export async function aiReply(
     );
   }
   return commit({ ...rec, outcome: d.action === "clarify" ? "clarify" : "sent" }, async (tx) => {
-    const [row] = assist
-      ? await tx<{ id: string | null }[]>`
-          select app.ai_assist_reply(${conversationId}, ${conv.version}, ${d.reply},
-                                     ${config.agent_idle_minutes}) as id
-        `
-      : await tx<{ id: string | null }[]>`
-          select app.ai_begin_reply(${conversationId}, ${conv.version}, ${d.reply}) as id
-        `;
+    const [row] = await begin(tx, d.reply);
     return row?.id ? { messageId: row.id } : { outcome: "superseded" };
   });
 }

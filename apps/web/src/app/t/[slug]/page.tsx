@@ -22,22 +22,22 @@ const STEPS: {
   {
     step: "whatsapp_connected",
     label: "Connect WhatsApp",
-    description: "Link your existing WhatsApp Business App number (available in a later release).",
+    description: "Link your existing WhatsApp Business App number.",
   },
   {
     step: "assistant_configured",
     label: "Configure your assistant",
-    description: "Set its name, tone, languages and business hours (available in a later release).",
+    description: "Set its name, tone, languages and business hours.",
   },
   {
     step: "knowledge_added",
     label: "Add knowledge",
-    description: "Upload FAQs, documents or your website (available in a later release).",
+    description: "Upload FAQs, documents or your website.",
   },
   {
     step: "test_conversation",
     label: "Run a test conversation",
-    description: "Check answers before going live (available in a later release).",
+    description: "Check answers before going live.",
   },
 ];
 

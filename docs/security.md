@@ -226,3 +226,21 @@ See `docs/runbooks/incident-response.md` (alert playbook, security containment, 
 - **Privacy:** the number is stored like customer numbers (plain, RLS-protected), shown masked (`+94 •••• •567`) in the dashboard, and never written to logs or the audit log. Logs carry IDs and error codes only.
 - **WhatsApp limits:** messages count against the link's existing per-minute and per-day caps, plus 30 notifications per workspace per hour. Nothing is delayed or disguised to look human, and nothing is retried after WhatsApp ends a link. This feature uses the same unofficial WhatsApp Web link as §8j and carries the same risk: WhatsApp may limit or ban a number. It adds no protection against that.
 - **Failure:** a notification problem never blocks customer messages, AI replies or the handover (database trigger in an exception block; best-effort enqueue; separate service).
+
+## Order management (part 1)
+- Tenant isolation: every commerce table has RLS and composite `(tenant_id, id)` foreign keys; every RPC takes the tenant and checks the caller's role in it; lookups inside functions are always `where tenant_id = p_tenant`. Covered by pgTAP and Data API tests with a second workspace.
+- No client-supplied money: prices, delivery fees, totals and payment state are computed or recorded server-side only.
+- `cost_price` is visible to workspace members only. The public store is not built; when it is, it must read through a function that never returns `cost_price`, internal notes or customer data.
+- `product-images` is a public bucket by design. Do not put anything private in it. Uploads are limited to owners/admins of the workspace in the path, 5 MB, JPEG/PNG/WebP.
+- Online payments are disabled at the database level until a provider is integrated; no card data is handled anywhere.
+- Owner notifications for orders include the customer's name, number and address only when the owner enabled "customer details".
+
+
+## Order management (part 2: orders on WhatsApp)
+
+- The model cannot set a price, fee, total, stock level or status. It returns IDs and quantities; the database computes the rest, and the customer-facing text of every order step is produced by the system from the database result.
+- An order needs a stored quote and a later message from the customer. A retried job reuses the same idempotency key.
+- A customer reaches only the orders linked to their own WhatsApp contact; the phone number comes from the contact, not from chat text.
+- The `app.assistant_*` functions are executable only by the worker role and resolve the tenant from the conversation, never from an argument the model controls.
+- Catalog and delivery text goes through the same injection filter as knowledge-base passages.
+- Not verified: behaviour with the real model. The guarantees above do not depend on it, but reply quality does.

@@ -17,6 +17,7 @@
  */
 import {
   formatHandoverNotification,
+  formatOrderNotification,
   formatTestNotification,
   formatVerificationNotification,
   jidForE164,
@@ -64,6 +65,27 @@ type Row = {
 
 type Link = { id: string; status: string };
 type Customer = { name: string | null; wa_id: string | null; last_text: string | null };
+type OrderRow = {
+  id: string;
+  order_number: string;
+  order_status: string;
+  payment_status: string;
+  payment_method: string;
+  currency: string;
+  subtotal: string;
+  discount_total: string;
+  delivery_fee: string;
+  tax_total: string;
+  grand_total: string;
+  customer_snapshot: Record<string, unknown>;
+  delivery_address_snapshot: Record<string, unknown>;
+};
+type OrderItemRow = {
+  product_name_snapshot: string;
+  variant_snapshot: string | null;
+  quantity: number;
+  unit_price: string;
+};
 
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
 
@@ -114,10 +136,26 @@ export async function sendOwnerNotification(
          where c.id = ${r.conversation_id}`;
       customer = c ?? null;
     }
-    return { r, link: link ?? null, customer };
+    const orderId = text(r.payload.order_id);
+    let order: OrderRow | null = null;
+    let items: OrderItemRow[] = [];
+    if (orderId && /^[0-9a-f-]{36}$/i.test(orderId)) {
+      const [o] = await tx<OrderRow[]>`
+        select id, order_number, order_status, payment_status, payment_method, currency,
+               subtotal::text, discount_total::text, delivery_fee::text, tax_total::text,
+               grand_total::text, customer_snapshot, delivery_address_snapshot
+          from public.orders where id = ${orderId}`;
+      order = o ?? null;
+      if (order) {
+        items = await tx<OrderItemRow[]>`
+          select product_name_snapshot, variant_snapshot, quantity, unit_price::text
+            from public.order_items where order_id = ${order.id} order by position limit 31`;
+      }
+    }
+    return { r, link: link ?? null, customer, order, items };
   });
   if (!loaded) return "skipped";
-  const { r, link, customer } = loaded;
+  const { r, link, customer, order, items } = loaded;
   const verification = r.event_type === "verification";
 
   if (r.service_state === "suspended") return fail("SUSPENDED");
@@ -167,8 +205,49 @@ export async function sendOwnerNotification(
       lastMessage: r.notify_last_customer_message ? (customer?.last_text ?? null) : null,
       summary: r.notify_conversation_summary ? text(r.payload.summary) : null,
     });
+  } else if ((r.event_type === "order_created" || r.event_type === "order_status") && order) {
+    // Every figure is read from the order row; nothing is recomputed here.
+    const base = deps.appUrl?.replace(/\/+$/, "");
+    const money = (v: string) => `${order.currency} ${v}`;
+    const nonZero = (v: string) => (Number(v) > 0 ? money(v) : null);
+    const address = [order.delivery_address_snapshot.line1, order.delivery_address_snapshot.line2]
+      .concat(order.delivery_address_snapshot.city)
+      .filter((p): p is string => typeof p === "string" && p.trim() !== "")
+      .join(", ");
+    body = formatOrderNotification({
+      kind: r.event_type === "order_created" ? "created" : "status",
+      businessName: r.business_name,
+      orderId: order.order_number,
+      at,
+      timeZone: zone,
+      link: base ? `${base}/t/${r.slug}/orders/${order.id}` : null,
+      customer: r.notify_customer_details
+        ? {
+            name: text(order.customer_snapshot.name),
+            number: text(order.customer_snapshot.phone),
+          }
+        : null,
+      items: items.map((i) => ({
+        name: i.variant_snapshot
+          ? `${i.product_name_snapshot} (${i.variant_snapshot})`
+          : i.product_name_snapshot,
+        quantity: i.quantity,
+        unitPrice: money(i.unit_price),
+      })),
+      subtotal: money(order.subtotal),
+      discount: nonZero(order.discount_total),
+      deliveryFee: money(order.delivery_fee),
+      tax: nonZero(order.tax_total),
+      total: money(order.grand_total),
+      paymentMethod: order.payment_method === "cod" ? "Cash on delivery" : "Online payment",
+      paymentStatus: order.payment_status.replace(/_/g, " "),
+      deliveryAddress: r.notify_customer_details ? address || null : null,
+      deliveryInstructions: r.notify_customer_details
+        ? text(order.delivery_address_snapshot.instructions)
+        : null,
+      status: order.order_status.replace(/_/g, " "),
+    });
   } else {
-    // Order events have no producer yet (no order management in the product).
     return fail("NO_CONTENT");
   }
 

@@ -151,6 +151,13 @@ export default async function LandingPage() {
             <Link href={brand.legal.termsUrl} className="hover:text-foreground">
               Terms of Service
             </Link>
+            <a
+              href={`mailto:${brand.contactEmail}`}
+              className="hover:text-foreground"
+              data-testid="contact-email"
+            >
+              {brand.contactEmail}
+            </a>
             <a href="https://helacode.lk" rel="noopener" className="hover:text-foreground">
               Developed by helacode.lk
             </a>

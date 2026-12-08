@@ -163,18 +163,10 @@ export default async function BillingPage({
             ) : null}
           </dl>
           <p className="text-sm text-muted-foreground">
-            To change plan or pay, contact Helixa
-            {brand.supportEmail ? (
-              <>
-                {" "}
-                at{" "}
-                <a className="text-accent hover:underline" href={`mailto:${brand.supportEmail}`}>
-                  {brand.supportEmail}
-                </a>
-              </>
-            ) : (
-              " support"
-            )}
+            To change plan or pay, contact Helixa at{" "}
+            <a className="text-accent hover:underline" href={`mailto:${brand.billingEmail}`}>
+              {brand.billingEmail}
+            </a>
             . Online card payments are not available yet.
           </p>
           {canChange && state !== "expired" && state !== "canceled" && state !== "trial_ended" ? (

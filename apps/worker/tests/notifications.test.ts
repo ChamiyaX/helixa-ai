@@ -287,6 +287,80 @@ describe("personal WhatsApp notifications (fake link, real database)", () => {
     expect(rows[0]!.n).toBe(1);
   });
 
+  it("an order notifies the owner with the order's own figures, only if asked for", async () => {
+    sent.length = 0;
+    const nullArg = null as unknown as string;
+    const product = await owner.rpc("save_product", {
+      p_tenant: tenantId,
+      p_product: nullArg,
+      p_data: { name: "Tea *pot*", price: 2500, status: "active", track_inventory: false },
+    });
+    expect(product.error).toBeNull();
+    const place = (key: string) =>
+      owner.rpc("create_manual_order", {
+        p_tenant: tenantId,
+        p_customer: { name: "Sunil", phone: "+94771230000" },
+        p_items: [{ product_id: product.data, variant_id: null, quantity: 2 }],
+        p_zone: nullArg,
+        p_address: { line1: "7 Temple Road", city: "Kandy", instructions: "Ring twice" },
+        p_payment_method: "cod",
+        p_note: "",
+        p_discount: 500,
+        p_idempotency_key: key,
+      });
+
+    // Off by default: an order makes no notification.
+    const quiet = await place(`ntf-order-${stamp}-0`);
+    expect(quiet.error).toBeNull();
+    const none = await admin`
+      select count(*)::int as n from public.owner_notifications
+       where tenant_id = ${tenantId} and event_type like 'order%'`;
+    expect(none[0]!.n).toBe(0);
+
+    const on = await owner.rpc("save_owner_order_notification_settings", {
+      p_tenant: tenantId,
+      p_new_orders: true,
+      p_status_changes: false,
+    });
+    expect(on.error).toBeNull();
+    const created = await place(`ntf-order-${stamp}-1`);
+    expect(created.error).toBeNull();
+    // The same request again: same order, no second notification.
+    expect((await place(`ntf-order-${stamp}-1`)).data).toBe(created.data);
+    const rows = await admin<{ id: string }[]>`
+      select id from public.owner_notifications
+       where tenant_id = ${tenantId} and event_type = 'order_created'`;
+    expect(rows).toHaveLength(1);
+
+    expect(await run(rows[0]!.id)).toBe("sent");
+    expect(sent).toHaveLength(1);
+    const { jid, text } = sent[0]!;
+    expect(jid).toBe(`${PERSONAL.slice(1)}@s.whatsapp.net`);
+    expect(text).toContain("New order");
+    expect(text).toContain("*Order:* ORD-00002");
+    expect(text).toContain("2 × Tea");
+    expect(text).not.toContain("*pot*");
+    expect(text).toContain("*Subtotal:* LKR 5000.00");
+    expect(text).toContain("*Discount:* LKR 500.00");
+    expect(text).toContain("*Total:* LKR 4500.00");
+    expect(text).toContain("*Payment method:* Cash on delivery");
+    expect(text).toContain("*Customer WhatsApp:* +94771230000");
+    expect(text).toContain("*Delivery address:* 7 Temple Road, Kandy");
+    expect(text).toContain(`https://app.example.test/t/${slug}/orders/${created.data}`);
+
+    // Status changes were not asked for.
+    const confirmed = await owner.rpc("set_order_status", {
+      p_tenant: tenantId,
+      p_order: created.data,
+      p_status: "confirmed",
+    });
+    expect(confirmed.error).toBeNull();
+    const status = await admin`
+      select count(*)::int as n from public.owner_notifications
+       where tenant_id = ${tenantId} and event_type = 'order_status'`;
+    expect(status[0]!.n).toBe(0);
+  });
+
   it("respects what the owner chose to include, and marks complaints urgent", async () => {
     const saved = await owner.rpc("save_owner_notification_settings", {
       p_tenant: tenantId,

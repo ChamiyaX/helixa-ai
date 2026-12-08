@@ -29,6 +29,10 @@ export const PERMISSIONS = [
   "conversations.reply",
   "conversations.assign",
   "conversations.resume_ai",
+  /** Products, stock, delivery areas, store settings (mirrors app.commerce_require 'manage'). */
+  "commerce.manage",
+  /** Create and progress orders, record payments (mirrors app.commerce_require 'orders'). */
+  "orders.manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -48,8 +52,15 @@ const MATRIX: Record<TenantRole, readonly Permission[]> = {
     "conversations.reply",
     "conversations.assign",
     "conversations.resume_ai",
+    "orders.manage",
   ],
-  agent: ["tenant.read", "members.read", "conversations.read", "conversations.reply"],
+  agent: [
+    "tenant.read",
+    "members.read",
+    "conversations.read",
+    "conversations.reply",
+    "orders.manage",
+  ],
   viewer: ["tenant.read", "members.read", "conversations.read"],
 };
 

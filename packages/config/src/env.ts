@@ -16,6 +16,7 @@ export const serverEnvSchema = z.object({
   APP_ENV: appEnvSchema.default("development"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   SUPPORT_EMAIL: z.email().optional().or(z.literal("")),
+  BILLING_EMAIL: z.email().optional().or(z.literal("")),
 });
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
 

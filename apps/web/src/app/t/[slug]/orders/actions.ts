@@ -1,0 +1,204 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import {
+  deliveryZoneSchema,
+  manualOrderSchema,
+  ORDER_STATUSES,
+  phoneToE164,
+} from "@helixa/core/commerce";
+import { safeErrorMessage, type ActionResult } from "@helixa/core/errors";
+import { uuidSchema } from "@helixa/core/schemas";
+import { authorizeTenantAction } from "@/lib/auth";
+import { formString, validationFailure } from "@/lib/form";
+import { createClient } from "@/lib/supabase/server";
+
+type State = ActionResult<never> | null;
+const fail = (code: string | undefined): State => ({ ok: false, error: safeErrorMessage(code) });
+const BAD: State = { ok: false, error: "Please check the details." };
+const nullArg = null as unknown as string;
+
+/**
+ * An order entered by staff. Only product IDs and quantities are sent: prices,
+ * the delivery fee and the total are worked out by the database.
+ */
+export async function createOrderAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "orders.manage");
+  if (!auth.ok) return auth;
+  let items: unknown;
+  try {
+    items = JSON.parse(formString(formData, "items") || "[]");
+  } catch {
+    return BAD;
+  }
+  const parsed = manualOrderSchema.safeParse({
+    customerName: formString(formData, "customerName"),
+    phone: formString(formData, "phone"),
+    line1: formString(formData, "line1"),
+    line2: formString(formData, "line2"),
+    city: formString(formData, "city"),
+    instructions: formString(formData, "instructions"),
+    zoneId: formString(formData, "zoneId"),
+    note: formString(formData, "note"),
+    discount: formString(formData, "discount") || "0",
+    items,
+    idempotencyKey: formString(formData, "idempotencyKey"),
+  });
+  if (!parsed.success) return validationFailure(parsed.error);
+  const v = parsed.data;
+  const phone = v.phone ? phoneToE164(v.phone) : null;
+  if (v.phone && !phone) {
+    return {
+      ok: false,
+      error: "Please fix the highlighted fields.",
+      fieldErrors: { phone: ["Enter a full phone number, e.g. 077 123 4567."] },
+    };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("create_manual_order", {
+    p_tenant: auth.ctx.tenant.id,
+    p_customer: { name: v.customerName, phone: phone ?? "" },
+    p_items: v.items,
+    p_zone: v.zoneId || nullArg,
+    p_address: { line1: v.line1, line2: v.line2, city: v.city, instructions: v.instructions },
+    p_payment_method: "cod",
+    p_note: v.note,
+    p_discount: v.discount,
+    p_idempotency_key: v.idempotencyKey,
+  });
+  if (error) return fail(error.code);
+  const base = `/t/${auth.ctx.tenant.slug}`;
+  revalidatePath(`${base}/orders`);
+  revalidatePath(`${base}/products`);
+  redirect(`${base}/orders/${data}`);
+}
+
+export async function setOrderStatusAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "orders.manage");
+  if (!auth.ok) return auth;
+  const order = uuidSchema.safeParse(formString(formData, "orderId"));
+  const status = z.enum(ORDER_STATUSES).safeParse(formString(formData, "status"));
+  const reason = formString(formData, "reason").trim().slice(0, 300);
+  if (!order.success || !status.success) return BAD;
+  if (status.data === "cancelled" && !reason) {
+    return { ok: false, error: "Say why the order is being cancelled." };
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_order_status", {
+    p_tenant: auth.ctx.tenant.id,
+    p_order: order.data,
+    p_status: status.data,
+    p_reason: reason || nullArg,
+  });
+  if (error) return fail(error.code);
+  const base = `/t/${auth.ctx.tenant.slug}`;
+  revalidatePath(`${base}/orders`);
+  revalidatePath(`${base}/orders/${order.data}`);
+  revalidatePath(`${base}/products`);
+  return { ok: true, message: "Order updated." };
+}
+
+export async function recordPaymentAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "orders.manage");
+  if (!auth.ok) return auth;
+  const order = uuidSchema.safeParse(formString(formData, "orderId"));
+  const amount = z.coerce
+    .number()
+    .positive()
+    .max(9_999_999_999)
+    .safeParse(formString(formData, "amount"));
+  const method = z
+    .enum(["cod", "bank_transfer", "other"])
+    .safeParse(formString(formData, "method"));
+  if (!order.success || !method.success) return BAD;
+  if (!amount.success) return { ok: false, error: "Enter the amount received." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("record_order_payment", {
+    p_tenant: auth.ctx.tenant.id,
+    p_order: order.data,
+    p_amount: amount.data,
+    p_method: method.data,
+    p_note: formString(formData, "note").trim().slice(0, 300) || nullArg,
+  });
+  if (error) {
+    return error.code === "HX055"
+      ? { ok: false, error: "That is more than the balance due." }
+      : fail(error.code);
+  }
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/orders`);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/orders/${order.data}`);
+  return { ok: true, message: "Payment recorded." };
+}
+
+export async function saveDeliveryZoneAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "commerce.manage");
+  if (!auth.ok) return auth;
+  const rawId = formString(formData, "zoneId");
+  const id = rawId ? uuidSchema.safeParse(rawId) : null;
+  if (id && !id.success) return BAD;
+  const parsed = deliveryZoneSchema.safeParse({
+    name: formString(formData, "name"),
+    method: formString(formData, "method"),
+    fee: formString(formData, "fee") || "0",
+    freeOver: formString(formData, "freeOver"),
+    etaText: formString(formData, "etaText"),
+    active: id ? formData.get("active") === "on" : true,
+    isDefault: formData.get("isDefault") === "on",
+  });
+  if (!parsed.success) return validationFailure(parsed.error);
+  const v = parsed.data;
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("save_delivery_zone", {
+    p_tenant: auth.ctx.tenant.id,
+    p_zone: id?.data ?? nullArg,
+    p_data: {
+      name: v.name,
+      method: v.method,
+      fee: v.fee,
+      free_over: v.freeOver === null || v.freeOver === 0 ? "" : String(v.freeOver),
+      eta_text: v.etaText,
+      active: v.active,
+      is_default: v.isDefault,
+    },
+  });
+  if (error) return fail(error.code);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/orders/delivery`);
+  return { ok: true, message: id ? "Area saved." : "Area added." };
+}
+
+export async function deleteDeliveryZoneAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "commerce.manage");
+  if (!auth.ok) return auth;
+  const id = uuidSchema.safeParse(formString(formData, "zoneId"));
+  if (!id.success) return BAD;
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("delete_delivery_zone", {
+    p_tenant: auth.ctx.tenant.id,
+    p_zone: id.data,
+  });
+  if (error) return fail(error.code);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/orders/delivery`);
+  return { ok: true, message: "Area removed." };
+}
+
+/** Let (or stop) the WhatsApp assistant take orders. Owner and admin only. */
+export async function setAssistantOrdersAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "commerce.manage");
+  if (!auth.ok) return auth;
+  const enabled = formData.get("enabled") === "on";
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_assistant_orders", {
+    p_tenant: auth.ctx.tenant.id,
+    p_enabled: enabled,
+  });
+  if (error) return fail(error.code);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/orders`);
+  return {
+    ok: true,
+    message: enabled
+      ? "Saved. The assistant can now take orders on WhatsApp."
+      : "Saved. The assistant no longer takes orders.",
+  };
+}

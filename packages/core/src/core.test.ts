@@ -35,6 +35,13 @@ describe("rbac", () => {
     }
   });
 
+  it("only owner and admin manage the catalog; viewers cannot touch orders (mirrors SQL)", () => {
+    for (const role of TENANT_ROLES) {
+      expect(can(role, "commerce.manage")).toBe(role === "owner" || role === "admin");
+      expect(can(role, "orders.manage")).toBe(role !== "viewer");
+    }
+  });
+
   it("agents can reply but not assign or resume AI; viewers cannot reply", () => {
     expect(can("agent", "conversations.reply")).toBe(true);
     expect(can("agent", "conversations.assign")).toBe(false);

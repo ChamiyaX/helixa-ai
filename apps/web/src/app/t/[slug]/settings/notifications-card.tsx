@@ -47,7 +47,7 @@ export async function NotificationsCard({
     supabase
       .from("owner_notification_settings")
       .select(
-        "phone_e164, verified_at, verify_expires_at, enabled, notify_human_handover, notify_customer_details, notify_conversation_summary, notify_last_customer_message, notify_urgent_messages",
+        "phone_e164, verified_at, verify_expires_at, enabled, notify_human_handover, notify_customer_details, notify_conversation_summary, notify_last_customer_message, notify_urgent_messages, notify_new_orders, notify_order_status_changes",
       )
       .eq("tenant_id", tenantId)
       .maybeSingle(),
@@ -151,6 +151,8 @@ export async function NotificationsCard({
                     conversationSummary: s?.notify_conversation_summary ?? true,
                     lastCustomerMessage: s?.notify_last_customer_message ?? true,
                     urgent: s?.notify_urgent_messages ?? false,
+                    newOrders: s?.notify_new_orders ?? false,
+                    orderStatus: s?.notify_order_status_changes ?? false,
                   }}
                 />
                 <section className="space-y-2">

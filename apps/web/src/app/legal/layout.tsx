@@ -28,6 +28,10 @@ export default function LegalLayout({ children }: { children: React.ReactNode })
           © {new Date().getFullYear()} {brand.productName} · Developed by{" "}
           <a href="https://helacode.lk" className="text-accent hover:underline" rel="noopener">
             helacode.lk
+          </a>{" "}
+          ·{" "}
+          <a href={`mailto:${brand.contactEmail}`} className="text-accent hover:underline">
+            {brand.contactEmail}
           </a>
         </div>
       </footer>

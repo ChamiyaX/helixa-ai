@@ -10,7 +10,9 @@ import {
   Inbox,
   LayoutDashboard,
   MessageCircle,
+  Package,
   Settings,
+  ShoppingCart,
   UserPlus,
   Users,
   Workflow,
@@ -44,6 +46,8 @@ export function TenantNav({
     { label: "Knowledge", href: `${base}/knowledge`, icon: BookOpen },
     { label: "Automation", href: `${base}/automation`, icon: Workflow },
     { label: "Leads", href: `${base}/leads`, icon: UserPlus },
+    { label: "Orders", href: `${base}/orders`, icon: ShoppingCart },
+    { label: "Products", href: `${base}/products`, icon: Package },
     { label: "Team", href: `${base}/members`, icon: Users },
     {
       label: "Usage & billing",

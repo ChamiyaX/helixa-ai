@@ -129,8 +129,11 @@ export default async function InvoicePage({
           {instructions ? <Alert>{instructions}</Alert> : null}
           {inv.status === "open" && !instructions ? (
             <p className="text-muted-foreground">
-              Contact Helixa{brand.supportEmail ? ` at ${brand.supportEmail}` : ""} for payment
-              details.
+              Contact Helixa at{" "}
+              <a className="text-accent hover:underline" href={`mailto:${brand.billingEmail}`}>
+                {brand.billingEmail}
+              </a>{" "}
+              for payment details.
             </p>
           ) : null}
           <p className="text-xs text-muted-foreground">

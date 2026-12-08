@@ -64,6 +64,16 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX047: "Tick the box to agree before saving the number.",
   HX048: "Verify the personal number first.",
   HX049: "This notification cannot be sent again.",
+  HX050: "There is not enough stock for one of the items.",
+  HX051: "One of the products is not available.",
+  HX052: "That change is not allowed for this order.",
+  HX053: "That payment method is not available.",
+  HX054: "Choose a delivery area that is available.",
+  HX055: "Please check the order details.",
+  HX056: "That store address is already taken.",
+  HX057: "That name or SKU is already used.",
+  HX058: "That would leave less stock than is reserved for open orders.",
+  HX059: "That item was not found.",
   "22023": "Please check the details you entered.",
 };
 

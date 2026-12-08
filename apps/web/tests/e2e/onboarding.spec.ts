@@ -123,8 +123,12 @@ test("the privacy policy and terms are public and linked from sign-up", async ({
   await page.getByRole("navigation").getByRole("link", { name: "Privacy" }).click();
   await expect(page).toHaveURL(/\/legal\/privacy$/);
   await expect(page.getByTestId("legal-title")).toHaveText("Privacy Policy");
-  await expect(page.getByRole("link", { name: "helacode.lk" }).first()).toHaveAttribute(
+  await expect(
+    page.getByRole("link", { name: "helacode.lk", exact: true }).first(),
+  ).toHaveAttribute("href", "https://helacode.lk");
+  // Privacy questions go to the support address.
+  await expect(page.getByRole("link", { name: "support@helacode.lk" }).first()).toHaveAttribute(
     "href",
-    "https://helacode.lk",
+    "mailto:support@helacode.lk",
   );
 });

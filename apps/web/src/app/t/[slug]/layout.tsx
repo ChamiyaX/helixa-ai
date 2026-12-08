@@ -3,6 +3,7 @@ import { formatDateTime } from "@/lib/utils";
 import { ArrowLeftRight, UserRound } from "lucide-react";
 import { ROLE_LABELS, can } from "@helixa/core/rbac";
 import { SERVICE_STATE_TEXT } from "@helixa/billing";
+import { brand } from "@helixa/config/brand";
 import { getTenantContext } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Wordmark } from "@/components/wordmark";
@@ -71,16 +72,27 @@ export default async function TenantLayout({
   );
   const footer = (
     <div className="border-t border-border p-3">
-      <p className="truncate text-xs text-muted-foreground">{user.email}</p>
-      <div className="mt-1 flex items-center justify-between gap-2">
-        <Badge variant="neutral">{ROLE_LABELS[role]}</Badge>
-        <div className="flex items-center">
-          <Link href="/account" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            <UserRound className="size-4" aria-hidden />
-            Account
-          </Link>
-          <SignOutButton />
-        </div>
+      <div className="flex items-center justify-between gap-2">
+        <p
+          className="min-w-0 truncate text-xs text-muted-foreground"
+          title={user.email ?? undefined}
+        >
+          {user.email}
+        </p>
+        <Badge variant="neutral" className="shrink-0">
+          {ROLE_LABELS[role]}
+        </Badge>
+      </div>
+      {/* Two equal buttons on their own row, so neither is pushed outside the sidebar. */}
+      <div className="mt-2 grid grid-cols-2 gap-2" data-testid="sidebar-account">
+        <Link
+          href="/account"
+          className={buttonVariants({ variant: "outline", size: "sm", className: "w-full" })}
+        >
+          <UserRound className="size-4" aria-hidden />
+          Account
+        </Link>
+        <SignOutButton className="w-full" />
       </div>
     </div>
   );
@@ -124,7 +136,14 @@ export default async function TenantLayout({
           ) : tenant.status !== "active" ? (
             <Alert variant="warning" data-testid="workspace-banner">
               This workspace is {tenant.status}. Nothing is sent to customers and changes are
-              disabled. Contact Helixa support if you believe this is a mistake.
+              disabled. If you believe this is a mistake, contact{" "}
+              <a
+                href={`mailto:${brand.supportEmail}`}
+                className="font-medium text-accent hover:underline"
+              >
+                {brand.supportEmail}
+              </a>
+              .
             </Alert>
           ) : service?.service === "paused" ? (
             <Alert variant="warning" data-testid="workspace-banner">

@@ -1,0 +1,274 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import {
+  formatMoney,
+  NEXT_ORDER_STATUSES,
+  ORDER_SOURCE_LABELS,
+  ORDER_STATUS_LABELS,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_STATUS_LABELS,
+  type OrderStatus,
+} from "@helixa/core/commerce";
+import { can } from "@helixa/core/rbac";
+import { uuidSchema } from "@helixa/core/schemas";
+import { getTenantContext } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { formatDateTime } from "@/lib/utils";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/feedback";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { OrderStatusForm, PaymentForm } from "../forms";
+import { ORDER_STATUS_BADGE } from "../shared";
+
+export const metadata: Metadata = { title: "Order" };
+
+type Snapshot = Record<string, string | number | null | undefined>;
+
+export default async function OrderPage({
+  params,
+}: {
+  params: Promise<{ slug: string; orderId: string }>;
+}) {
+  const { slug, orderId } = await params;
+  const { tenant, role } = await getTenantContext(slug);
+  if (!uuidSchema.safeParse(orderId).success) notFound();
+  const supabase = await createClient();
+  const [{ data: order }, { data: items }, { data: history }, { data: payments }] =
+    await Promise.all([
+      supabase
+        .from("orders")
+        .select(
+          "id, order_number, order_status, payment_status, payment_method, source, subtotal, discount_total, delivery_fee, tax_total, grand_total, amount_paid, currency, customer_snapshot, delivery_snapshot, delivery_address_snapshot, customer_note, cancel_reason, conversation_id, created_at",
+        )
+        .eq("tenant_id", tenant.id)
+        .eq("id", orderId)
+        .maybeSingle(),
+      supabase
+        .from("order_items")
+        .select(
+          "id, product_name_snapshot, variant_snapshot, sku_snapshot, unit_price, quantity, line_total",
+        )
+        .eq("tenant_id", tenant.id)
+        .eq("order_id", orderId)
+        .order("position"),
+      supabase
+        .from("order_status_history")
+        .select("id, from_status, to_status, reason, actor_type, created_at")
+        .eq("tenant_id", tenant.id)
+        .eq("order_id", orderId)
+        .order("created_at"),
+      supabase
+        .from("order_payments")
+        .select("id, method, amount, note, created_at")
+        .eq("tenant_id", tenant.id)
+        .eq("order_id", orderId)
+        .order("created_at"),
+    ]);
+  if (!order) notFound();
+  const canManage = can(role, "orders.manage") && tenant.status === "active";
+  const status = order.order_status as OrderStatus;
+  const customer = (order.customer_snapshot ?? {}) as Snapshot;
+  const delivery = (order.delivery_snapshot ?? {}) as Snapshot;
+  const address = (order.delivery_address_snapshot ?? {}) as Snapshot;
+  const money = (n: number) => formatMoney(n, order.currency);
+  const balance = order.grand_total - order.amount_paid;
+  const addressLine = [address.line1, address.line2, address.city].filter(Boolean).join(", ");
+
+  return (
+    <>
+      <Link href={`/t/${tenant.slug}/orders`} className="text-sm text-accent hover:underline">
+        ← Orders
+      </Link>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight" data-testid="order-number">
+          {order.order_number}
+        </h1>
+        <Badge variant={ORDER_STATUS_BADGE[status] ?? "neutral"} data-testid="order-status">
+          {ORDER_STATUS_LABELS[status] ?? status}
+        </Badge>
+        <Badge
+          variant={order.payment_status === "paid" ? "success" : "neutral"}
+          data-testid="payment-status"
+        >
+          {PAYMENT_STATUS_LABELS[order.payment_status] ?? order.payment_status}
+        </Badge>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {ORDER_SOURCE_LABELS[order.source] ?? order.source} · {formatDateTime(order.created_at)}
+      </p>
+
+      {canManage && NEXT_ORDER_STATUSES[status]?.length ? (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle>Next step</CardTitle>
+            <CardDescription>
+              Shipping takes the items off your stock count. Cancelling puts the reserved stock
+              back.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <OrderStatusForm
+              key={status}
+              slug={tenant.slug}
+              orderId={order.id}
+              next={NEXT_ORDER_STATUSES[status]}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle>Items</CardTitle>
+          <CardDescription>
+            Names and prices as they were when the order was placed.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table data-testid="order-items">
+            <THead>
+              <TR>
+                <TH>Item</TH>
+                <TH>Unit price</TH>
+                <TH>Qty</TH>
+                <TH className="text-right">Total</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {(items ?? []).map((i) => (
+                <TR key={i.id}>
+                  <TD>
+                    {i.product_name_snapshot}
+                    {i.variant_snapshot ? ` (${i.variant_snapshot})` : ""}
+                    {i.sku_snapshot ? (
+                      <span className="block text-xs text-muted-foreground">{i.sku_snapshot}</span>
+                    ) : null}
+                  </TD>
+                  <TD>{money(i.unit_price)}</TD>
+                  <TD>{i.quantity}</TD>
+                  <TD className="text-right">{money(i.line_total)}</TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+          <dl className="ml-auto mt-4 max-w-xs space-y-1 text-sm" data-testid="order-totals">
+            <Line label="Subtotal" value={money(order.subtotal)} />
+            {order.discount_total > 0 ? (
+              <Line label="Discount" value={`− ${money(order.discount_total)}`} />
+            ) : null}
+            <Line label="Delivery" value={money(order.delivery_fee)} />
+            {order.tax_total > 0 ? <Line label="Tax" value={money(order.tax_total)} /> : null}
+            <Line label="Total" value={money(order.grand_total)} bold />
+            <Line label="Paid" value={money(order.amount_paid)} />
+            <Line label="Balance due" value={money(balance)} />
+          </dl>
+        </CardContent>
+      </Card>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Customer</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1 text-sm">
+            <p className="font-medium">{customer.name ?? "—"}</p>
+            {customer.phone ? <p>{customer.phone}</p> : null}
+            {customer.email ? <p>{customer.email}</p> : null}
+            {order.customer_note ? (
+              <p className="pt-2 text-muted-foreground">Note: {order.customer_note}</p>
+            ) : null}
+            {order.conversation_id ? (
+              <p className="pt-2">
+                <Link
+                  href={`/t/${tenant.slug}/inbox/${order.conversation_id}`}
+                  className="text-accent hover:underline"
+                >
+                  Open the WhatsApp conversation
+                </Link>
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Delivery</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1 text-sm">
+            <p className="font-medium">
+              {delivery.name
+                ? `${delivery.name}${delivery.method === "pickup" ? " (pickup)" : ""}`
+                : "No delivery area"}
+            </p>
+            {delivery.eta ? <p className="text-muted-foreground">Usually {delivery.eta}</p> : null}
+            <p>{addressLine || "No address given."}</p>
+            {address.instructions ? (
+              <p className="text-muted-foreground">{address.instructions}</p>
+            ) : null}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle>Payment</CardTitle>
+          <CardDescription>
+            {PAYMENT_METHOD_LABELS[order.payment_method] ?? order.payment_method}. Record money when
+            you actually receive it.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {(payments ?? []).length ? (
+            <ul className="space-y-1 text-sm" data-testid="payments">
+              {(payments ?? []).map((p) => (
+                <li key={p.id}>
+                  {money(p.amount)} · {PAYMENT_METHOD_LABELS[p.method] ?? p.method} ·{" "}
+                  {formatDateTime(p.created_at)}
+                  {p.note ? ` · ${p.note}` : ""}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">No payment recorded yet.</p>
+          )}
+          {canManage && status !== "cancelled" && balance > 0 ? (
+            <PaymentForm
+              slug={tenant.slug}
+              orderId={order.id}
+              balance={balance}
+              currency={order.currency}
+            />
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle>History</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ol className="space-y-1 text-sm" data-testid="order-history">
+            {(history ?? []).map((h) => (
+              <li key={h.id}>
+                <span className="text-muted-foreground">{formatDateTime(h.created_at)}</span> ·{" "}
+                {ORDER_STATUS_LABELS[h.to_status as OrderStatus] ?? h.to_status}
+                {h.reason ? ` · ${h.reason}` : ""}
+              </li>
+            ))}
+          </ol>
+        </CardContent>
+      </Card>
+    </>
+  );
+}
+
+function Line({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
+  return (
+    <div
+      className={`flex justify-between gap-4 ${bold ? "border-y border-border py-1 font-semibold" : ""}`}
+    >
+      <dt className={bold ? "" : "text-muted-foreground"}>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}

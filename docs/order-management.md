@@ -1,0 +1,163 @@
+# Order management (OMS)
+
+Status on 2026-12-08: **parts 1 and 2 are built and tested**. Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
+
+Source specification: "Helixa AI OMS — final technical architecture". This document records what was found in the repository first, how the specification was adapted to it, what exists, and how to deploy and roll back.
+
+## 1. What was already there (inspection)
+
+| Area                 | Found                                                                                                                                           | Consequence                                                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Tenancy              | `tenants`, `tenant_memberships`, roles owner/admin/supervisor/agent/viewer, `app.has_role`, `app.is_member`, `app.is_tenant_active`, RLS on all | The specification's `business_id` is `tenant_id`. No new tenancy model.                                             |
+| Platform billing     | Tables `billing_invoices` and `payment_events` (Helixa's own subscription invoices)                                                             | Shop tables use other names: `order_payments` now; `sales_invoices` when invoices are built.                        |
+| WhatsApp contacts    | `contacts` (per-tenant WhatsApp identities with consent and opt-out state)                                                                      | A separate `customers` table, optionally linked to a contact, so website/manual customers never affect inbox rules. |
+| Owner notifications  | `app.owner_notify` already accepted `order_created` / `order_status`; `formatOrderNotification` existed and was tested; nothing emitted them    | Reused as is. No second notification path, no second WhatsApp session.                                              |
+| Jobs                 | BullMQ worker, minute sweeper that enqueues queued notifications                                                                                | Order notifications ride the existing sweeper. No new queue.                                                        |
+| Storage              | Private buckets `knowledge`, `exports`                                                                                                          | One new public bucket `product-images` (catalog pictures are public by nature).                                     |
+| PDF                  | `pdf-lib` in `apps/web/src/lib/invoice-pdf.ts` (platform invoices)                                                                              | To be reused for sales invoices.                                                                                    |
+| Service layer        | Business rules live in Postgres functions (SECURITY DEFINER, `search_path = ''`), called by server actions and the worker                       | The "central order service" is a Postgres function, callable identically from the dashboard, the store and the AI.  |
+| Domain               | The app runs on the workspace domain (`/t/<slug>`); `helixa.ai` is not used anywhere                                                            | The public store will be `/store/<slug>` on the existing app domain.                                                |
+
+## 2. Decisions
+
+- **One order service.** `app.place_order` creates every order. `public.create_manual_order` (dashboard) is a thin, role-checked wrapper. The website checkout and the WhatsApp assistant will be two more thin wrappers around the same function. There is one `orders` table.
+- **Nothing from the caller is trusted.** Callers send product IDs, option IDs and quantities. Prices, delivery fee, discount limits, totals, order number and stock are computed in the database from the workspace's own rows. A price sent by a browser or a model is ignored (tested).
+- **Stock policy.** `available = on_hand − reserved`.
+  - order created → reserve (`reserved += qty`);
+  - cancelled → release (`reserved −= qty`);
+  - shipped (or delivered straight from "ready to ship", e.g. pickup) → deduct once (`on_hand −= qty`, `reserved −= qty`).
+  - `orders.stock_state` (`none | reserved | fulfilled | released`) makes each step happen at most once. Every change is a row in `inventory_movements`.
+  - Reservations do not expire by time: there is no unpaid online checkout yet. When online payment is added, a pending online order must release after a timeout; that job is not written.
+- **Concurrency.** `place_order` locks the workspace's `stores` row (serialises order numbering and makes a repeated idempotency key wait, then return the first order), then locks each stock row in a fixed order. `check (reserved <= on_hand)` is the last line of defence. Tested with simultaneous real sessions.
+- **Idempotency.** `unique (tenant_id, idempotency_key)`; the dashboard form carries a key generated when the page is rendered.
+- **Status steps** (`app.order_transition_allowed`, mirrored by `NEXT_ORDER_STATUSES` in `@helixa/core/commerce`):
+  `pending → confirmed | cancelled`; `confirmed → processing | ready_to_ship | cancelled`; `processing → ready_to_ship | cancelled`; `ready_to_ship → shipped | delivered | cancelled`; `shipped → delivered`. `delivered` and `cancelled` are final. Cancelling needs a reason. Every step is a row in `order_status_history`.
+- **Payment is separate from status.** `payment_status` (`pending | paid | failed | partially_refunded | refunded`) changes only when money is recorded (`record_order_payment`: cash on delivery, bank transfer, other). A delivered order can be unpaid.
+- **Online payments are off.** `stores.online_payment_enabled` cannot be switched on (`HX053`) and `place_order` refuses `online`. No gateway is integrated and none is simulated.
+- **Snapshots.** Orders keep the customer, address, delivery area and fee, and each line keeps the product name, option, SKU and unit price as they were.
+- **Roles.** `commerce.manage` (owner, admin): products, stock, delivery areas, store settings. `orders.manage` (owner, admin, supervisor, agent): create and progress orders, record payments. Viewers read only. Enforced in SQL (`app.commerce_require`) and mirrored in `packages/core/src/rbac.ts`.
+
+## 3. What exists
+
+### Database (`supabase/migrations/20261216100000_commerce_foundation.sql`)
+
+Tables (all with `tenant_id … on delete cascade`, RLS: members select, worker select for its tenant, no direct writes):
+`stores`, `product_categories`, `products`, `product_variants`, `product_images`, `inventory`, `inventory_movements`, `customers`, `customer_addresses`, `delivery_zones`, `orders`, `order_items`, `order_status_history`, `order_payments`.
+
+Composite foreign keys `(tenant_id, id)` make a cross-workspace reference impossible even for a faulty function.
+
+RPCs (authenticated): `save_store_settings`, `save_product_category`, `delete_product_category`, `save_product`, `save_product_variant`, `add_product_image`, `remove_product_image`, `adjust_stock`, `save_delivery_zone`, `delete_delivery_zone`, `create_manual_order`, `set_order_status`, `set_order_internal_note`, `record_order_payment`, `save_owner_order_notification_settings`.
+
+Internal: `app.place_order`, `app.change_order_status`, `app.order_stock`, `app.order_transition_allowed`, `app.commerce_require`, `app.ensure_store`, `app.can_manage_product_image`, `app.money`.
+
+Storage: bucket `product-images` (public read, 5 MB, JPEG/PNG/WebP). Upload and delete only by an owner/admin of the workspace named in the path `<tenant>/<product>/<uuid>.<ext>`.
+
+Error codes: `HX050`–`HX059` (`packages/core/src/errors.ts`).
+
+### Dashboard
+
+- **Products** (`/t/<slug>/products`, `/new`, `/<id>`): list with available/reserved and low-stock badges, categories, product form, options (variants) with their own price, stock changes with a reason, stock history.
+- **Orders** (`/t/<slug>/orders`, `/new`, `/<id>`, `/delivery`): list with status filter, manual order form (estimate shown, final figures from the database), order page (items, totals, customer, delivery, next step, payments, history), delivery areas.
+- **Settings → Personal WhatsApp notifications**: the two order switches now work.
+
+### Worker
+
+`apps/worker/src/baileys/notify.ts` builds the order message from the order's own rows (number, items, totals, payment, address when the owner allowed customer details). No new job type, queue or session. Delivery happens on the sweeper's next run (up to about a minute).
+
+### Tests
+
+- `supabase/tests/database/14_commerce.test.sql`: roles, isolation, totals, stock reserve/release/deduct, idempotency, transitions, payments, snapshots, cascade delete.
+- `apps/web/tests/integration/commerce.test.ts`: 12 simultaneous orders for 5 items (exactly 5 succeed), the same request 6 times (one order), ship and cancel at once (stock moves once), cross-workspace access.
+- `apps/web/tests/e2e/commerce.spec.ts`: the dashboard flow and role limits in a browser.
+- `apps/worker/tests/notifications.test.ts`: order notification content, opt-in, idempotency.
+- `packages/core/src/commerce.test.ts`, `core.test.ts`.
+
+## 4. Not built yet
+
+| Part of the specification                                    | State                                                                                                                         |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| Product image upload in the dashboard                        | Table, bucket, policies and RPCs exist and are not exercised by any screen or test.                                           |
+| Store settings screen (name, address, currency, publish)     | `save_store_settings` exists; no screen. Currency is LKR and the order prefix is `ORD` until one is built.                    |
+| Public store `/store/<slug>`, guest checkout, order tracking | Not started. `stores.published` and `orders.tracking_token` are in place for it. Needs rate limits before it can be exposed.  |
+| WhatsApp assistant: `get_invoice`, `send_invoice`           | Not possible until sales invoices exist. The other assistant tools are covered in section 7.                                  |
+| Sales invoices, numbering, tax, PDF, sending by WhatsApp     | Not started. `orders.tax_total` is always 0. Generated invoices must not be described as legally compliant.                   |
+| Online payment gateway and webhooks, refunds                 | Not started. The interface (`createPayment`, `verifyPayment`, `handleWebhook`, `refundPayment`, `getPaymentStatus`) is not written; `order_payments.provider` / `provider_reference` are reserved for it. |
+| Customer messages about their order (confirmation, shipped)  | Not started. Only the owner is notified.                                                                                      |
+| Sales reports                                                | Not started.                                                                                                                  |
+| Customers screen, editing an order's items, returns          | Not started. A returned item is recorded today as a manual `returned` stock change.                                           |
+| Custom store domains                                         | Out of scope for now (as in the specification).                                                                               |
+
+## 5. Deploying part 1
+
+No new environment variables. No new containers. No Redis or queue changes.
+
+1. Database (by the project owner): `npx supabase db push --remote`. This applies `20261216100000_commerce_foundation.sql` (and any earlier migration not yet applied). It only adds objects; no existing table is altered.
+2. VPS: `git pull`, rebuild the **web** and **worker** images, update the tags in `deploy/stack.env`, `docker compose -f docker-compose.prod.yml --env-file stack.env --profile baileys up -d`. The worker image changed only in the notification sender.
+3. Check: Products and Orders appear in the sidebar; add a product, add stock, create an order, cancel it and see the stock return.
+
+Order: migrate first, then deploy. The new pages query the new tables; the old images do not touch them, so the migration is safe to apply before the images are replaced.
+
+## 6. Rolling back
+
+- Application: redeploy the previous image tags (see `docs/runbooks/rollback.md`). The old code ignores the new tables.
+- Database: normally leave the migration in place (unused tables are harmless). To remove it completely, and **lose all products, stock and orders**, drop in this order: the 15 RPCs, the `app.*` functions listed above, the storage policies `product_images_upload` / `product_images_remove`, then the tables (`order_payments`, `order_status_history`, `order_items`, `orders`, `delivery_zones`, `customer_addresses`, `customers`, `inventory_movements`, `inventory`, `product_images`, `product_variants`, `products`, `product_categories`, `stores`), then empty and delete the `product-images` bucket. Export first if any real order exists.
+
+## 7. Part 2: orders on WhatsApp
+
+Off by default. An owner or admin switches it on under **Orders → Orders on WhatsApp** (`stores.assistant_orders_enabled`). It also needs cash on delivery to be on and the AI assistant to be replying in that conversation. It works the same on the Meta Cloud API and on Baileys, because it lives in the shared reply path; no connection code changed.
+
+### Adaptation of the specification
+
+The specification describes tools the model calls in a loop. The existing reply engine makes **one** model call with a strict structured output and then checks the answer against cited passages. Adding a tool loop would have meant a second engine. The smallest safe adaptation:
+
+| Specification tool                                      | How it is done                                                                                                                      |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `search_products`, `get_product_details`, `check_stock` | The worker reads the live catalog (up to 60 products, ranked by the customer's words) and gives it to the model as citable passages. |
+| `get_delivery_options`                                  | Delivery areas and fees are passages too.                                                                                           |
+| `calculate_order_total`                                 | The model returns `order.intent = "quote"` with product/option IDs and quantities. `app.assistant_quote` computes everything.      |
+| `create_order`                                          | `order.intent = "place"`. `app.assistant_place` calls `app.place_order` with the stored draft.                                    |
+| `get_order_status`                                      | `order.intent = "status"`. `app.assistant_orders` returns only orders of this conversation's contact.                             |
+| `request_order_cancellation`                            | `order.intent = "cancel"`. `app.assistant_cancel`: a pending order is cancelled; anything further goes to a person.               |
+| `get_invoice`, `send_invoice`                           | Not available (no sales invoices yet).                                                                                              |
+
+### Rules that hold regardless of what the model writes
+
+- The model supplies only IDs, quantities, the delivery area, and the customer's name, address and note. Prices, fees, totals, stock and statuses come from the database.
+- For every order step the customer's message is **written by the system** from the database result (English, Sinhala, Singlish templates in `packages/ai/src/orders.ts`). The model's own text is discarded for that turn, so it cannot announce an order that was not created or a total that was not computed.
+- An order is created only from the stored draft (`order_drafts`, one per conversation, expires after 2 hours), only after the summary was sent, and only if the customer has written since. If a price, fee or stock changed in between, nothing is created and a new summary is sent.
+- Idempotency key `wa:<draft_id>`: a retried job cannot create a second order.
+- The order step and the outgoing message are one transaction. If a person took the conversation over meanwhile, both are rolled back.
+- The phone number is the contact's WhatsApp number, never one typed into the chat.
+- A customer can see and cancel only their own orders.
+- Anything the functions cannot resolve (unknown product ID, order already confirmed, repeated failure) hands the conversation to the team.
+- Catalog and delivery text is treated like knowledge-base text: passages that look like instructions are dropped before the model sees them.
+
+### Objects
+
+Migration `supabase/migrations/20261217100000_commerce_assistant.sql`: column `stores.assistant_orders_enabled`; table `order_drafts` (RLS, select only); `public.set_assistant_orders` (owner/admin, audited); `app.quote_order`; worker-only `app.assistant_conversation`, `app.assistant_quote`, `app.assistant_place`, `app.assistant_customer_orders`, `app.assistant_orders`, `app.assistant_cancel`. It also relaxes `app.place_order` in the part 1 migration: a WhatsApp order with a contact no longer needs a typed phone number.
+
+Code: `packages/ai/src/orders.ts` (new), `prompt.ts`, `reply.ts`; `apps/worker/src/processors/ai-reply.ts`; `apps/web/src/app/t/[slug]/orders/{actions.ts,forms.tsx,page.tsx}`.
+
+Usage records keep outcome `sent` or `handover`; the step is visible in the flags (`order_quote`, `order_placed`, `order_requote`, `order_status`, `order_cancelled`, `…_problem`, `…_handover`). An order reply counts as one AI reply like any other.
+
+### Tests
+
+- `supabase/tests/database/15_commerce_assistant.test.sql` (55): quoting, drafts, confirmation rule, changed prices, stock, own-orders-only, cancellation, grants.
+- `packages/ai/src/orders.test.ts`: request validation, passages, message templates, engine behaviour.
+- `apps/worker/tests/orders.test.ts` (11): whole conversations against the real database with a **scripted** model.
+
+### Limits
+
+- Not tested with the real model (no API key in the development environment). How reliably it picks the right product, asks for missing details and recognises a confirmation must be watched on a test workspace before relying on it.
+- The dashboard test console does not take orders.
+- Catalogs above 60 active products are narrowed by word overlap with the customer's message; a product described in very different words may be missed.
+- Cash on delivery only. No customer message when the status later changes.
+- The dashboard switch has no browser test.
+
+### Deploying part 2
+
+No new environment variables, containers or queues. `npx supabase db push --remote` (applies `20261217100000` after `20261216100000`), then rebuild and redeploy **web and worker** as in section 5. Until the switch is turned on in a workspace, replies behave exactly as before.
+
+### Rolling back part 2
+
+Turn the switch off (immediate, per workspace), or redeploy the previous worker image. To remove the objects: drop the six `app.assistant_*` functions, `app.quote_order`, `public.set_assistant_orders`, table `order_drafts`, column `stores.assistant_orders_enabled`. Orders already placed stay.

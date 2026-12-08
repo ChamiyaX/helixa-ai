@@ -325,3 +325,22 @@ Workspace deletion: a request (typed address) suspends the workspace at once, an
 - `assistant_configurations.tone` also allows `casual`.
 - Limits: 30 event notifications per workspace per hour (over it: logged as failed `THROTTLED`), 5 codes and 5 test messages per hour, 5 tries per code.
 - Retention: notification rows are deleted after 90 days; both tables are removed with the workspace (cascade). The personal number is not part of the data export.
+
+## 4.17 Order management, part 1 (`20261216100000_commerce_foundation.sql`)
+- `stores` (PK `tenant_id`): `slug` (unique, for the future public store), `name`, `currency`, `published`, `cod_enabled`, `online_payment_enabled` (cannot be switched on yet), `order_prefix`, `next_order_no`.
+- `product_categories`, `products` (`price`, `cost_price` internal only, `status` draft/active/archived, `track_inventory`, `low_stock_threshold`), `product_variants` (`name`, `options`, `price_override`, `active`), `product_images` (`storage_path` in bucket `product-images`).
+- `inventory` (one row per product without options, or per option): `on_hand`, `reserved`, `check (reserved <= on_hand)`. `inventory_movements`: every manual change and every order step.
+- `customers` (unique `(tenant_id, phone_e164)`, optional `contact_id`), `customer_addresses`.
+- `delivery_zones`: `method` home_delivery/pickup, `fee`, `free_over`, `is_default` (one per workspace).
+- `orders`: `order_number` (unique per workspace), `source`, `order_status`, `payment_status`, `payment_method`, `fulfillment_status`, `stock_state`, totals with `check (grand_total = subtotal - discount_total + delivery_fee + tax_total)`, snapshots (customer, delivery, address), `idempotency_key` (unique per workspace), `tracking_token`.
+- `order_items` (name, option, SKU and unit price snapshots), `order_status_history`, `order_payments`.
+- RLS on all 14: members select; worker select for its tenant; no direct insert/update/delete for anyone. Writes only through the RPCs listed in docs/order-management.md. All are removed with the workspace (cascade).
+- Order rows are not yet part of the workspace data export.
+
+
+## 4.18 Order management, part 2 (`20261217100000_commerce_assistant.sql`)
+
+- `stores.assistant_orders_enabled boolean not null default false`.
+- `order_drafts`: one row per conversation (`conversation_id` primary key, `tenant_id`, `draft_id`, `items`, `zone_id`, `customer_name`, `address`, `note`, `total`, `expires_at`). RLS: members and the worker select; no direct writes. Holds a name and address for at most 2 hours, or until the order is placed.
+- `public.set_assistant_orders(p_tenant, p_enabled)`: owner/admin, audited.
+- `app.quote_order`, and worker-only `app.assistant_conversation`, `app.assistant_quote`, `app.assistant_place`, `app.assistant_customer_orders`, `app.assistant_orders`, `app.assistant_cancel` (execute granted to `helixa_worker` only).
