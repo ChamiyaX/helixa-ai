@@ -35,6 +35,18 @@ test("sign up, verify, create a workspace, invite and accept", async ({ page, br
   await expect(page).toHaveURL(path(`/t/${slug}`));
   await expect(page.getByRole("heading", { name: `E2E Business ${run}` })).toBeVisible();
 
+  // Back on the first page: the workspace stands out, and the free plan allows no second one.
+  await page.goto("/workspaces");
+  await expect(page.getByTestId("workspace-card")).toHaveCount(1);
+  await expect(page.getByTestId("workspace-card")).toContainText(`E2E Business ${run}`);
+  await expect(page.getByTestId("add-workspace-blocked")).toContainText(
+    "The free plan includes one workspace.",
+  );
+  await expect(page.getByLabel("Business name")).toHaveCount(0);
+  await page.getByRole("link", { name: `Upgrade E2E Business ${run}` }).click();
+  await expect(page).toHaveURL(path(`/t/${slug}/billing`));
+  await page.goto(`/t/${slug}`);
+
   // Invite a team member
   const sidebar = page.getByRole("navigation", { name: "Workspace" });
   await sidebar.getByRole("link", { name: "Team" }).click();

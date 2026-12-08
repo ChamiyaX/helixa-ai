@@ -31,6 +31,8 @@ test("owner exports a workspace, schedules its deletion, and an admin cancels it
   // A fresh workspace for the seeded Acme owner (deletion must not touch seed data).
   await signIn(page, "owner@acme.test", "/workspaces");
   await expect(page).toHaveURL(path("/workspaces"));
+  // The seeded owner already has a (paid) workspace: the form is behind a small link.
+  await page.getByText("Add another workspace").click();
   await page.getByLabel("Business name").fill(name);
   await page.getByLabel("Workspace address").fill(slug);
   await page.getByRole("button", { name: "Create workspace" }).click();

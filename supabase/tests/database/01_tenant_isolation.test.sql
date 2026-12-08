@@ -35,6 +35,35 @@ select throws_ok($$ select public.create_tenant('Dup', 'iso-tenant-b') $$, 'HX00
 select throws_ok($$ select public.create_tenant('Reserved', 'admin') $$, 'HX002', null, 'reserved slug is rejected');
 select throws_ok($$ select public.create_tenant('Bad', 'Bad Slug') $$, 'HX002', null, 'invalid slug is rejected');
 
+-- One workspace on the free plan: a second one needs the first to be paid for.
+select is(public.workspace_allowance(), 'free_plan', 'the page is told why another workspace cannot be added');
+select throws_ok($$ select public.create_tenant('Second', 'iso-tenant-a2') $$, 'HX070', null,
+  'a second workspace is refused while the first is on the free plan');
+reset role;
+update public.subscriptions set plan_id = 'starter', status = 'active', trial_ends_at = null
+ where tenant_id = (select id from public.tenants where slug = 'iso-tenant-a');
+set local role authenticated;
+select is(public.workspace_allowance(), 'ok', 'with the first workspace paid for, another may be added');
+select lives_ok($$ select public.create_tenant('Second', 'iso-tenant-a2') $$, 'a paying owner can add a workspace');
+select throws_ok($$ select public.create_tenant('Third', 'iso-tenant-a3') $$, 'HX070', null,
+  'the new one is on the free plan, so a third waits until it is paid for too');
+reset role;
+update public.subscriptions set status = 'canceled'
+ where tenant_id = (select id from public.tenants where slug = 'iso-tenant-a');
+update public.subscriptions set plan_id = 'starter', status = 'active', trial_ends_at = null
+ where tenant_id = (select id from public.tenants where slug = 'iso-tenant-a2');
+set local role authenticated;
+select is(public.workspace_allowance(), 'free_plan', 'a cancelled subscription no longer counts as paid');
+-- Leave only the first workspace, back on its trial, for the rest of this file.
+reset role;
+delete from public.tenants where slug = 'iso-tenant-a2';
+update public.subscriptions set plan_id = 'trial', status = 'trialing', trial_ends_at = now() + interval '14 days'
+ where tenant_id = (select id from public.tenants where slug = 'iso-tenant-a');
+set local role authenticated;
+select ok(not has_function_privilege('anon', 'public.workspace_allowance()', 'execute'), 'visitors cannot ask');
+select ok(not has_function_privilege('authenticated', 'app.workspace_block(uuid)', 'execute'),
+          'members cannot ask about other people');
+
 select set_config('request.jwt.claims', '{"sub":"33333333-3333-4333-8333-333333333331","role":"authenticated","aal":"aal1"}', true);
 select throws_ok($$ select public.create_tenant('Nope', 'iso-unverified') $$, 'HX001', null, 'unverified user cannot create a workspace');
 

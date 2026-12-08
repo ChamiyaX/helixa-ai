@@ -4238,6 +4238,7 @@ export type Database = {
         Args: { p_code: string; p_tenant: string };
         Returns: boolean;
       };
+      workspace_allowance: { Args: Record<PropertyKey, never>; Returns: string };
       workspace_service: { Args: { p_tenant: string }; Returns: Json };
     };
     Enums: {

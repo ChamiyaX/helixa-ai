@@ -23,7 +23,8 @@ test("unauthenticated users are redirected to sign in", async ({ page }) => {
 
 test("a member of one tenant gets 404 for another tenant's workspace", async ({ page }) => {
   await signIn(page, "owner@beta.test");
-  await expect(page.getByText("Beta Stores")).toBeVisible();
+  await expect(page.getByTestId("workspace-card")).toHaveCount(1);
+  await expect(page.getByTestId("workspace-card")).toContainText("Beta Stores");
   await expect(page.getByText("Acme Lanka")).toHaveCount(0);
 
   const res = await page.goto("/t/acme-lanka/members");

@@ -29,7 +29,7 @@ import { processEvent } from "../src/processors/process-event";
 import { disconnectConnection, finalizeConnection } from "../src/processors/connection";
 import { sendMessage } from "../src/processors/send";
 import { sweep } from "../src/processors/sweep";
-import { freshOwner, localEnv } from "./env";
+import { freshOwner, localEnv, withRoomForAnotherWorkspace } from "./env";
 
 const env = localEnv();
 const sql = createSql(env.workerDatabaseUrl, 4);
@@ -77,13 +77,18 @@ const deps: Deps = {
 let owner: SupabaseClient;
 let tenantId: string;
 
+const made: string[] = [];
 async function newTenant(client: SupabaseClient, label: string): Promise<string> {
-  const { data, error } = await client.rpc("create_tenant", {
-    p_name: `Pipeline ${label}`,
-    p_slug: `itest-wa-${label}-${Date.now()}`,
-  });
+  const { data, error } = await withRoomForAnotherWorkspace(made, () =>
+    client.rpc("create_tenant", {
+      p_name: `Pipeline ${label}`,
+      p_slug: `itest-wa-${label}-${Date.now()}`,
+    }),
+  );
   if (error) throw new Error(error.message);
-  return (data as { id: string }).id;
+  const id = (data as { id: string }).id;
+  made.push(id);
+  return id;
 }
 
 async function beginMockConnection(client: SupabaseClient, tenant: string, ids = mockSignupIds()) {

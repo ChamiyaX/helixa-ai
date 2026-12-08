@@ -4,7 +4,8 @@
  * Requires: Docker + `npm run setup` (seeded database).
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { beforeAll, describe, expect, it } from "vitest";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "@/lib/database.types";
 import { SEED, SEED_PASSWORD, loadLocalEnv } from "../helpers/env";
 
@@ -213,6 +214,21 @@ describe("settings and ownership RPC authorization", () => {
 });
 
 describe("audit log keyset pagination", () => {
+  // The throwaway workspace is removed afterwards (LOCAL superuser, well-known local default):
+  // the seeded owner may have only one unpaid workspace, so leaving it would block the next run.
+  const made: string[] = [];
+  afterAll(async () => {
+    const admin = postgres(
+      process.env.ADMIN_DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+      { max: 1, onnotice: () => {} },
+    );
+    try {
+      await admin`delete from public.tenants where id = any(${made}::uuid[])`;
+    } finally {
+      await admin.end({ timeout: 5 });
+    }
+  });
+
   it("the cursor filter used by the audit page pages without overlap", async () => {
     // A throwaway workspace so seeded tenants are never modified.
     const owner = await signedIn("owner@acme.test");
@@ -222,6 +238,7 @@ describe("audit log keyset pagination", () => {
     });
     expect(created.error).toBeNull();
     const tenantId = (created.data as { id: string }).id;
+    made.push(tenantId);
     for (const n of [1, 2, 3]) {
       const invite = await owner.rpc("create_invitation", {
         p_tenant: tenantId,

@@ -84,6 +84,7 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX067: "The discount cannot be more than the items total.",
   HX068: "A delivery address is needed for home delivery.",
   HX069: "Keep a phone number on this order.",
+  HX070: "The free plan includes one workspace. Upgrade your workspace to add another.",
   "22023": "Please check the details you entered.",
 };
 

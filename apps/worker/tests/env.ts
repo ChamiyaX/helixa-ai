@@ -63,3 +63,36 @@ export async function freshOwner(label: string) {
   if (e2) throw new Error(e2.message);
   return client;
 }
+
+/**
+ * The free plan includes one workspace per owner. A test that needs one user to
+ * own several marks the ones made so far as paid for while it creates the next,
+ * then puts their subscriptions back exactly as they were.
+ */
+export async function withRoomForAnotherWorkspace<T>(
+  existingTenantIds: string[],
+  create: () => PromiseLike<T>,
+): Promise<T> {
+  if (existingTenantIds.length === 0) return create();
+  const { default: postgres } = await import("postgres");
+  const admin = postgres(localEnv().adminDatabaseUrl, { max: 1, onnotice: () => {} });
+  try {
+    const before = await admin<
+      { tenant_id: string; plan_id: string; status: string; trial_ends_at: Date | null }[]
+    >`select tenant_id, plan_id, status, trial_ends_at from public.subscriptions
+       where tenant_id = any(${existingTenantIds}::uuid[])`;
+    await admin`update public.subscriptions set plan_id = 'growth', status = 'active', trial_ends_at = null
+                 where tenant_id = any(${existingTenantIds}::uuid[])`;
+    try {
+      return await create();
+    } finally {
+      for (const s of before) {
+        await admin`update public.subscriptions
+                       set plan_id = ${s.plan_id}, status = ${s.status}, trial_ends_at = ${s.trial_ends_at}
+                     where tenant_id = ${s.tenant_id}`;
+      }
+    }
+  } finally {
+    await admin.end({ timeout: 5 });
+  }
+}

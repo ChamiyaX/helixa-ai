@@ -377,3 +377,12 @@ Column `orders.details_edited_at`. Function `public.update_order_details(tenant,
 ## 4.25 Product photos in messages (`20261228100000_ai_product_photos.sql`)
 - `messages.media` (jsonb, nullable): for an image message we send, `{bucket, path, product_id}` of a stored product picture. Constraint `messages_media_image`: only on outbound messages of type `image`, bucket `product-images`, a JPEG/PNG path inside the message's own workspace folder. Never a URL.
 - `app.ai_attach_photo(reply, product, caption)` (security invoker, worker only): adds one image message after the assistant's pending reply, for the first JPEG/PNG picture of an active product of the same workspace; at most three per reply; returns null when there is nothing to send.
+
+## 4.26 One workspace on the free plan (`20261229100000_one_free_workspace.sql`)
+
+- A person may own only one workspace that is not paid for. "Paid" means a subscription that is `active` or `past_due` on a plan with a price above zero; a trial, a free plan, or a cancelled or expired subscription does not count. A new workspace always starts on the default plan, so a second one can be created only once every workspace the person already owns is paid for.
+- `app.workspace_block(user)`: `'limit'` (10 owned workspaces), `'free_plan'`, or null. Not callable by `anon` or `authenticated`.
+- `public.workspace_allowance()`: `'ok'`, `'free_plan'` or `'limit'` for the signed-in user (the workspaces page uses it to show or hide the form).
+- `public.create_tenant` enforces it (error `HX070`), under a per-user advisory lock so two requests at once cannot both pass; it also now answers `HX002` for an address that is already taken before any other refusal.
+- Existing workspaces are not changed: someone who already owns several unpaid ones keeps them and cannot add another. Workspaces a person only belongs to (not as owner) do not count.
+- Rollback: restore `public.create_tenant` from `20261204100100_tenancy_rpcs.sql`, then drop the two functions.

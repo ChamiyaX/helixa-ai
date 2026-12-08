@@ -31,7 +31,7 @@ import {
   indexKnowledgeSource,
   type KnowledgeDeps,
 } from "../src/processors/knowledge";
-import { freshOwner, localEnv } from "./env";
+import { freshOwner, localEnv, withRoomForAnotherWorkspace } from "./env";
 
 const env = localEnv();
 if (!env.serviceRoleKey) throw new Error("SUPABASE_SERVICE_ROLE_KEY missing. Run `npm run setup`.");
@@ -69,13 +69,18 @@ let owner: SupabaseClient;
 let tenantA: string;
 let tenantB: string;
 
+const made: string[] = [];
 async function newTenant(label: string): Promise<string> {
-  const { data, error } = await owner.rpc("create_tenant", {
-    p_name: `Knowledge ${label}`,
-    p_slug: `itest-kb-${label}-${Date.now()}`,
-  });
+  const { data, error } = await withRoomForAnotherWorkspace(made, () =>
+    owner.rpc("create_tenant", {
+      p_name: `Knowledge ${label}`,
+      p_slug: `itest-kb-${label}-${Date.now()}`,
+    }),
+  );
   if (error) throw new Error(error.message);
-  return (data as { id: string }).id;
+  const id = (data as { id: string }).id;
+  made.push(id);
+  return id;
 }
 
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
