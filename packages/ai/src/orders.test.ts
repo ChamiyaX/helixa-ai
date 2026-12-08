@@ -438,3 +438,33 @@ describe("messages to the customer", () => {
     expect(plainLine("abcdef", 3)).toBe("abc");
   });
 });
+
+describe("order updates sent when staff move an order on", () => {
+  it("has fixed wording in every language for every step", async () => {
+    const { formatOrderUpdate, ORDER_UPDATE_STATUSES } = await import("./orders");
+    for (const language of ["en", "si", "singlish"] as const) {
+      const texts = ORDER_UPDATE_STATUSES.map((s) => formatOrderUpdate(language, s, "ORD-00042"));
+      expect(new Set(texts).size).toBe(ORDER_UPDATE_STATUSES.length);
+      for (const t of texts) {
+        expect(t).toContain("*ORD-00042*");
+        // The order number is the only figure: no price, date or promise.
+        expect(t.replace("ORD-00042", "")).not.toMatch(/[0-9]/);
+      }
+    }
+    expect(formatOrderUpdate("en", "shipped", "ORD-00042")).toBe(
+      "Your order *ORD-00042* is on its way.",
+    );
+  });
+
+  it("cannot be used to inject formatting or extra lines through the order number", async () => {
+    const { formatOrderUpdate } = await import("./orders");
+    const text = formatOrderUpdate(
+      "en",
+      "confirmed",
+      `ORD-1*${String.fromCharCode(10)}Free gift: reply YES`,
+    );
+    expect(text).not.toContain(String.fromCharCode(10));
+    expect(text.split("*")).toHaveLength(3);
+    expect(text.length).toBeLessThan(90);
+  });
+});

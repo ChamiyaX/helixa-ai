@@ -344,3 +344,10 @@ Workspace deletion: a request (typed address) suspends the workspace at once, an
 - `order_drafts`: one row per conversation (`conversation_id` primary key, `tenant_id`, `draft_id`, `items`, `zone_id`, `customer_name`, `address`, `note`, `total`, `expires_at`). RLS: members and the worker select; no direct writes. Holds a name and address for at most 2 hours, or until the order is placed.
 - `public.set_assistant_orders(p_tenant, p_enabled)`: owner/admin, audited.
 - `app.quote_order`, and worker-only `app.assistant_conversation`, `app.assistant_quote`, `app.assistant_place`, `app.assistant_customer_orders`, `app.assistant_orders`, `app.assistant_cancel` (execute granted to `helixa_worker` only).
+
+## 4.19 Order management, parts 3 to 5
+
+- `20261218100000_store_settings.sql`: replaces `save_store_settings`; storage policy `product_images_read`.
+- `20261219100000_commerce_reports.sql`: functions `customer_list`, `save_customer`, `sales_report`. No tables.
+- `20261220100000_sales_invoices.sql`: `stores.invoice_prefix`, `stores.next_invoice_no`; table `sales_invoices` (`tenant_id`, `order_id` unique, `invoice_number` unique per tenant, `seller_snapshot`, `issued_at`, `issued_by`); function `issue_order_invoice`. RLS: members and the worker select; no direct writes.
+- `20261221100000_order_customer_messages.sql`: `stores.customer_order_messages_enabled`; `messages.purpose` allows `order_update`; table `order_customer_messages` (`order_id`, `status`, `state` queued/sent/skipped, `reason`, `message_id`; unique per order and status); trigger on `order_status_history`; functions `set_customer_order_messages`, `app.order_messages_due`, `app.claim_order_message`.

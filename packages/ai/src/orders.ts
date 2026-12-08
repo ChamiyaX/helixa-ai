@@ -294,6 +294,8 @@ type Words = {
   unpaid: string;
   cancelled: (n: string) => string;
   whichOrder: string;
+  /** Updates sent when staff move the order on (see formatOrderUpdate). */
+  update: Record<OrderUpdateStatus, (n: string) => string>;
 };
 
 const WORDS: Record<Language, Words> = {
@@ -335,6 +337,12 @@ const WORDS: Record<Language, Words> = {
     unpaid: "not paid yet",
     cancelled: (n) => `Your order *${n}* has been cancelled.`,
     whichOrder: "You have more than one open order. Which order number should be cancelled?",
+    update: {
+      confirmed: (n) => `Your order *${n}* has been confirmed. Thank you!`,
+      shipped: (n) => `Your order *${n}* is on its way.`,
+      delivered: (n) => `Your order *${n}* has been delivered. Thank you!`,
+      cancelled: (n) => `Your order *${n}* has been cancelled. Reply here if you have a question.`,
+    },
   },
   si: {
     summary: "ඇණවුමේ සාරාංශය",
@@ -373,6 +381,12 @@ const WORDS: Record<Language, Words> = {
     unpaid: "තවම ගෙවලා නැහැ",
     cancelled: (n) => `ඔබගේ ඇණවුම *${n}* අවලංගු කළා.`,
     whichOrder: "ඔබට විවෘත ඇණවුම් එකකට වඩා තියෙනවා. අවලංගු කරන්න ඕන ඇණවුම් අංකය කියන්න.",
+    update: {
+      confirmed: (n) => `ඔබගේ ඇණවුම *${n}* තහවුරු කළා. ස්තූතියි!`,
+      shipped: (n) => `ඔබගේ ඇණවුම *${n}* දැන් එවලා තියෙන්නේ.`,
+      delivered: (n) => `ඔබගේ ඇණවුම *${n}* ලැබුණා. ස්තූතියි!`,
+      cancelled: (n) => `ඔබගේ ඇණවුම *${n}* අවලංගු කළා. ප්‍රශ්නයක් තියෙනවා නම් මෙතනම කියන්න.`,
+    },
   },
   singlish: {
     summary: "Order summary",
@@ -413,6 +427,13 @@ const WORDS: Record<Language, Words> = {
     cancelled: (n) => `Oyage order eka *${n}* cancel kala.`,
     whichOrder:
       "Oyata open orders ekakata wada thiyenawa. Cancel karanna one order number eka kiyanna.",
+    update: {
+      confirmed: (n) => `Oyage order eka *${n}* confirm kala. Thank you!`,
+      shipped: (n) => `Oyage order eka *${n}* dan yawala thiyenne.`,
+      delivered: (n) => `Oyage order eka *${n}* deliver kala. Thank you!`,
+      cancelled: (n) =>
+        `Oyage order eka *${n}* cancel kala. Prashnayak thiyenawa nam methanama kiyanna.`,
+    },
   },
 };
 
@@ -529,6 +550,22 @@ export function formatOrderStatus(language: Language, orders: OrderStatusRow[]):
         `${w.order} *${o.order_number}*: ${w.status[o.status] ?? o.status}. ${w.total}: ${money(o.total, o.currency)} (${o.payment_status === "paid" ? w.paid : w.unpaid}).`,
     )
     .join("\n");
+}
+
+export const ORDER_UPDATE_STATUSES = ["confirmed", "shipped", "delivered", "cancelled"] as const;
+export type OrderUpdateStatus = (typeof ORDER_UPDATE_STATUSES)[number];
+
+/**
+ * The message a customer gets when staff move their order on. Fixed wording:
+ * it carries the order number and nothing else, so it cannot state a price,
+ * a delivery time or a reason that the system did not check.
+ */
+export function formatOrderUpdate(
+  language: Language,
+  status: OrderUpdateStatus,
+  orderNumber: string,
+): string {
+  return WORDS[language].update[status](plainLine(orderNumber, 24));
 }
 
 export function formatOrderCancelled(language: Language, orderNumber: string): string {

@@ -237,3 +237,40 @@ export async function saveStoreSettingsAction(_prev: State, formData: FormData):
   revalidatePath(`/t/${auth.ctx.tenant.slug}/products`, "layout");
   return { ok: true, message: "Store details saved." };
 }
+
+export async function issueInvoiceAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "orders.manage");
+  if (!auth.ok) return auth;
+  const order = uuidSchema.safeParse(formString(formData, "orderId"));
+  if (!order.success) return BAD;
+  const supabase = await createClient();
+  const { data: number, error } = await supabase.rpc("issue_order_invoice", {
+    p_tenant: auth.ctx.tenant.id,
+    p_order: order.data,
+  });
+  if (error) return fail(error.code);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/orders/${order.data}`);
+  return { ok: true, message: `Invoice ${number} created.` };
+}
+
+export async function setCustomerOrderMessagesAction(
+  _prev: State,
+  formData: FormData,
+): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "commerce.manage");
+  if (!auth.ok) return auth;
+  const enabled = formData.get("enabled") === "on";
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_customer_order_messages", {
+    p_tenant: auth.ctx.tenant.id,
+    p_enabled: enabled,
+  });
+  if (error) return fail(error.code);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/orders`);
+  return {
+    ok: true,
+    message: enabled
+      ? "Saved. Customers will be told when their WhatsApp order moves on."
+      : "Saved. Customers are no longer sent order updates.",
+  };
+}

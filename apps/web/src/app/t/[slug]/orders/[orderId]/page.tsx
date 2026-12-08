@@ -18,7 +18,8 @@ import { formatDateTime } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/feedback";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { OrderStatusForm, PaymentForm } from "../forms";
+import { hasUnprintableText } from "@/lib/sales-invoice-pdf";
+import { IssueInvoiceForm, OrderStatusForm, PaymentForm } from "../forms";
 import { ORDER_STATUS_BADGE } from "../shared";
 
 export const metadata: Metadata = { title: "Order" };
@@ -34,37 +35,54 @@ export default async function OrderPage({
   const { tenant, role } = await getTenantContext(slug);
   if (!uuidSchema.safeParse(orderId).success) notFound();
   const supabase = await createClient();
-  const [{ data: order }, { data: items }, { data: history }, { data: payments }] =
-    await Promise.all([
-      supabase
-        .from("orders")
-        .select(
-          "id, order_number, order_status, payment_status, payment_method, source, subtotal, discount_total, delivery_fee, tax_total, grand_total, amount_paid, currency, customer_snapshot, delivery_snapshot, delivery_address_snapshot, customer_note, cancel_reason, conversation_id, customer_id, created_at",
-        )
-        .eq("tenant_id", tenant.id)
-        .eq("id", orderId)
-        .maybeSingle(),
-      supabase
-        .from("order_items")
-        .select(
-          "id, product_name_snapshot, variant_snapshot, sku_snapshot, unit_price, quantity, line_total",
-        )
-        .eq("tenant_id", tenant.id)
-        .eq("order_id", orderId)
-        .order("position"),
-      supabase
-        .from("order_status_history")
-        .select("id, from_status, to_status, reason, actor_type, created_at")
-        .eq("tenant_id", tenant.id)
-        .eq("order_id", orderId)
-        .order("created_at"),
-      supabase
-        .from("order_payments")
-        .select("id, method, amount, note, created_at")
-        .eq("tenant_id", tenant.id)
-        .eq("order_id", orderId)
-        .order("created_at"),
-    ]);
+  const [
+    { data: updates },
+    { data: invoice },
+    { data: order },
+    { data: items },
+    { data: history },
+    { data: payments },
+  ] = await Promise.all([
+    supabase
+      .from("order_customer_messages")
+      .select("status, state, reason")
+      .eq("tenant_id", tenant.id)
+      .eq("order_id", orderId),
+    supabase
+      .from("sales_invoices")
+      .select("invoice_number, issued_at")
+      .eq("tenant_id", tenant.id)
+      .eq("order_id", orderId)
+      .maybeSingle(),
+    supabase
+      .from("orders")
+      .select(
+        "id, order_number, order_status, payment_status, payment_method, source, subtotal, discount_total, delivery_fee, tax_total, grand_total, amount_paid, currency, customer_snapshot, delivery_snapshot, delivery_address_snapshot, customer_note, cancel_reason, conversation_id, customer_id, created_at",
+      )
+      .eq("tenant_id", tenant.id)
+      .eq("id", orderId)
+      .maybeSingle(),
+    supabase
+      .from("order_items")
+      .select(
+        "id, product_name_snapshot, variant_snapshot, sku_snapshot, unit_price, quantity, line_total",
+      )
+      .eq("tenant_id", tenant.id)
+      .eq("order_id", orderId)
+      .order("position"),
+    supabase
+      .from("order_status_history")
+      .select("id, from_status, to_status, reason, actor_type, created_at")
+      .eq("tenant_id", tenant.id)
+      .eq("order_id", orderId)
+      .order("created_at"),
+    supabase
+      .from("order_payments")
+      .select("id, method, amount, note, created_at")
+      .eq("tenant_id", tenant.id)
+      .eq("order_id", orderId)
+      .order("created_at"),
+  ]);
   if (!order) notFound();
   const canManage = can(role, "orders.manage") && tenant.status === "active";
   const status = order.order_status as OrderStatus;
@@ -73,6 +91,11 @@ export default async function OrderPage({
   const address = (order.delivery_address_snapshot ?? {}) as Snapshot;
   const money = (n: number) => formatMoney(n, order.currency);
   const balance = order.grand_total - order.amount_paid;
+  const unprintable = [
+    customer.name,
+    [address.line1, address.line2, address.city].filter(Boolean).join(" "),
+    ...(items ?? []).map((i) => i.product_name_snapshot),
+  ].some((t) => typeof t === "string" && hasUnprintableText(t));
   const addressLine = [address.line1, address.line2, address.city].filter(Boolean).join(", ");
 
   return (
@@ -163,6 +186,45 @@ export default async function OrderPage({
             <Line label="Paid" value={money(order.amount_paid)} />
             <Line label="Balance due" value={money(balance)} />
           </dl>
+        </CardContent>
+      </Card>
+
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle>Invoice</CardTitle>
+          <CardDescription>
+            A numbered PDF for this order, to send to the customer yourself. It is not a tax
+            invoice: no tax is calculated or shown.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          {invoice ? (
+            <p>
+              <span className="font-medium" data-testid="invoice-number">
+                {invoice.invoice_number}
+              </span>{" "}
+              · created {formatDateTime(invoice.issued_at)} ·{" "}
+              <a
+                href={`/t/${tenant.slug}/orders/${order.id}/invoice`}
+                className="text-accent hover:underline"
+                data-testid="invoice-pdf"
+              >
+                Download PDF
+              </a>
+            </p>
+          ) : status === "cancelled" ? (
+            <p className="text-muted-foreground">A cancelled order cannot be invoiced.</p>
+          ) : canManage ? (
+            <IssueInvoiceForm slug={tenant.slug} orderId={order.id} />
+          ) : (
+            <p className="text-muted-foreground">No invoice has been created for this order.</p>
+          )}
+          {unprintable && status !== "cancelled" ? (
+            <p className="text-xs text-muted-foreground" data-testid="invoice-script-note">
+              Sinhala and Tamil text cannot be printed in the PDF yet; it appears as question marks.
+              Names written in English letters print normally.
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -265,12 +327,44 @@ export default async function OrderPage({
                 <span className="text-muted-foreground">{formatDateTime(h.created_at)}</span> ·{" "}
                 {ORDER_STATUS_LABELS[h.to_status as OrderStatus] ?? h.to_status}
                 {h.reason ? ` · ${h.reason}` : ""}
+                {customerUpdate(updates, h.to_status)}
               </li>
             ))}
           </ol>
         </CardContent>
       </Card>
     </>
+  );
+}
+
+const UPDATE_SKIPPED: Record<string, string> = {
+  WINDOW_CLOSED: "more than 24 hours since their last message",
+  OPTED_OUT: "they asked not to be messaged",
+  NOT_CONNECTED: "WhatsApp was not connected",
+  AUTOMATION_OFF: "automated messages are off for this WhatsApp connection",
+  SUPERSEDED: "the order had already moved on",
+  STALE: "it could not be sent in time",
+  DISABLED: "order updates were switched off",
+  SERVICE_PAUSED: "the workspace was not active",
+};
+
+/** Whether the customer was told about this step (only for WhatsApp orders with updates on). */
+function customerUpdate(
+  updates: { status: string; state: string; reason: string | null }[] | null,
+  status: string,
+) {
+  const u = (updates ?? []).find((x) => x.status === status);
+  if (!u) return null;
+  const text =
+    u.state === "sent"
+      ? "update added to the customer&rsquo;s WhatsApp chat"
+      : u.state === "queued"
+        ? "telling the customer…"
+        : `customer not told: ${UPDATE_SKIPPED[u.reason ?? ""] ?? "it could not be sent"}`;
+  return (
+    <span className="block text-xs text-muted-foreground" data-testid="customer-update">
+      {text}
+    </span>
   );
 }
 

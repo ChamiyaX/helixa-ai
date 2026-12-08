@@ -251,6 +251,7 @@ test("owner: store details and the WhatsApp orders switch", async ({ page }) => 
 test("an agent cannot open store details", async ({ page }) => {
   await signIn(page, "agent@acme.test", `/t/${SLUG}/orders`);
   await expect(page.getByTestId("store-settings")).toHaveCount(0);
+  await expect(page.getByTestId("customer-order-messages-form")).toHaveCount(0);
   await expect(page.getByTestId("assistant-orders-form")).toHaveCount(0);
   await page.goto(`/t/${SLUG}/orders/settings`);
   await expect(page.getByText("You do not have access to this page")).toBeVisible();
@@ -349,4 +350,83 @@ test("a viewer can read customers and the report but not edit a customer", async
   }
   await page.goto(`/t/${SLUG}/orders/reports`);
   await expect(page.getByTestId("report-figures")).toBeVisible();
+});
+
+test("an invoice is created once for an order and downloads as a PDF", async ({
+  page,
+  playwright,
+}) => {
+  const product = `E2E Invoice Item ${Date.now()}`;
+  await signIn(page, "owner@acme.test", `/t/${SLUG}/products/new`);
+  const form = page.getByTestId("product-form");
+  await form.getByLabel("Name").fill(product);
+  await form.getByLabel(/^Price/).fill("1200");
+  await form.getByRole("button", { name: "Add product" }).click();
+  await expect(page.getByTestId("product-name")).toHaveText(product);
+  const row = page.getByTestId("stock-row");
+  await row.getByLabel(/^Quantity for/).fill("3");
+  await row.getByRole("button", { name: "Update" }).click();
+  await expect(row.getByTestId("available")).toHaveText("3");
+
+  await page.goto(`/t/${SLUG}/orders/new`);
+  const order = page.getByTestId("order-form");
+  await order
+    .getByLabel("Item 1")
+    .selectOption({ label: `${product} · LKR 1,200.00 · 3 available` });
+  await order.getByLabel("Name").fill("Invoice Customer");
+  await order.getByLabel("Phone").fill("077 555 0188");
+  await order.getByLabel("Address", { exact: true }).fill("9 Temple Road");
+  await order.getByRole("button", { name: "Create order" }).click();
+  await expect(page.getByTestId("order-number")).toHaveText(/^ORD-\d{5}$/);
+  const invoiceUrl = `${page.url()}/invoice`;
+
+  // Nothing to download before the invoice exists.
+  expect((await page.request.get(invoiceUrl)).status()).toBe(404);
+
+  await page
+    .getByTestId("issue-invoice-form")
+    .getByRole("button", { name: "Create invoice" })
+    .click();
+  const number = page.getByTestId("invoice-number");
+  await expect(number).toHaveText(/^INV-\d{5}$/);
+  const invoiceNumber = await number.innerText();
+  await expect(page.getByTestId("issue-invoice-form")).toHaveCount(0);
+  await expect(page.getByTestId("invoice-script-note")).toHaveCount(0);
+
+  const download = page.waitForEvent("download");
+  await page.getByTestId("invoice-pdf").click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe(`invoice-${invoiceNumber}.pdf`);
+  const bytes = await (await import("node:fs/promises")).readFile((await file.path())!);
+  expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+
+  // The number does not change, and someone who is not signed in gets nothing.
+  await page.reload();
+  await expect(number).toHaveText(invoiceNumber);
+  const anonymous = await playwright.request.newContext();
+  const response = await anonymous.get(invoiceUrl, { maxRedirects: 0 });
+  expect(response.status()).not.toBe(200);
+  expect(response.headers()["content-type"] ?? "").not.toContain("pdf");
+  await anonymous.dispose();
+});
+
+test("owner: the order updates switch can be turned on and off", async ({ page }) => {
+  await signIn(page, "owner@acme.test", `/t/${SLUG}/orders`);
+  const form = page.getByTestId("customer-order-messages-form");
+  const box = form.getByRole("checkbox");
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(
+    form.getByText("Customers will be told when their WhatsApp order moves on."),
+  ).toBeVisible();
+  await page.reload();
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form.getByText("Customers are no longer sent order updates.")).toBeVisible();
+  // An order entered by staff shows no customer update in its history.
+  await page.getByTestId("order-row").first().getByRole("link").click();
+  await expect(page.getByTestId("order-number")).toBeVisible();
+  await expect(page.getByTestId("customer-update")).toHaveCount(0);
 });

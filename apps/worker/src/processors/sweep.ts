@@ -94,6 +94,15 @@ export async function sweep(deps: Deps): Promise<Record<string, number>> {
     }
   }
 
+  // Order updates for customers waiting to be sent (stale ones are dropped there).
+  const orderMessages = await sql<{ tenant_id: string; message_ref: string }[]>`
+    select tenant_id, message_ref from app.order_messages_due()
+  `;
+  for (const m of orderMessages) {
+    counts.order_customer_message = (counts.order_customer_message ?? 0) + 1;
+    await enqueue.add("order.customer_message", { tenantId: m.tenant_id, id: m.message_ref });
+  }
+
   // Knowledge base: lost or stuck indexing jobs, and Storage files left after deletes.
   const knowledge = await sql<(DueRow & { revision: number; attempts: number })[]>`
     select kind, tenant_id, ref_id, revision, attempts from app.knowledge_due_work()

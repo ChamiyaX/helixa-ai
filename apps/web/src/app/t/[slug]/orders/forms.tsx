@@ -14,10 +14,12 @@ import { fieldError, FormMessage, SubmitButton, submitKeepingValues } from "@/co
 import {
   createOrderAction,
   deleteDeliveryZoneAction,
+  issueInvoiceAction,
   recordPaymentAction,
   saveDeliveryZoneAction,
   saveStoreSettingsAction,
   setAssistantOrdersAction,
+  setCustomerOrderMessagesAction,
   setOrderStatusAction,
 } from "./actions";
 
@@ -622,6 +624,50 @@ export function StoreSettingsForm({ slug, store }: { slug: string; store: StoreV
         </span>
       </label>
       <SubmitButton pendingText="Saving…" disabled={pending}>
+        Save
+      </SubmitButton>
+      {state ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+export function IssueInvoiceForm({ slug, orderId }: { slug: string; orderId: string }) {
+  const [state, action] = useActionState(issueInvoiceAction, null);
+  return (
+    <form action={action} className="space-y-3" data-testid="issue-invoice-form">
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="orderId" value={orderId} />
+      <SubmitButton variant="outline" pendingText="Creating…">
+        Create invoice
+      </SubmitButton>
+      {state && !state.ok ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+export function CustomerOrderMessagesForm({ slug, enabled }: { slug: string; enabled: boolean }) {
+  const [state, action] = useActionState(setCustomerOrderMessagesAction, null);
+  return (
+    <form action={action} className="space-y-3" data-testid="customer-order-messages-form">
+      <input type="hidden" name="slug" value={slug} />
+      <label className="flex items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          name="enabled"
+          defaultChecked={enabled}
+          className={`mt-0.5 ${checkboxClass}`}
+        />
+        <span>
+          <span className="font-medium">Tell customers when their order moves on</span>
+          <span className="mt-0.5 block text-muted-foreground">
+            When you confirm, ship, deliver or cancel an order that was placed on WhatsApp, the
+            customer gets a short message in that chat. It is sent only within 24 hours of their
+            last message and never to someone who asked you to stop; otherwise it is skipped. Orders
+            entered by your team are not messaged.
+          </span>
+        </span>
+      </label>
+      <SubmitButton variant="outline" pendingText="Saving…">
         Save
       </SubmitButton>
       {state ? <FormMessage state={state} /> : null}

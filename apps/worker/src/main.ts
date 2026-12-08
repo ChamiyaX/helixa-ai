@@ -32,6 +32,7 @@ import { processEvent } from "./processors/process-event";
 import { disconnectConnection, finalizeConnection, retrySyncs } from "./processors/connection";
 import { sendMessage } from "./processors/send";
 import { sweep } from "./processors/sweep";
+import { sendOrderCustomerMessage } from "./processors/order-message";
 import { automationInbound, sendFollowUp, syncTemplates } from "./processors/automation";
 import {
   buildExport,
@@ -140,6 +141,8 @@ async function handle(job: Job): Promise<unknown> {
       return automationInbound(deps, job.data as JobMap["automation.inbound"]);
     case "automation.followup":
       return sendFollowUp(deps, job.data as JobMap["automation.followup"]);
+    case "order.customer_message":
+      return sendOrderCustomerMessage(deps, job.data as JobMap["order.customer_message"]);
     case "templates.sync":
       return syncTemplates(deps, job.data as JobMap["templates.sync"]);
     case "maintenance.sweep":

@@ -257,3 +257,16 @@ See `docs/runbooks/incident-response.md` (alert playbook, security containment, 
 - `customer_list`, `sales_report` and `save_customer` check that the caller is a member of the workspace in the argument and filter every query by it. Another workspace's member gets an error, not an empty result.
 - Customer names, phone numbers, emails, addresses and notes are personal data. Every member of the workspace can read them (as they already could through orders); only owner, admin, supervisor and agent can edit, and edits are audited. They are not yet part of the workspace data export, and there is no delete in the dashboard.
 - The customer search text is matched literally (wildcards escaped) and limited in length.
+
+## Order management (part 5: sales invoices)
+
+- The PDF route returns 404 unless the caller is signed in, a member of the workspace in the URL, and the invoice exists; rows are read with the caller's session, so row-level security applies. Responses are `private, no-store`.
+- Invoices cannot be inserted, changed or deleted through the API; only `issue_order_invoice` creates one, and it is audited.
+- The document states that it is not a tax invoice. No compliance claim is made anywhere.
+
+## Order management (part 6: order updates to the customer)
+
+- No new way to message a customer: the update is an ordinary pending message, created by a worker-only function that applies the existing rules (24-hour window, opt-out, connected, service active, automation switch on Baileys). A failed rule means the message is skipped permanently, never deferred or sent as a template.
+- The text is fixed and carries only the order number; the order number is stripped of formatting and line breaks.
+- Only an owner or admin can switch the feature on, and the change is audited. Staff cannot queue or send an update directly.
+- Baileys is unofficial and can get a number restricted. Nothing here hides automated sending or works around WhatsApp's limits.

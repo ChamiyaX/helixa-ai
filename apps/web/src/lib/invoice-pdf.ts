@@ -43,7 +43,7 @@ function displayName(name: string, slug: string): string {
   return !safe || safe.includes("?") ? slug : safe;
 }
 
-function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const lines: string[] = [];
   let line = "";
   for (const word of text.split(/\s+/).filter(Boolean)) {

@@ -1685,6 +1685,65 @@ export type Database = {
           },
         ];
       };
+      order_customer_messages: {
+        Row: {
+          created_at: string;
+          id: string;
+          message_id: string | null;
+          order_id: string;
+          processed_at: string | null;
+          reason: string | null;
+          state: string;
+          status: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          message_id?: string | null;
+          order_id: string;
+          processed_at?: string | null;
+          reason?: string | null;
+          state?: string;
+          status: string;
+          tenant_id: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          message_id?: string | null;
+          order_id?: string;
+          processed_at?: string | null;
+          reason?: string | null;
+          state?: string;
+          status?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "order_customer_messages_message_id_fkey";
+            columns: ["message_id"];
+            isOneToOne: false;
+            referencedRelation: "messages";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_customer_messages_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_customer_messages_tenant_id_order_id_fkey";
+            columns: ["tenant_id", "order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
       order_drafts: {
         Row: {
           address: NonNullable<Json>;
@@ -2637,6 +2696,52 @@ export type Database = {
         };
         Relationships: [];
       };
+      sales_invoices: {
+        Row: {
+          id: string;
+          invoice_number: string;
+          issued_at: string;
+          issued_by: string | null;
+          order_id: string;
+          seller_snapshot: NonNullable<Json>;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: string;
+          invoice_number: string;
+          issued_at?: string;
+          issued_by?: string | null;
+          order_id: string;
+          seller_snapshot?: NonNullable<Json>;
+          tenant_id: string;
+        };
+        Update: {
+          id?: string;
+          invoice_number?: string;
+          issued_at?: string;
+          issued_by?: string | null;
+          order_id?: string;
+          seller_snapshot?: NonNullable<Json>;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sales_invoices_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_invoices_tenant_id_order_id_fkey";
+            columns: ["tenant_id", "order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
       scheduled_messages: {
         Row: {
           body: string;
@@ -2741,8 +2846,11 @@ export type Database = {
           contact_phone: string | null;
           created_at: string;
           currency: string;
+          customer_order_messages_enabled: boolean;
           description: string;
+          invoice_prefix: string;
           name: string;
+          next_invoice_no: number;
           next_order_no: number;
           online_payment_enabled: boolean;
           order_prefix: string;
@@ -2759,8 +2867,11 @@ export type Database = {
           contact_phone?: string | null;
           created_at?: string;
           currency?: string;
+          customer_order_messages_enabled?: boolean;
           description?: string;
+          invoice_prefix?: string;
           name: string;
+          next_invoice_no?: number;
           next_order_no?: number;
           online_payment_enabled?: boolean;
           order_prefix?: string;
@@ -2776,8 +2887,11 @@ export type Database = {
           contact_phone?: string | null;
           created_at?: string;
           currency?: string;
+          customer_order_messages_enabled?: boolean;
           description?: string;
+          invoice_prefix?: string;
           name?: string;
+          next_invoice_no?: number;
           next_order_no?: number;
           online_payment_enabled?: boolean;
           order_prefix?: string;
@@ -3707,6 +3821,7 @@ export type Database = {
       disconnect_whatsapp: { Args: { p_tenant: string }; Returns: string };
       erase_contact: { Args: { p_contact: string; p_tenant: string }; Returns: undefined };
       get_invitation: { Args: { p_token: string }; Returns: Json };
+      issue_order_invoice: { Args: { p_order: string; p_tenant: string }; Returns: string };
       mark_contact_opted_out: { Args: { p_contact: string; p_note: string }; Returns: undefined };
       mark_conversation_read: { Args: { p_conversation: string }; Returns: undefined };
       record_export_download: { Args: { p_export: string }; Returns: string };
@@ -3816,6 +3931,10 @@ export type Database = {
       set_baileys_automation: { Args: { p_enabled: boolean; p_tenant: string }; Returns: boolean };
       set_conversation_status: {
         Args: { p_conversation: string; p_status: string };
+        Returns: undefined;
+      };
+      set_customer_order_messages: {
+        Args: { p_enabled: boolean; p_tenant: string };
         Returns: undefined;
       };
       set_message_retention: { Args: { p_months: number; p_tenant: string }; Returns: undefined };

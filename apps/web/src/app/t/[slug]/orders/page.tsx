@@ -16,7 +16,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, EmptyState } from "@/components/ui/feedback";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { AssistantOrdersForm } from "./forms";
+import { AssistantOrdersForm, CustomerOrderMessagesForm } from "./forms";
 import { ORDER_STATUS_BADGE } from "./shared";
 
 export const metadata: Metadata = { title: "Orders" };
@@ -49,7 +49,7 @@ export default async function OrdersPage({
     query,
     supabase
       .from("stores")
-      .select("assistant_orders_enabled")
+      .select("assistant_orders_enabled, customer_order_messages_enabled")
       .eq("tenant_id", tenant.id)
       .maybeSingle(),
   ]);
@@ -101,11 +101,17 @@ export default async function OrdersPage({
               product.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-6">
             <AssistantOrdersForm
               slug={tenant.slug}
               enabled={store?.assistant_orders_enabled ?? false}
             />
+            <div className="border-t border-border pt-6">
+              <CustomerOrderMessagesForm
+                slug={tenant.slug}
+                enabled={store?.customer_order_messages_enabled ?? false}
+              />
+            </div>
           </CardContent>
         </Card>
       ) : null}

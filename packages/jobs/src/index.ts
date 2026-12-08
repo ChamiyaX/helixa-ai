@@ -53,6 +53,8 @@ export type JobMap = {
   "automation.inbound": { tenantId: string; messageId: string };
   /** Send one due follow-up (re-checked under its row lock). */
   "automation.followup": { tenantId: string; followUpId: string };
+  /** Tell a customer their order moved on (re-checked under its row lock). */
+  "order.customer_message": { tenantId: string; id: string };
   /** Refresh the connection's message templates from Meta. */
   "templates.sync": { tenantId: string; connectionId: string; requestId?: string };
   "maintenance.sweep": Record<string, never>;
@@ -92,6 +94,7 @@ export const QUEUE_FOR: Record<JobName, QueueName> = {
   "ai.test": "ai",
   "automation.inbound": "automation",
   "automation.followup": "automation",
+  "order.customer_message": "automation",
   "templates.sync": "automation",
   "maintenance.sweep": "maintenance",
   "maintenance.retention": "maintenance",
@@ -132,6 +135,8 @@ export function jobIdFor<K extends JobName>(name: K, data: JobMap[K]): string | 
       return `auto-${d.messageId}`;
     case "automation.followup":
       return `fu-${d.followUpId}`;
+    case "order.customer_message":
+      return `ocm-${d.id}`;
     case "templates.sync":
       return `tsync-${d.connectionId}-${d.requestId ?? "auto"}`;
     case "export.build":
@@ -192,6 +197,13 @@ export const JOB_OPTIONS: Record<JobName, JobsOptions> = {
   },
   "automation.followup": {
     removeOnComplete: { age: 3600, count: 1000 },
+    removeOnFail: { age: 600 },
+    attempts: 3,
+    backoff: { type: "exponential", delay: 5000 },
+  },
+  // Completed jobs are dropped quickly: the row itself records the outcome.
+  "order.customer_message": {
+    removeOnComplete: { age: 300, count: 1000 },
     removeOnFail: { age: 600 },
     attempts: 3,
     backoff: { type: "exponential", delay: 5000 },

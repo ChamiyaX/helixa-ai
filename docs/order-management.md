@@ -1,6 +1,6 @@
 # Order management (OMS)
 
-Status on 2026-12-08: **parts 1 to 4 are built and tested**. Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
+Status on 2026-12-08: **parts 1 to 6 are built and tested**. Part 1: catalog, stock, customers, delivery areas, the central order service, manual orders in the dashboard, cash-on-delivery payments, owner notifications for orders. Part 6: order updates to the customer on WhatsApp (section 11). Part 5: sales invoices as PDF (section 10). Part 4: customers screen and sales report (section 9). Part 3: product pictures and the store details screen (section 8). Part 2: orders taken by the WhatsApp assistant (section 7), tested with a scripted model only; its quality with the real model has not been measured. The parts listed under "Not built yet" do not exist; nothing in the product pretends they do.
 
 Source specification: "Helixa AI OMS — final technical architecture". This document records what was found in the repository first, how the specification was adapted to it, what exists, and how to deploy and roll back.
 
@@ -77,10 +77,9 @@ Error codes: `HX050`–`HX059` (`packages/core/src/errors.ts`).
 | Part of the specification                                    | State                                                                                                                         |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
 | Public store `/store/<slug>`, guest checkout, order tracking | Not started. `stores.published` and `orders.tracking_token` are in place for it. Needs rate limits before it can be exposed.  |
-| WhatsApp assistant: `get_invoice`, `send_invoice`           | Not possible until sales invoices exist. The other assistant tools are covered in section 7.                                  |
-| Sales invoices, numbering, tax, PDF, sending by WhatsApp     | Not started. `orders.tax_total` is always 0. Generated invoices must not be described as legally compliant.                   |
+| Tax on orders and invoices; sending an invoice by WhatsApp | Not started. `orders.tax_total` is always 0 and invoices say they are not tax invoices. The assistant's `get_invoice` / `send_invoice` are not built. |
 | Online payment gateway and webhooks, refunds                 | Not started. The interface (`createPayment`, `verifyPayment`, `handleWebhook`, `refundPayment`, `getPaymentStatus`) is not written; `order_payments.provider` / `provider_reference` are reserved for it. |
-| Customer messages about their order (confirmation, shipped)  | Not started. Only the owner is notified.                                                                                      |
+| Order updates for orders entered by staff or placed on a website; updates outside the 24-hour window (templates) | Not started. Only orders placed in a WhatsApp conversation are messaged, and only inside the window (section 11). |
 | Editing an order's items, returns, deleting a customer | Not started. A returned item is recorded today as a manual `returned` stock change. |
 | Custom store domains                                         | Out of scope for now (as in the specification).                                                                               |
 
@@ -148,7 +147,7 @@ Usage records keep outcome `sent` or `handover`; the step is visible in the flag
 - Not tested with the real model (no API key in the development environment). How reliably it picks the right product, asks for missing details and recognises a confirmation must be watched on a test workspace before relying on it.
 - The dashboard test console does not take orders.
 - Catalogs above 60 active products are narrowed by word overlap with the customer's message; a product described in very different words may be missed.
-- Cash on delivery only. No customer message when the status later changes.
+- Cash on delivery only.
 
 ### Deploying part 2
 
@@ -199,3 +198,61 @@ Tests: `supabase/tests/database/17_commerce_reports.test.sql` (figures, cancelle
 Limits: the lists stop at 200 customers / 100 orders per customer with no paging; no export to a file; no custom date range on the screen (the function accepts any range up to a year); a customer cannot be deleted or merged from the dashboard.
 
 Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web** only. No new environment variables. Rolling back: redeploy the previous web image; to remove the database side, drop the three functions.
+
+## 10. Part 5: sales invoices
+
+- On an order's page, staff who manage orders press **Create invoice**. The order gets the workspace's next number (`INV-00001`, …) and a **Download PDF** link that every member who can see the order can use.
+- One invoice per order. Asking again returns the same number. A cancelled order cannot be invoiced; an order cancelled after its invoice keeps it, and the PDF then says "ORDER CANCELLED" with nothing payable.
+- The invoice row stores the number, date, who created it and the **seller's name and contact at that moment**. Customer, address, items and prices come from the order, whose rows are already snapshots. Paid and balance are read from the order when the PDF is produced, so a later cash-on-delivery payment shows up.
+- The PDF is built on request (`pdf-lib`, as for platform invoices) and not stored.
+
+What it is not:
+
+- **Not a tax invoice.** No tax is calculated anywhere; the PDF says so in its footer and the screen says so next to the button. Nothing in the product describes the document as legally compliant. A business that must issue tax invoices needs its own.
+- **Not sent to the customer.** The owner downloads it and sends it themselves. Sending by WhatsApp and the assistant's `get_invoice` / `send_invoice` are not built.
+- **Latin text only.** The standard PDF fonts cannot print Sinhala or Tamil; such text appears as question marks, and the order page warns when an order contains it. Proper support needs an embedded font and text shaping, which `pdf-lib` does not do.
+- No credit notes, no editing or voiding, no custom prefix on a screen (`stores.invoice_prefix` exists, default `INV`), no logo.
+
+Migration `supabase/migrations/20261220100000_sales_invoices.sql`: columns `stores.invoice_prefix`, `stores.next_invoice_no`; table `sales_invoices` (RLS: members and the worker select, no direct writes; `unique (order_id)`, `unique (tenant_id, invoice_number)`); `public.issue_order_invoice` (owner/admin/supervisor/agent, audited, numbering serialised on the store row).
+
+Code: `apps/web/src/lib/sales-invoice-pdf.ts` (new), `apps/web/src/app/t/[slug]/orders/[orderId]/invoice/route.ts` (new; 404 unless signed in, a member, and the invoice exists), the Invoice card on the order page, `issueInvoiceAction`.
+
+Tests: `supabase/tests/database/18_sales_invoices.test.sql` (roles, numbering, once per order, cancelled orders, seller snapshot, no direct writes, isolation), `apps/web/src/lib/sales-invoice-pdf.test.ts` (layout, many items over several pages, unprintable text, file name), one browser test (create, download, not available before creation or when signed out).
+
+Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web** only. No new environment variables. Rolling back: redeploy the previous web image. To remove the database side (this **loses issued invoice numbers**): drop `public.issue_order_invoice`, table `sales_invoices`, and the two `stores` columns.
+
+## 11. Part 6: order updates to the customer
+
+Off by default. An owner or admin switches it on under **Orders → Orders on WhatsApp → Tell customers when their order moves on** (`stores.customer_order_messages_enabled`).
+
+When staff move an order to **confirmed, shipped, delivered or cancelled**, and the order was **placed in a WhatsApp conversation**, the customer gets one short fixed message in that conversation ("Your order *ORD-00012* is on its way."), in the language the assistant last used with them, else the workspace default.
+
+Rules, all checked in the database at the moment of sending (`app.claim_order_message`):
+
+- only inside the 24 hours after the customer's last message; no template is used to get around a closed window;
+- never to a contact who opted out;
+- only while the connection is connected and the workspace's service is active;
+- over a Baileys connection only when its owner has switched automation on (the existing rule for automated texts);
+- only if the order is still at that step (confirm and ship in one go → only "on its way" is sent);
+- at most once per order and step (`unique (order_id, status)`), and not later than an hour after the step.
+
+A message that fails a rule is **skipped for good**, with the reason kept and shown in the order's history ("customer not told: more than 24 hours since their last message"). A step the customer took themselves (cancelling through the assistant) is not announced back. "Ready to ship" and "processing" are not announced.
+
+The wording is fixed in `packages/ai/src/orders.ts` (English, Sinhala, Singlish) and contains the order number only: no price, no delivery time, no cancellation reason. The model is not involved.
+
+How it runs: a trigger on `order_status_history` queues a row in `order_customer_messages`; the worker's existing minute sweeper turns queued rows into `order.customer_message` jobs (automation queue); the job creates an ordinary pending row in `public.messages` (`purpose = 'order_update'`), which the existing sender delivers on either provider. No new queue, container, session or environment variable. Expect up to about a minute's delay.
+
+Not covered:
+
+- orders entered by staff, even if the customer also has a WhatsApp chat;
+- anything after the 24-hour window (would need an approved template and consent);
+- the dashboard says the update was *added to the chat*; whether WhatsApp delivered it is shown in the Inbox like any other message;
+- Baileys: the rule is tested in the database only; no message was sent through a real Baileys session in testing. Baileys remains an unofficial connection with a risk of the number being restricted, and this feature adds automated messages to it only when the owner has already switched automation on.
+
+Migration `supabase/migrations/20261221100000_order_customer_messages.sql`: column `stores.customer_order_messages_enabled`; `messages.purpose` gains `order_update`; table `order_customer_messages` (RLS: members and the worker select, no direct writes); `public.set_customer_order_messages` (owner/admin, audited); trigger function `app.queue_order_customer_message`; worker-only `app.order_messages_due`, `app.claim_order_message`.
+
+Code: `apps/worker/src/processors/order-message.ts` (new), `sweep.ts`, `main.ts`; `packages/jobs/src/index.ts` (job `order.customer_message`); `formatOrderUpdate` in `packages/ai/src/orders.ts`; the switch and the history line in the dashboard.
+
+Tests: `supabase/tests/database/19_order_customer_messages.test.sql` (every rule above, roles, isolation), `apps/worker/tests/order-messages.test.ts` (real database, mock Graph API: sent once, language, sweeper, opt-out), unit tests for the wording, one browser test for the switch.
+
+Deploying: `npx supabase db push --remote`, then rebuild and redeploy **web and worker** (the worker must be the new image before the switch is turned on, otherwise queued updates are dropped after an hour unsent). Rolling back: turn the switch off, or redeploy the previous images (queued rows then expire unsent). To remove the database side: drop the trigger and its function, the two worker functions, `set_customer_order_messages`, table `order_customer_messages`, the column, and restore the previous `messages_purpose_check` (only possible while no message has `purpose = 'order_update'`).
