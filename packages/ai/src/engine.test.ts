@@ -335,7 +335,12 @@ describe("OpenAI Responses adapter (fake server)", () => {
         ],
       },
     ],
-    usage: { input_tokens: 900, output_tokens: 60, input_tokens_details: { cached_tokens: 400 } },
+    usage: {
+      input_tokens: 900,
+      output_tokens: 60,
+      input_tokens_details: { cached_tokens: 400 },
+      output_tokens_details: { reasoning_tokens: 16 },
+    },
   };
 
   it("sends strict structured output with store=false and parses the result", async () => {
@@ -361,7 +366,12 @@ describe("OpenAI Responses adapter (fake server)", () => {
     });
     expect(sent).not.toHaveProperty("temperature");
     expect(r.output).toMatchObject({ reply: "Rs. 350" });
-    expect(r.usage).toEqual({ inputTokens: 900, cachedTokens: 400, outputTokens: 60 });
+    expect(r.usage).toEqual({
+      inputTokens: 900,
+      cachedTokens: 400,
+      outputTokens: 60,
+      reasoningTokens: 16,
+    });
   });
 
   it("reports refusals and truncation", () => {

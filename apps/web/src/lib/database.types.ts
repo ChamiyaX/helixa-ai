@@ -27,6 +27,7 @@ export type Database = {
           reply_message_id: string | null;
           retrieval: NonNullable<Json>;
           tenant_id: string;
+          timings: Json | null;
           trigger_message_id: string | null;
         };
         ComputedFields: never;
@@ -53,6 +54,7 @@ export type Database = {
           reply_message_id?: string | null;
           retrieval?: NonNullable<Json>;
           tenant_id: string;
+          timings?: Json | null;
           trigger_message_id?: string | null;
         };
         Update: {
@@ -78,6 +80,7 @@ export type Database = {
           reply_message_id?: string | null;
           retrieval?: NonNullable<Json>;
           tenant_id?: string;
+          timings?: Json | null;
           trigger_message_id?: string | null;
         };
         Relationships: [

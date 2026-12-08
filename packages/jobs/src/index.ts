@@ -156,8 +156,23 @@ export function jobIdFor<K extends JobName>(name: K, data: JobMap[K]): string | 
   }
 }
 
-/** How long an AI reply waits for more messages from the same customer. */
-export const AI_REPLY_DELAY_MS = 1000;
+/**
+ * The wait between 0 and 5000 ms an operator asked for, or the default (1000)
+ * when it is not set or not a whole number in that range.
+ */
+export function replyDelayMs(setting: string | undefined): number {
+  if (setting === undefined || !/^[0-9]{1,4}$/.test(setting.trim())) return 1000;
+  const ms = Number(setting.trim());
+  return ms <= 5000 ? ms : 1000;
+}
+
+/**
+ * How long an AI reply waits for more messages from the same customer, so a
+ * burst ("hi" / "price?" / "for the red one") gets one answer. Every reply is
+ * this much slower; a shorter wait answers sooner but splits more bursts into
+ * several answers. Set AI_REPLY_DELAY_MS on the worker to change it.
+ */
+export const AI_REPLY_DELAY_MS = replyDelayMs(process.env.AI_REPLY_DELAY_MS);
 
 const BASE: JobsOptions = {
   removeOnComplete: { age: 3600, count: 1000 },

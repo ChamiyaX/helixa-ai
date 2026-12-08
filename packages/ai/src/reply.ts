@@ -43,6 +43,8 @@ export type ReplyOutcome = {
   usage: ChatUsage;
   model: string;
   latencyMs: number;
+  /** Where the time went, in milliseconds (latencyMs = model + check). */
+  timings: { promptBuildMs: number; modelMs: number; postprocessMs: number };
   /** Extra flags about the input (not the output). */
   inputFlags: ("injection_suspected" | "poisoned_passage_dropped")[];
   /** Passages actually given to the model (instruction-like ones are dropped). */
@@ -73,6 +75,7 @@ export async function decideReply(opts: {
 }): Promise<ReplyOutcome> {
   // Knowledge that reads like instructions to an AI (e.g. a poisoned web page)
   // is dropped: genuine business facts never need to address the assistant.
+  const begun = Date.now();
   const passages = opts.passages.filter((p) => !looksLikeInjection(p.content));
   const inputFlags: ReplyOutcome["inputFlags"] = [];
   if (passages.length < opts.passages.length) inputFlags.push("poisoned_passage_dropped");
@@ -109,6 +112,7 @@ export async function decideReply(opts: {
       weakContextAction: opts.profile.weakContextAction,
     },
   });
+  const answered = Date.now();
   const raw = result.output as { action?: unknown; order?: unknown; summary?: unknown } | null;
   // An order step, unless the model is handing over (a complaint always goes to a person).
   const request =
@@ -150,6 +154,11 @@ export async function decideReply(opts: {
     usage: result.usage,
     model: result.model,
     latencyMs: Date.now() - started,
+    timings: {
+      promptBuildMs: started - begun,
+      modelMs: answered - started,
+      postprocessMs: Date.now() - answered,
+    },
     inputFlags,
     passages,
     modelLanguage: typeof out?.language === "string" ? out.language : null,

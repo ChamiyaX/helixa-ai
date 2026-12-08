@@ -15,7 +15,13 @@ import { wordTokens } from "./text";
 export const MOCK_CHAT_LABEL = "MOCK assistant — quotes the best matching passage, not an AI model";
 export const MOCK_CHAT_MODEL = "mock-extractive-1";
 
-export type ChatUsage = { inputTokens: number; cachedTokens: number; outputTokens: number };
+export type ChatUsage = {
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  /** Part of outputTokens the model spent reasoning (0 when it reports none). */
+  reasoningTokens?: number;
+};
 
 export type ChatRequest = {
   instructions: string;
@@ -69,6 +75,7 @@ type ResponsesBody = {
     input_tokens?: number;
     output_tokens?: number;
     input_tokens_details?: { cached_tokens?: number };
+    output_tokens_details?: { reasoning_tokens?: number };
   };
 };
 
@@ -177,6 +184,7 @@ export function parseResponsesBody(body: ResponsesBody, fallbackModel: string): 
       inputTokens: body.usage?.input_tokens ?? 0,
       cachedTokens: body.usage?.input_tokens_details?.cached_tokens ?? 0,
       outputTokens: body.usage?.output_tokens ?? 0,
+      reasoningTokens: body.usage?.output_tokens_details?.reasoning_tokens ?? 0,
     },
   };
 }

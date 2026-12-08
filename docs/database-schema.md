@@ -367,3 +367,9 @@ Column `orders.items_edited_at`. Function `public.update_order_items(tenant, ord
 ## 4.23 Order management, part 10 (`20261225100000_order_detail_edits.sql`)
 
 Column `orders.details_edited_at`. Function `public.update_order_details(tenant, order, data)`.
+
+## 4.24 Reply timings (`20261226100000_ai_reply_timings.sql`)
+- `ai_usage_records.timings` (jsonb, nullable): how long each stage of one reply took, in milliseconds, plus a few counters. Durations and counts only. The keys are listed in `docs/runbooks/reply-latency.md`.
+- `app.ai_reply_sent(message, send_ms)`: the worker adds the send time and the end-to-end time to its own workspace's record once the reply went out (the worker cannot update usage records directly).
+- `app.ai_latency_report(since, tenant, include_mock)`: percentiles per stage, for the platform's own monitoring. Not callable by `anon` or `authenticated`.
+- Index `ai_usage_records_reply` on `reply_message_id`.

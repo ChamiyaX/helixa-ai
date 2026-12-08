@@ -164,6 +164,7 @@ export async function sendBaileysMessage(
   });
   if (!marked) return "skipped";
 
+  const sendStarted = Date.now();
   try {
     await session.send(jid, r.body, messageId);
   } catch (e) {
@@ -175,11 +176,17 @@ export async function sendBaileysMessage(
       "WhatsApp Web did not confirm this message. Check before resending.",
     );
   }
-  await withTenant(
-    sql,
-    job.tenantId,
-    (tx) =>
-      tx`update public.messages set status = 'sent' where id = ${r.id} and status = 'sending'`,
+  const sendMs = Date.now() - sendStarted;
+  await withTenant(sql, job.tenantId, async (tx) => {
+    await tx`update public.messages set status = 'sent' where id = ${r.id} and status = 'sending'`;
+    // The assistant's reply (or its hand-over notice): keep how long the send
+    // took and the end-to-end time.
+    if (r.source === "ai" || r.source === "system")
+      await tx`select app.ai_reply_sent(${r.id}, ${sendMs})`;
+  });
+  log.info(
+    { messageId: job.messageId, channel: "baileys", source: r.source, whatsapp_send_ms: sendMs },
+    "message sent",
   );
   return "sent";
 }

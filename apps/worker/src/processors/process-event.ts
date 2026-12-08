@@ -66,16 +66,19 @@ export async function processEvent(
           }
           await applyEvent(tx, r, event, inbound);
         }
-        await tx`
+        // Two independent rows: sent together (one round trip while the tenant lock is held).
+        await Promise.all([
+          tx`
           update public.whatsapp_connections set last_webhook_at = now() where id = ${route.connection_id}
-        `;
-        // Same transaction as the effects: processed means applied.
-        await tx`
+        `,
+          // Same transaction as the effects: processed means applied.
+          tx`
           update public.webhook_events
           set status = 'processed', processed_at = now(), attempts = attempts + 1, last_error = null,
               tenant_id = ${route.tenant_id}, connection_id = ${route.connection_id}
           where id = ${ev.id}
-        `;
+        `,
+        ]);
       },
       { lock: true },
     );

@@ -78,6 +78,25 @@ const HISTORY_LIMIT = 12;
 const MEDIA_TYPES = new Set(["image", "audio", "voice", "video", "document"]);
 const BURST_LIMIT = 5;
 
+/**
+ * Newest first, by when each message really happened.
+ *
+ * WhatsApp gives a customer message's time in whole seconds, while our own
+ * messages are timed to the millisecond. A customer who writes in the same
+ * second as (but after) our reply would sort BEFORE it and look already
+ * answered. A customer message really happened somewhere between its stated
+ * second and the moment we stored it, so the later end of that range is used.
+ */
+export function newestFirst<
+  T extends { direction: "inbound" | "outbound"; occurred_at: Date; created_at: Date },
+>(rows: T[]): T[] {
+  const at = (m: T) =>
+    m.direction === "inbound"
+      ? Math.min(m.occurred_at.getTime() + 999, m.created_at.getTime())
+      : m.occurred_at.getTime();
+  return [...rows].sort((a, b) => at(b) - at(a) || b.created_at.getTime() - a.created_at.getTime());
+}
+
 async function loadConfig(tx: Tx): Promise<ConfigRow | null> {
   const [row] = await tx<ConfigRow[]>`
     select a.enabled, a.display_name, a.tone, a.reply_language_mode, a.fixed_language,
@@ -116,8 +135,15 @@ async function retrieve(
   ai: AiDeps,
   tenantId: string,
   question: string,
-): Promise<{ passages: Passage[]; embeddingTokens: number }> {
+): Promise<{
+  passages: Passage[];
+  embeddingTokens: number;
+  embeddingMs: number;
+  searchMs: number;
+}> {
+  const started = Date.now();
   const { vectors, tokens } = await ai.embeddings.embed([question]);
+  const embedded = Date.now();
   const rows = await withTenant(
     deps.sql,
     tenantId,
@@ -138,6 +164,8 @@ async function retrieve(
   );
   return {
     embeddingTokens: tokens,
+    embeddingMs: embedded - started,
+    searchMs: Date.now() - embedded,
     passages: rows.map((r, i) => ({
       ref: `K${i + 1}`,
       chunkId: r.chunk_id,
@@ -167,18 +195,19 @@ export async function loadOrdering(
     select currency from public.stores
      where tenant_id = app.worker_tenant() and assistant_orders_enabled and cod_enabled`;
   if (!store) return null;
-  const rows = await tx<
-    {
-      product_id: string;
-      variant_id: string | null;
-      name: string;
-      variant_name: string | null;
-      description: string;
-      price: string;
-      track_inventory: boolean;
-      available: number | null;
-    }[]
-  >`
+  const [rows, zones, [draft]] = await Promise.all([
+    tx<
+      {
+        product_id: string;
+        variant_id: string | null;
+        name: string;
+        variant_name: string | null;
+        description: string;
+        price: string;
+        track_inventory: boolean;
+        available: number | null;
+      }[]
+    >`
     select p.id as product_id, v.id as variant_id, p.name, v.name as variant_name, p.description,
            coalesce(v.price_override, p.price)::text as price, p.track_inventory,
            (i.on_hand - i.reserved) as available
@@ -187,7 +216,23 @@ export async function loadOrdering(
       left join public.inventory i on i.product_id = p.id and i.variant_id is not distinct from v.id
      where p.status = 'active'
      order by p.featured desc, p.name, v.position
-     limit 500`;
+     limit 500`,
+    tx<
+      {
+        id: string;
+        name: string;
+        method: "home_delivery" | "pickup";
+        fee: string;
+        free_over: string | null;
+        eta_text: string | null;
+      }[]
+    >`
+    select id, name, method, fee::text, free_over::text, eta_text from public.delivery_zones
+     where active order by name limit 30`,
+    tx`
+    select 1 from public.order_drafts
+     where conversation_id = ${conversationId} and expires_at > now()`,
+  ]);
   let chosen = [...rows];
   if (rows.length > CATALOG_LIMIT) {
     const asked = new Set(wordTokens(conversationText).filter((w) => w.length > 2));
@@ -200,21 +245,6 @@ export async function loadOrdering(
       .sort((a, b) => a.i - b.i)
       .map((x) => x.r);
   }
-  const zones = await tx<
-    {
-      id: string;
-      name: string;
-      method: "home_delivery" | "pickup";
-      fee: string;
-      free_over: string | null;
-      eta_text: string | null;
-    }[]
-  >`
-    select id, name, method, fee::text, free_over::text, eta_text from public.delivery_zones
-     where active order by name limit 30`;
-  const [draft] = await tx`
-    select 1 from public.order_drafts
-     where conversation_id = ${conversationId} and expires_at > now()`;
   return {
     currency: store.currency,
     items: chosen.map((r, i) => ({
@@ -359,65 +389,84 @@ export async function aiReply(
   opts: { final: boolean },
 ): Promise<string> {
   const { tenantId, conversationId, messageId } = job;
+  const jobStarted = Date.now();
+  // Stage durations in milliseconds (never message text or contact details).
+  const timings: Record<string, number> = {};
 
   // 1. Read state: is there anything for the AI to do?
+  // The reads do not depend on each other, so they are sent together and
+  // answered in one round trip instead of one each.
   const state = await withTenant(deps.sql, tenantId, async (tx) => {
-    const config = await loadConfig(tx);
-    const [conv] = await tx<
-      {
-        version: number;
-        control_mode: string;
-        status: string;
-        recent: boolean;
-        connection_status: string;
-        opted_out: boolean;
-        baileys_automation_off: boolean;
-        agent_idle_seconds: number | null;
-        customer_name: string | null;
-      }[]
-    >`
+    const [config, [conv], [decided], [gate], recent, [prev], [used]] = await Promise.all([
+      loadConfig(tx),
+      tx<
+        {
+          version: number;
+          control_mode: string;
+          status: string;
+          recent: boolean;
+          connection_status: string;
+          opted_out: boolean;
+          baileys_automation_off: boolean;
+          agent_idle_seconds: number | null;
+          customer_name: string | null;
+          provider: string;
+          queue_ms: number | null;
+        }[]
+      >`
       select c.version, c.control_mode, c.status,
              extract(epoch from now() - app.last_agent_activity(c.id))::float8 as agent_idle_seconds,
              coalesce(c.last_inbound_at > now() - interval '24 hours', false) as recent,
              w.status as connection_status, ct.opted_out_at is not null as opted_out,
              coalesce(ct.app_contact_name, ct.profile_name) as customer_name,
-             (w.provider = 'baileys' and not w.automation_enabled) as baileys_automation_off
+             (w.provider = 'baileys' and not w.automation_enabled) as baileys_automation_off,
+             w.provider,
+             (select round(extract(epoch from clock_timestamp() - m.created_at) * 1000)::integer
+                from public.messages m where m.id = ${messageId}) as queue_ms
         from public.conversations c
         join public.whatsapp_connections w on w.id = c.connection_id
         join public.contacts ct on ct.id = c.contact_id
        where c.id = ${conversationId}
-    `;
-    const [decided] = await tx`
+    `,
+      tx`
       select 1 from public.ai_usage_records
        where kind = 'reply' and trigger_message_id = ${messageId}
-    `;
-    // Phase 7: automation decides first (opt-out, keywords, leads, business hours).
-    const [gate] = await tx<{ ai_allowed: boolean }[]>`
+    `,
+      // Phase 7: automation decides first (opt-out, keywords, leads, business hours).
+      tx<{ ai_allowed: boolean }[]>`
       select ai_allowed from public.automation_runs where dedupe_key = ${`inbound:${messageId}`}
-    `;
-    const recent = await tx<(MessageRow & { occurred_at: Date })[]>`
-      select id, direction, source, type, body, occurred_at from public.messages
+    `,
+      tx<(MessageRow & { occurred_at: Date; created_at: Date })[]>`
+      select id, direction, source, type, body, occurred_at, created_at from public.messages
        where conversation_id = ${conversationId}
          and (direction = 'inbound' or status <> 'failed')
        order by occurred_at desc, created_at desc
        limit ${HISTORY_LIMIT + BURST_LIMIT}
-    `;
-    const [prev] = await tx<{ language: Language | null }[]>`
+    `,
+      tx<{ language: Language | null }[]>`
       select language from public.ai_usage_records
        where conversation_id = ${conversationId} and language is not null
        order by created_at desc limit 1
-    `;
+    `,
+      // This month's usage, for the platform-managed limits below.
+      tx<{ replies: string; tokens: string }[]>`
+      select replies::text, tokens::text from app.ai_month_usage(${tenantId})
+    `,
+    ]);
     return {
       config,
       conv,
+      used,
       decided: !!decided,
       gate: gate?.ai_allowed ?? null,
-      recent,
+      recent: newestFirst(recent),
       previousLanguage: prev?.language ?? null,
     };
   });
 
   const { config, conv } = state;
+  timings.conversation_load_ms = Date.now() - jobStarted;
+  if (conv?.queue_ms != null) timings.queue_ms = Math.max(0, conv.queue_ms);
   if (!config?.enabled) return "skipped:disabled";
   // Suspended workspace or lapsed subscription: no AI replies.
   if (config.service_state !== "active") return `skipped:service_${config.service_state}`;
@@ -496,8 +545,14 @@ export async function aiReply(
     rec: Decision,
     act: (tx: Tx) => Promise<{ outcome?: string; messageId?: string | null }>,
   ): Promise<string> => {
+    const commitStarted = Date.now();
+    timings.processing_ms = commitStarted - jobStarted;
+    timings.passages = rec.passages.length;
+    timings.history_turns = history.length;
+    if (rec.result?.usage.reasoningTokens)
+      timings.reasoning_tokens = rec.result.usage.reasoningTokens;
     try {
-      return await withTenant(deps.sql, tenantId, async (tx) => {
+      const outcome = await withTenant(deps.sql, tenantId, async (tx) => {
         const applied = await act(tx);
         const outcome = applied.outcome ?? rec.outcome;
         const usage = rec.result?.usage ?? { inputTokens: 0, cachedTokens: 0, outputTokens: 0 };
@@ -512,14 +567,14 @@ export async function aiReply(
           insert into public.ai_usage_records
             (tenant_id, kind, conversation_id, trigger_message_id, reply_message_id, provider, model,
              embedding_model, mock, outcome, language, input_tokens, cached_tokens, output_tokens,
-             embedding_tokens, latency_ms, cost_usd, retrieval, flags, error_code)
+             embedding_tokens, latency_ms, cost_usd, retrieval, flags, error_code, timings)
           values (${tenantId}, 'reply', ${conversationId}, ${messageId}, ${applied.messageId ?? null},
                   ${providerOf(ai.chat)}, ${rec.result?.model ?? ai.chat.model}, ${ai.embeddings.model},
                   ${ai.chat.mock || ai.embeddings.mock}, ${outcome}, ${language},
                   ${usage.inputTokens}, ${usage.cachedTokens}, ${usage.outputTokens},
                   ${rec.embeddingTokens}, ${rec.result?.latencyMs ?? null}, ${cost},
                   ${tx.json(retrievalRefs(rec.result, rec.passages))}, ${rec.flags.slice(0, 20)}::text[],
-                  ${rec.errorCode ?? null})
+                  ${rec.errorCode ?? null}, ${tx.json(timings)})
           on conflict (tenant_id, trigger_message_id) where kind = 'reply' do nothing
           returning id
         `;
@@ -530,6 +585,27 @@ export async function aiReply(
         }
         return outcome;
       });
+      // One line per decision. `cid` (the customer message's internal id) ties it
+      // to the other log lines of the same reply.
+      deps.log.info(
+        {
+          cid: messageId,
+          tenantId,
+          conversationId,
+          channel: conv.provider,
+          model: rec.result?.model ?? ai.chat.model,
+          outcome,
+          error_category: rec.errorCode ?? null,
+          input_tokens: rec.result?.usage.inputTokens ?? 0,
+          cached_tokens: rec.result?.usage.cachedTokens ?? 0,
+          output_tokens: rec.result?.usage.outputTokens ?? 0,
+          embedding_tokens: rec.embeddingTokens,
+          ...timings,
+          commit_ms: Date.now() - commitStarted,
+        },
+        "ai reply timing",
+      );
+      return outcome;
     } catch (e) {
       if (e instanceof AlreadyDecided) return "duplicate";
       throw e;
@@ -581,15 +657,17 @@ export async function aiReply(
       }))
     : null;
   retrieval?.catch(() => {}); // handled where it is awaited
+  // The live catalog does not depend on the knowledge search: read it meanwhile.
+  const orderingStarted = Date.now();
+  const orderingLoad = customerText
+    ? withTenant(deps.sql, tenantId, (tx) =>
+        loadOrdering(tx, conversationId, history.map((t) => t.text).join("\n")),
+      ).then((ordering) => ({ ordering, ms: Date.now() - orderingStarted }))
+    : null;
+  orderingLoad?.catch(() => {}); // handled where it is awaited
 
   // 2. Limits (platform-managed): over the limit → a human takes it.
-  const [used] = await withTenant(
-    deps.sql,
-    tenantId,
-    (tx) => tx<{ replies: string; tokens: string }[]>`
-      select replies::text, tokens::text from app.ai_month_usage(${tenantId})
-    `,
-  );
+  const used = state.used;
   if (
     Number(used?.replies ?? 0) >= config.monthly_reply_limit ||
     Number(used?.tokens ?? 0) >= Number(config.monthly_token_limit)
@@ -627,11 +705,13 @@ export async function aiReply(
   let embeddingTokens = 0;
   let result: ReplyOutcome;
   try {
-    let retrieveMs: number;
-    ({ passages, embeddingTokens, ms: retrieveMs } = await retrieval!);
-    const ordering = await withTenant(deps.sql, tenantId, (tx) =>
-      loadOrdering(tx, conversationId, history.map((t) => t.text).join("\n")),
-    );
+    const waited = await retrieval!;
+    ({ passages, embeddingTokens } = waited);
+    timings.retrieval_ms = waited.ms;
+    timings.embedding_ms = waited.embeddingMs;
+    timings.vector_search_ms = waited.searchMs;
+    const { ordering, ms: orderingMs } = await orderingLoad!;
+    timings.ordering_ms = orderingMs;
     result = await decideReply({
       ordering,
       chat: ai.chat,
@@ -642,10 +722,9 @@ export async function aiReply(
       customerText,
       customerName: conv.customer_name,
     });
-    deps.log.info(
-      { tenantId, conversationId, retrieve_ms: retrieveMs, model_ms: result.latencyMs },
-      "ai reply timing",
-    );
+    timings.prompt_build_ms = result.timings.promptBuildMs;
+    timings.openai_total_ms = result.timings.modelMs;
+    timings.postprocess_ms = result.timings.postprocessMs;
   } catch (e) {
     const { code, retryable } = errorCode(e);
     if (retryable && !opts.final) throw e;

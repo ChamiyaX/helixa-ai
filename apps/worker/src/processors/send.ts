@@ -32,6 +32,7 @@ type SendRow = {
   connection_id: string;
   connection_status: string;
   is_mock: boolean;
+  provider: string;
   phone_number_id: string;
   wa_id: string | null;
   opted_out_at: Date | null;
@@ -55,29 +56,13 @@ export async function sendMessage(
          where id = ${job.messageId}`,
     ).then(() => `failed:${code}`);
 
-  // The optional WhatsApp Web (Baileys) provider sends from its own service.
-  // Its messages never reach the Cloud API path below.
-  const [provider] = await withTenant(
-    sql,
-    job.tenantId,
-    (tx) => tx<{ provider: string }[]>`
-      select w.provider from public.messages m
-        join public.conversations c on c.id = m.conversation_id
-        join public.whatsapp_connections w on w.id = c.connection_id
-       where m.id = ${job.messageId}`,
-  );
-  if (provider?.provider === "baileys") {
-    await deps.enqueue.add("baileys.send", job);
-    return "routed:baileys";
-  }
-
-  // Claim the message.
+  // Claim the message (one transaction; the provider is read with it).
   const row = await withTenant(sql, job.tenantId, async (tx) => {
     const [r] = await tx<SendRow[]>`
       select m.id, m.status, m.body, m.source, m.type, m.purpose, m.template, m.conversation_version, m.conversation_id, c.connection_id,
              c.control_mode, c.version as current_version,
              m.ai_assist, (m.ai_assist and app.last_agent_activity(c.id) > m.created_at) as agent_after,
-             w.status as connection_status, w.is_mock, w.phone_number_id,
+             w.status as connection_status, w.is_mock, w.phone_number_id, w.provider,
              ct.wa_id, ct.opted_out_at, app.service_state(m.tenant_id) as service_state,
              (select k.ciphertext from public.encrypted_credentials k
                where k.connection_id = w.id and k.kind = 'meta_business_token' and k.revoked_at is null
@@ -89,6 +74,9 @@ export async function sendMessage(
       where m.id = ${job.messageId} and m.direction = 'outbound'
       for update of m for share of c
     `;
+    // The optional WhatsApp Web (Baileys) provider sends from its own service.
+    // Its messages never reach the Cloud API path below and are not claimed here.
+    if (r?.provider === "baileys") return "baileys" as const;
     if (!r || r.status !== "pending") return null;
     // An AI reply goes out only if no human took over since it was generated.
     // The share lock serialises this check with take-over/resume (which lock the
@@ -101,6 +89,10 @@ export async function sendMessage(
     await tx`update public.messages set status = 'sending', attempts = attempts + 1 where id = ${r.id}`;
     return r;
   });
+  if (row === "baileys") {
+    await deps.enqueue.add("baileys.send", job);
+    return "routed:baileys";
+  }
   if (!row) return "skipped";
   if (row === "superseded") return "failed:SUPERSEDED";
 
@@ -139,6 +131,7 @@ export async function sendMessage(
   }
 
   try {
+    const sendStarted = Date.now();
     const tpl = row.type === "template" ? row.template : null;
     if (row.type === "template" && !isTemplate(tpl)) {
       return fail("BAD_TEMPLATE", "Template details are missing.");
@@ -151,6 +144,7 @@ export async function sendMessage(
           params: tpl.params,
         })
       : await graph.sendText(token, row.phone_number_id, { to: row.wa_id, body: row.body });
+    const sendMs = Date.now() - sendStarted;
     await withTenant(
       sql,
       job.tenantId,
@@ -159,6 +153,10 @@ export async function sendMessage(
           update public.messages set wa_message_id = ${waMessageId}, status = 'sent', error_code = null, error_title = null
           where id = ${row.id}
         `;
+        // The assistant's reply (or its hand-over notice): keep how long the send
+        // took and the end-to-end time.
+        if (row.source === "ai" || row.source === "system")
+          await tx`select app.ai_reply_sent(${row.id}, ${sendMs})`;
         // Status webhooks may have arrived before we knew the wamid: apply the best one.
         const events = await tx<
           {
@@ -182,6 +180,10 @@ export async function sendMessage(
         }
       },
       { lock: true },
+    );
+    log.info(
+      { messageId: job.messageId, channel: "meta", source: row.source, whatsapp_send_ms: sendMs },
+      "message sent",
     );
     return "sent";
   } catch (e) {

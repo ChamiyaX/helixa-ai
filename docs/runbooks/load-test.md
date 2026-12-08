@@ -15,7 +15,7 @@ The script refuses any non-local host. It creates a workspace owned by the seede
 
 At the end it deletes the workspace.
 
-> The AI is the labelled **LOCAL MOCK**, which answers instantly. "Send → AI decision" therefore measures queueing and pipeline overhead plus the deliberate 2.5 s wait for follow-up messages (`AI_REPLY_DELAY_MS`). It does **not** include a real model's latency. Every mock decision was a handover, because the workspace has no knowledge.
+> The AI is the labelled **LOCAL MOCK**, which answers instantly. "Send → AI decision" therefore measures queueing and pipeline overhead plus the deliberate wait for follow-up messages (`AI_REPLY_DELAY_MS`; 2.5 s when this was measured, 1 s now, see [reply-latency.md](reply-latency.md)). It does **not** include a real model's latency. Every mock decision was a handover, because the workspace has no knowledge.
 
 ## Setup measured
 - Windows 11, Docker Desktop (WSL2), on one developer laptop.

@@ -561,3 +561,54 @@ describe("test console", () => {
     expect(row!.n).toBe(1);
   });
 });
+
+describe("reply timing and quick follow-ups", () => {
+  it("records where the time went, without any message text", async () => {
+    await configure(A, true);
+    const { job } = await customerSays(A, "What is the warranty?");
+    expect(await aiReply(deps, ai, job, { final: false })).toBe("sent");
+    const send = queued.find((j) => j.name === "message.send")?.data as JobMap["message.send"];
+    expect(await sendMessage(deps, send, { final: false })).toBe("sent");
+    const [u] = await admin<{ timings: Record<string, number> }[]>`
+      select timings from public.ai_usage_records where trigger_message_id = ${job.messageId}`;
+    for (const key of [
+      "queue_ms",
+      "conversation_load_ms",
+      "retrieval_ms",
+      "embedding_ms",
+      "vector_search_ms",
+      "prompt_build_ms",
+      "openai_total_ms",
+      "processing_ms",
+      "whatsapp_send_ms",
+      "end_to_end_ms",
+    ]) {
+      expect(u!.timings[key], key).toBeGreaterThanOrEqual(0);
+    }
+    expect(Object.values(u!.timings).every((v) => typeof v === "number")).toBe(true);
+    expect(JSON.stringify(u!.timings)).not.toMatch(/warranty|9477/i);
+
+    // Another workspace's worker cannot touch this record.
+    await withTenant(sql, B.tenantId, (tx) => tx`select app.ai_reply_sent(${send.messageId}, 5)`);
+    const [again] = await admin<{ timings: Record<string, number> }[]>`
+      select timings from public.ai_usage_records where trigger_message_id = ${job.messageId}`;
+    expect(again!.timings).toEqual(u!.timings);
+  });
+
+  it("answers a customer who writes in the same second as the previous reply", async () => {
+    await configure(A, true);
+    const first = await customerSays(A, "What is the warranty?");
+    expect(await aiReply(deps, ai, first.job, { final: false })).toBe("sent");
+    // WhatsApp times customer messages in whole seconds; our reply is timed to
+    // the millisecond. Place the reply just inside the current second, so the
+    // next customer message is stamped earlier than it although it came later.
+    await admin`
+      update public.messages set occurred_at = date_trunc('second', clock_timestamp()) + interval '1 millisecond'
+       where conversation_id = ${first.job.conversationId} and direction = 'outbound'`;
+    const second = await customerSays(A, "How much is delivery to Kandy?", first.waId);
+    expect(second.job.conversationId).toBe(first.job.conversationId);
+    expect(await aiReply(deps, ai, second.job, { final: false })).toBe("sent");
+    const s = await state(A, second.job.conversationId);
+    expect(s.messages.at(-1)!.body).toContain("Rs. 350");
+  });
+});
