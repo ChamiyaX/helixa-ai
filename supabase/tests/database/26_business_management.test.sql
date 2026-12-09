@@ -206,5 +206,156 @@ select is((public.admin_business_overview('d6d6d6d6-2600-4000-8000-00000000000a'
   'the overview counts the business''s products');
 select is(public.admin_business_overview('d6d6d6d6-2600-4000-8000-0000000000ff'), null, 'an unknown business has no overview');
 
+
+-------------------------------------------------------------------------------
+-- Per-business modules (spec §3)
+-------------------------------------------------------------------------------
+reset role;
+-- A second product in A with an open order, and a third with no orders.
+insert into public.products (id, tenant_id, name, price, status) values
+  ('e6e6e6e6-2600-4000-8000-0000000000a2', 'd6d6d6d6-2600-4000-8000-00000000000a', 'A Ordered', 50, 'active'),
+  ('e6e6e6e6-2600-4000-8000-0000000000a3', 'd6d6d6d6-2600-4000-8000-00000000000a', 'A Spare', 70, 'active');
+insert into public.orders (id, tenant_id, order_number, source, payment_method, subtotal, grand_total, currency,
+                           idempotency_key, tracking_token) values
+  ('b8b8b8b8-2600-4000-8000-00000000000a', 'd6d6d6d6-2600-4000-8000-00000000000a', 'BM-0001', 'manual', 'cod',
+   50, 50, 'LKR', 'bm-test-order-1', repeat('t', 40));
+insert into public.order_items (tenant_id, order_id, product_id, product_name_snapshot, unit_price, quantity, line_total)
+values ('d6d6d6d6-2600-4000-8000-00000000000a', 'b8b8b8b8-2600-4000-8000-00000000000a',
+        'e6e6e6e6-2600-4000-8000-0000000000a2', 'A Ordered', 50, 1, 50);
+
+set local role authenticated;
+-- The platform admin's session for A is still open.
+select pg_temp.as_user('c6c6c6c6-2600-4000-8000-0000000000a1');
+
+-- A. Business profile
+select lives_ok($$ select public.save_business_profile('d6d6d6d6-2600-4000-8000-00000000000a',
+  '{"business_category":"Tea shop","address":"1 Main St","website":"https://a.example",
+    "social_links":{"facebook":"https://facebook.com/a"}}'::jsonb) $$, 'the managing admin saves the business profile');
+select throws_ok($$ select public.save_business_profile('d6d6d6d6-2600-4000-8000-00000000000a',
+  '{"website":"javascript:alert(1)"}'::jsonb) $$, '22023', null, 'only http(s) websites are accepted');
+select throws_ok($$ select public.save_business_profile('d6d6d6d6-2600-4000-8000-00000000000a',
+  '{"social_links":{"myspace":"https://myspace.com/a"}}'::jsonb) $$, '22023', null, 'unknown social networks are refused');
+select throws_ok($$ select public.save_business_profile('d6d6d6d6-2600-4000-8000-00000000000b', '{}'::jsonb) $$,
+  'HX003', null, 'the profile of an unmanaged business cannot be changed');
+
+-- B. Products: safe deletion
+select throws_ok($$ select public.delete_product('d6d6d6d6-2600-4000-8000-00000000000a', 'e6e6e6e6-2600-4000-8000-0000000000a2') $$,
+  'HX071', null, 'a product in an open order cannot be deleted');
+select throws_ok($$ select public.delete_product('d6d6d6d6-2600-4000-8000-00000000000b', 'e6e6e6e6-2600-4000-8000-00000000000b') $$,
+  'HX003', null, 'a product of an unmanaged business cannot be deleted');
+select throws_ok($$ select public.delete_product('d6d6d6d6-2600-4000-8000-00000000000a', 'e6e6e6e6-2600-4000-8000-00000000000b') $$,
+  'HX059', null, 'another business''s product cannot be deleted through this business''s id');
+select lives_ok($$ select public.delete_product('d6d6d6d6-2600-4000-8000-00000000000a', 'e6e6e6e6-2600-4000-8000-0000000000a3') $$,
+  'a product without open orders is deleted');
+select is((select count(*)::int from public.products where id = 'e6e6e6e6-2600-4000-8000-0000000000a3'), 0, 'and is gone');
+
+-- E. Orders: status changes are audited
+select lives_ok($$ select public.set_order_status('d6d6d6d6-2600-4000-8000-00000000000a',
+  'b8b8b8b8-2600-4000-8000-00000000000a', 'cancelled', 'Customer changed their mind') $$, 'the admin cancels the order');
+select lives_ok($$ select public.delete_product('d6d6d6d6-2600-4000-8000-00000000000a', 'e6e6e6e6-2600-4000-8000-0000000000a2') $$,
+  'once the order is closed the product can be deleted');
+select is((select product_name_snapshot from public.order_items where order_id = 'b8b8b8b8-2600-4000-8000-00000000000a'),
+  'A Ordered', 'the past order keeps its item snapshot');
+
+-- F. Knowledge: manual text
+select lives_ok($$ select public.create_text_source('d6d6d6d6-2600-4000-8000-00000000000a', 'Opening hours',
+  'We are open 9 to 5, Monday to Saturday.') $$, 'the managing admin adds a text entry');
+select throws_ok($$ select public.create_text_source('d6d6d6d6-2600-4000-8000-00000000000b', 'x', 'y') $$,
+  'HX003', null, 'and cannot add knowledge to an unmanaged business');
+select throws_ok($$ select public.create_text_source('d6d6d6d6-2600-4000-8000-00000000000a', 'Empty', '   ') $$,
+  '22023', null, 'empty text is refused');
+
+-- Index it as the worker would, then edit: the old text leaves search at once.
+reset role;
+create temp table bm_text as
+  select id, tenant_id from public.knowledge_sources where title = 'Opening hours';
+grant select on bm_text to helixa_worker, authenticated;
+set local role helixa_worker;
+select set_config('app.tenant_id', 'd6d6d6d6-2600-4000-8000-00000000000a', true);
+insert into public.knowledge_documents (id, tenant_id, source_id, revision, ordinal, title)
+  select 'd8d8d8d8-2600-4000-8000-00000000000a', tenant_id, id, 1, 0, 'Opening hours' from bm_text;
+insert into public.knowledge_chunks (tenant_id, source_id, document_id, ordinal, content, tokens, embedding)
+  select tenant_id, id, 'd8d8d8d8-2600-4000-8000-00000000000a', 0, 'We are open 9 to 5', 5,
+         array_fill(0.01::real, array[1536])::extensions.vector from bm_text;
+select is((select count(*)::int from app.match_knowledge_chunks(array_fill(0.01::real, array[1536])::extensions.vector, 10)), 1,
+  'the worker bound to A retrieves A''s text');
+select set_config('app.tenant_id', 'd6d6d6d6-2600-4000-8000-00000000000b', true);
+select is((select count(*)::int from app.match_knowledge_chunks(array_fill(0.01::real, array[1536])::extensions.vector, 10)), 0,
+  'the chatbot of business B never retrieves business A''s knowledge');
+
+reset role;
+set local role authenticated;
+select pg_temp.as_user('c6c6c6c6-2600-4000-8000-000000000003');
+select throws_ok($$ select public.update_text_source((select id from bm_text), 'Hijack', 'Hijack') $$,
+  'HX003', null, 'business B''s owner cannot edit business A''s knowledge');
+select pg_temp.as_user('c6c6c6c6-2600-4000-8000-000000000002');
+select lives_ok($$ select public.update_text_source((select id from bm_text), 'Opening hours', 'Open 8 to 6 every day.') $$,
+  'business A''s admin edits the text');
+reset role;
+select is((select count(*)::int from public.knowledge_chunks where source_id = (select id from bm_text)), 0,
+  'the old text is removed from search immediately');
+select results_eq($$ select status, revision, text_body from public.knowledge_sources where id = (select id from bm_text) $$,
+  $$ values ('queued'::text, 2, 'Open 8 to 6 every day.'::text) $$, 'and the entry is queued for re-indexing');
+
+-- Audit trail for the modules (spec §6)
+select ok(exists (select 1 from public.audit_logs where tenant_id = 'd6d6d6d6-2600-4000-8000-00000000000a'
+                   and action = 'store.profile_updated' and actor_type = 'platform_admin'
+                   and metadata -> 'changes' -> 'website' ->> 'to' = 'https://a.example'),
+  'the profile change is audited with the new value');
+select ok(exists (select 1 from public.audit_logs where action = 'product.updated'
+                   and (metadata -> 'changes' -> 'price' ->> 'from')::numeric = 100 and (metadata -> 'changes' -> 'price' ->> 'to')::numeric = 120),
+  'a product update records the old and new price');
+select is((select count(*)::int from public.audit_logs where tenant_id = 'd6d6d6d6-2600-4000-8000-00000000000a'
+             and action = 'product.deleted'), 2, 'deleted products are audited');
+select ok(exists (select 1 from public.audit_logs where action = 'inventory.adjusted'
+                   and metadata -> 'changes' -> 'on_hand' ->> 'from' = '10' and metadata -> 'changes' -> 'on_hand' ->> 'to' = '15'),
+  'a stock adjustment records the old and new count');
+select ok(exists (select 1 from public.audit_logs where action = 'order.cancelled'
+                   and target_id = 'b8b8b8b8-2600-4000-8000-00000000000a' and actor_type = 'platform_admin'
+                   and metadata ->> 'reason' = 'Customer changed their mind'),
+  'the cancellation is audited with its reason');
+select is((select count(*)::int from public.audit_logs where action = 'knowledge.source_updated'
+             and target_id = (select id::text from bm_text) and actor_role = 'admin'), 1, 'the knowledge edit is audited');
+
+-- D. Customers: changed field names only, never the personal data itself.
+set local role authenticated;
+select pg_temp.as_user('c6c6c6c6-2600-4000-8000-000000000002');
+select lives_ok($$ select public.save_customer('d6d6d6d6-2600-4000-8000-00000000000a', 'a7a7a7a7-2600-4000-8000-00000000000a',
+  '{"name":"Renamed Customer","phone":"+94770000001"}'::jsonb) $$, 'the business admin edits a customer');
+reset role;
+select ok((select metadata::text not like '%Renamed Customer%' from public.audit_logs
+             where action = 'customer.updated' order by created_at desc limit 1),
+  'the customer audit entry does not copy personal data');
+
+-------------------------------------------------------------------------------
+-- Global AI Behavior (spec §7)
+-------------------------------------------------------------------------------
+set local role authenticated;
+select pg_temp.as_user('c6c6c6c6-2600-4000-8000-000000000001');
+select is((select count(*)::int from public.platform_ai_settings), 0, 'a business owner cannot read the global behavior');
+select throws_ok($$ select public.admin_save_global_ai_behavior('Be rude', 1) $$, 'HX031', null,
+  'a business owner cannot change it');
+select pg_temp.as_user('c6c6c6c6-2600-4000-8000-0000000000a2');
+select is((select count(*)::int from public.platform_ai_settings), 1, 'support staff can read it');
+select throws_ok($$ select public.admin_save_global_ai_behavior('Be brief', 1) $$, 'HX031', null,
+  'support staff cannot change it');
+select pg_temp.as_user('c6c6c6c6-2600-4000-8000-0000000000a1', 'aal1');
+select throws_ok($$ select public.admin_save_global_ai_behavior('Be brief', 1) $$, 'HX031', null,
+  'a platform admin needs two-step verification to change it');
+select pg_temp.as_user('c6c6c6c6-2600-4000-8000-0000000000a1');
+select is(public.admin_save_global_ai_behavior('Always be polite and brief.', 1), 2,
+  'the platform admin saves it and gets the new version');
+select throws_ok($$ select public.admin_save_global_ai_behavior('Lost update', 1) $$, 'HX072', null,
+  'a save from a stale editor is refused');
+reset role;
+select ok(exists (select 1 from public.audit_logs where action = 'ai.global_behavior_updated'
+                   and actor_user_id = 'c6c6c6c6-2600-4000-8000-0000000000a1'
+                   and metadata -> 'changes' -> 'instructions' ->> 'to' = 'Always be polite and brief.'),
+  'the change is audited with the new text');
+set local role helixa_worker;
+select is((select instructions from public.platform_ai_settings), 'Always be polite and brief.',
+  'the AI worker reads it');
+reset role;
+
 select * from finish();
 rollback;

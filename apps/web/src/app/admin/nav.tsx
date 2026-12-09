@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   Activity,
   BarChart3,
+  Bot,
   Briefcase,
   Building2,
   ClipboardList,
@@ -17,6 +18,7 @@ const ITEMS = [
   { label: "Overview", href: "/admin", icon: Activity },
   { label: "Business Management", href: "/admin/businesses", icon: Briefcase },
   { label: "Billing", href: "/admin/tenants", icon: Building2 },
+  { label: "Global AI Behavior", href: "/admin/ai-behavior", icon: Bot },
   { label: "Plans", href: "/admin/plans", icon: Layers },
   { label: "Usage & cost", href: "/admin/usage", icon: BarChart3 },
   { label: "Webhook events", href: "/admin/webhooks", icon: Webhook },

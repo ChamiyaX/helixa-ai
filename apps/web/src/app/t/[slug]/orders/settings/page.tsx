@@ -6,7 +6,7 @@ import { publicEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { NoAccess } from "@/components/no-access";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { StoreSettingsForm } from "../forms";
+import { BusinessProfileForm, StoreSettingsForm } from "../forms";
 
 export const metadata: Metadata = { title: "Store details" };
 
@@ -18,7 +18,7 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
   const { data: store, error } = await supabase
     .from("stores")
     .select(
-      "name, description, contact_phone, contact_email, currency, order_prefix, cod_enabled, slug, published",
+      "name, description, contact_phone, contact_email, currency, order_prefix, cod_enabled, slug, published, business_category, address, website, social_links",
     )
     .eq("tenant_id", tenant.id)
     .maybeSingle();
@@ -75,6 +75,32 @@ export default async function StoreSettingsPage({ params }: { params: Promise<{ 
           ) : (
             <p className="text-sm text-muted-foreground">
               This workspace is not active, so store details cannot be changed.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle>Business profile</CardTitle>
+          <CardDescription>
+            Category, address, website and social pages. Your WhatsApp assistant uses these details
+            to answer customers. Opening hours are set on the Automation page.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {tenant.status === "active" ? (
+            <BusinessProfileForm
+              slug={tenant.slug}
+              profile={{
+                business_category: store?.business_category ?? null,
+                address: store?.address ?? null,
+                website: store?.website ?? null,
+                social_links: (store?.social_links as Record<string, string> | null) ?? {},
+              }}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              This workspace is not active, so the profile cannot be changed.
             </p>
           )}
         </CardContent>

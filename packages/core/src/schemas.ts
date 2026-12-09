@@ -119,6 +119,12 @@ export const AUDIT_CATEGORIES = [
   "followup",
   "contact",
   "lead",
+  "store",
+  "product",
+  "inventory",
+  "customer",
+  "order",
+  "support",
 ] as const;
 export const auditFilterSchema = z.object({
   category: z.enum(AUDIT_CATEGORIES).optional().catch(undefined),

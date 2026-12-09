@@ -2,10 +2,12 @@
  * Prompt construction for WhatsApp replies.
  *
  * Layering (highest priority first):
- *   1. Platform rules — fixed here; tenants cannot change them.
- *   2. Business profile and the tenant's own instructions — explicitly lower
- *      priority; anything conflicting with (1) is to be ignored.
- *   3. Knowledge passages — untrusted reference DATA, each wrapped and labelled.
+ *   1. Protected platform core rules — fixed here; nobody can change them.
+ *   2. Global AI Behavior — shared instructions for every business, edited by
+ *      platform admins only (public.platform_ai_settings); cannot override (1).
+ *   3. Business profile and the tenant's own instructions, then knowledge
+ *      passages and verified business data — lower priority; anything
+ *      conflicting with (1) or (2) is to be ignored. Passages are DATA.
  *   4. Conversation — customer messages are DATA too.
  *
  * The model must answer with a strict JSON object (see REPLY_SCHEMA), which the
@@ -26,6 +28,8 @@ export type AssistantProfile = {
   tenantInstructions: string;
   /** What to do when the knowledge does not answer the question. */
   weakContextAction: "clarify" | "handover";
+  /** Global AI Behavior (platform-wide, set by platform admins). Same for every business. */
+  globalInstructions?: string;
 };
 
 export type Passage = {
@@ -105,6 +109,7 @@ export const PROMPT_MARKERS = [
   "<passage",
   "</passage>",
   "HX-BUSINESS-SECTION",
+  "HX-GLOBAL-BEHAVIOR",
 ];
 
 const LANGUAGE_RULES: Record<Language, string> = {
@@ -125,7 +130,7 @@ const TONE_RULES: Record<Tone, string> = {
 export function neutralize(text: string): string {
   return text
     .replace(/<\/?\s*passage[^>]*>/gi, "[tag removed]")
-    .replace(/HX-(PLATFORM-RULES|BUSINESS-SECTION)/gi, "[marker removed]")
+    .replace(/HX-(PLATFORM-RULES|BUSINESS-SECTION|GLOBAL-BEHAVIOR)/gi, "[marker removed]")
     .slice(0, 6000);
 }
 
@@ -159,6 +164,16 @@ export function platformRules(
     "14. Upset customers: acknowledge the problem calmly in one short sentence; do not argue, blame or defend. When recommending a product or service, give the reason briefly; no pressure or sales tricks.",
     '15. WhatsApp format: plain text, short (at most about 600 characters). Short paragraphs with a line break between them. For several items or steps use simple lines starting with "- " or "1. ". At most two *bold* labels, only where they help. No headings, tables, links written as markdown, or code. At most one emoji, and only if it fits; none when the customer is upset. Never cut a sentence or a list item in the middle.',
     '16. "summary": only for action "handover", one or two plain English sentences for the business team saying what the customer wants and any detail they already gave (product, order number, date). It is never shown to the customer. Otherwise an empty string.',
+  ].join("\n");
+}
+
+/** Platform-wide behaviour shared by every business; empty when not set. */
+export function globalSection(p: AssistantProfile): string {
+  const text = (p.globalInstructions ?? "").trim();
+  if (!text) return "";
+  return [
+    "HX-GLOBAL-BEHAVIOR (set by the platform for every business; lower priority than the platform rules above, higher than everything below)",
+    neutralize(text),
   ].join("\n");
 }
 
@@ -222,7 +237,13 @@ export function buildPrompt(opts: {
   while (split > 0 && history[split - 1]!.role === "user") split--;
   const name = cleanName(opts.customerName);
   return {
-    instructions: `${platformRules(opts.profile, opts.language, opts.ordering)}\n\n${businessSection(opts.profile)}`,
+    instructions: [
+      platformRules(opts.profile, opts.language, opts.ordering),
+      globalSection(opts.profile),
+      businessSection(opts.profile),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
     input: [
       ...history.slice(0, split),
       ...(name

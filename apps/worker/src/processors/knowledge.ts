@@ -43,7 +43,7 @@ export class KnowledgeFailure extends Error {
 type SourceRow = {
   id: string;
   tenant_id: string;
-  type: "file" | "url" | "faq";
+  type: "file" | "url" | "faq" | "text";
   title: string;
   revision: number;
   attempts: number;
@@ -55,6 +55,7 @@ type SourceRow = {
   crawl_max_pages: number | null;
   faq_question: string | null;
   faq_answer: string | null;
+  text_body: string | null;
 };
 
 type Doc = { title: string; url: string | null; sections: Section[] };
@@ -92,6 +93,20 @@ async function extract(deps: Deps, kd: KnowledgeDeps, src: SourceRow): Promise<E
       return {
         docs: [
           { title: src.title, url: null, sections: [{ title: src.title, location: null, text }] },
+        ],
+        warnings: [],
+        scanStatus: null,
+      };
+    }
+    case "text": {
+      // Manual text typed by the business (or a managing platform admin).
+      return {
+        docs: [
+          {
+            title: src.title,
+            url: null,
+            sections: [{ title: src.title, location: null, text: src.text_body ?? "" }],
+          },
         ],
         warnings: [],
         scanStatus: null,
@@ -189,7 +204,7 @@ export async function indexKnowledgeSource(
        where id = ${job.sourceId} and revision = ${job.revision}
          and status in ('queued', 'processing')
       returning id, tenant_id, type, title, revision, attempts, file_path, file_name, file_kind,
-                file_sha256, url, crawl_max_pages, faq_question, faq_answer
+                file_sha256, url, crawl_max_pages, faq_question, faq_answer, text_body
     `;
     if (row && row.attempts > KNOWLEDGE_LIMITS.maxAttempts) {
       await markFailed(

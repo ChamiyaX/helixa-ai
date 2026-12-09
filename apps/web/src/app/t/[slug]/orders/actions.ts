@@ -11,6 +11,8 @@ import {
   phoneToE164,
   REFUND_METHODS,
   storeSettingsSchema,
+  businessProfileSchema,
+  SOCIAL_NETWORKS,
 } from "@helixa/core/commerce";
 import { safeErrorMessage, type ActionResult } from "@helixa/core/errors";
 import { uuidSchema } from "@helixa/core/schemas";
@@ -409,6 +411,36 @@ export async function saveStoreSettingsAction(_prev: State, formData: FormData):
       ? "Saved. Your store is open to the public."
       : "Saved. Your store is not public.",
   };
+}
+
+/** Category, address, website and social pages (the rest is in the store details form). */
+export async function saveBusinessProfileAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "commerce.manage");
+  if (!auth.ok) return auth;
+  const parsed = businessProfileSchema.safeParse({
+    businessCategory: formString(formData, "businessCategory"),
+    address: formString(formData, "address"),
+    website: formString(formData, "website"),
+    social: Object.fromEntries(
+      SOCIAL_NETWORKS.map((n) => [n, formString(formData, `social_${n}`)]),
+    ),
+  });
+  if (!parsed.success) return validationFailure(parsed.error);
+  const v = parsed.data;
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("save_business_profile", {
+    // The workspace id comes from the server-side context, never from the form.
+    p_tenant: auth.ctx.tenant.id,
+    p_data: {
+      business_category: v.businessCategory,
+      address: v.address,
+      website: v.website,
+      social_links: Object.fromEntries(Object.entries(v.social).filter(([, url]) => url)),
+    },
+  });
+  if (error) return fail(error.code);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/orders/settings`);
+  return { ok: true, message: "Business profile saved." };
 }
 
 export async function issueInvoiceAction(_prev: State, formData: FormData): Promise<State> {

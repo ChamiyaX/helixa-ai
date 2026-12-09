@@ -74,7 +74,7 @@ export default async function BusinessesPage({
           <h1 className="text-2xl font-semibold tracking-tight">Business Management</h1>
           <p className="text-sm text-muted-foreground">
             {total} {total === 1 ? "business" : "businesses"}
-            {filtered ? " match the filters" : " registered"}.{" "}
+            {filtered ? (total === 1 ? " matches the filters" : " match the filters") : " registered"}.{" "}
             {isAdmin
               ? "Open a business to view it, or start a management session to change its data."
               : "Support staff can view businesses; only platform admins can manage them."}

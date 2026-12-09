@@ -1302,6 +1302,7 @@ export type Database = {
           scan_status: string | null;
           status: string;
           tenant_id: string;
+          text_body: string | null;
           title: string;
           type: string;
           updated_at: string;
@@ -1336,6 +1337,7 @@ export type Database = {
           scan_status?: string | null;
           status?: string;
           tenant_id: string;
+          text_body?: string | null;
           title: string;
           type: string;
           updated_at?: string;
@@ -1369,6 +1371,7 @@ export type Database = {
           scan_status?: string | null;
           status?: string;
           tenant_id?: string;
+          text_body?: string | null;
           title?: string;
           type?: string;
           updated_at?: string;
@@ -2610,6 +2613,31 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      platform_ai_settings: {
+        Row: {
+          id: boolean;
+          instructions: string;
+          updated_at: string;
+          updated_by: string | null;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: boolean;
+          instructions?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+        };
+        Update: {
+          id?: boolean;
+          instructions?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+        };
+        Relationships: [];
       };
       product_categories: {
         Row: {
@@ -3875,6 +3903,10 @@ export type Database = {
         Returns: string;
       };
       admin_revoke_support_access: { Args: { p_grant: string }; Returns: undefined };
+      admin_save_global_ai_behavior: {
+        Args: { p_instructions: string; p_version: number };
+        Returns: number;
+      };
       admin_save_plan: {
         Args: {
           p_billing_interval: string;
@@ -4031,6 +4063,10 @@ export type Database = {
         Returns: string;
       };
       create_tenant: { Args: { p_name: string; p_slug: string }; Returns: Json };
+      create_text_source: {
+        Args: { p_body: string; p_tenant: string; p_title: string };
+        Returns: string;
+      };
       create_url_source: {
         Args: { p_max_pages: number; p_tenant: string; p_title?: string; p_url: string };
         Returns: string;
@@ -4052,6 +4088,7 @@ export type Database = {
       delete_delivery_zone: { Args: { p_tenant: string; p_zone: string }; Returns: undefined };
       delete_keyword_rule: { Args: { p_rule: string }; Returns: undefined };
       delete_knowledge_source: { Args: { p_source: string }; Returns: string };
+      delete_product: { Args: { p_product: string; p_tenant: string }; Returns: string[] };
       delete_product_category: {
         Args: { p_category: string; p_tenant: string };
         Returns: undefined;
@@ -4127,6 +4164,7 @@ export type Database = {
       };
       revoke_invitation: { Args: { p_invitation: string }; Returns: undefined };
       sales_report: { Args: { p_from: string; p_tenant: string; p_to: string }; Returns: Json };
+      save_business_profile: { Args: { p_data: Json; p_tenant: string }; Returns: undefined };
       save_customer: {
         Args: { p_customer: string; p_data: Json; p_tenant: string };
         Returns: undefined;
@@ -4325,6 +4363,10 @@ export type Database = {
           p_timezone: string;
         };
         Returns: Json;
+      };
+      update_text_source: {
+        Args: { p_body: string; p_source: string; p_title: string };
+        Returns: string;
       };
       verify_owner_notification_number: {
         Args: { p_code: string; p_tenant: string };

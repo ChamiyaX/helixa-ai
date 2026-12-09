@@ -70,6 +70,15 @@ type ConfigRow = {
   service_state: string;
   business_name: string;
   default_language: Language;
+  /** Global AI Behavior (platform-wide; the same text for every business). */
+  global_instructions: string | null;
+  /** Verified business details from the business profile (stores). */
+  business_category: string | null;
+  address: string | null;
+  website: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
+  social_links: Record<string, string> | null;
 };
 
 type MessageRow = {
@@ -121,10 +130,14 @@ async function loadConfig(tx: Tx): Promise<ConfigRow | null> {
            least(a.monthly_token_limit, l.max_ai_tokens_month)::text as monthly_token_limit,
            app.service_state(a.tenant_id) as service_state,
            t.name as business_name,
-           coalesce(s.default_language, 'en') as default_language
+           coalesce(s.default_language, 'en') as default_language,
+           (select g.instructions from public.platform_ai_settings g where g.id) as global_instructions,
+           st.business_category, st.address, st.website, st.contact_phone, st.contact_email,
+           st.social_links
       from public.assistant_configurations a
       join public.tenants t on t.id = a.tenant_id
       left join public.tenant_settings s on s.tenant_id = a.tenant_id
+      left join public.stores st on st.tenant_id = a.tenant_id
       left join lateral app.tenant_limits(a.tenant_id) l on true
      where a.tenant_id = app.worker_tenant()
   `;
@@ -139,7 +152,36 @@ function profileOf(c: ConfigRow): AssistantProfile {
     tone: c.tone,
     tenantInstructions: c.tenant_instructions,
     weakContextAction: c.weak_context_action,
+    globalInstructions: c.global_instructions ?? "",
   };
+}
+
+/**
+ * The business's own verified details (profile: category, address, phone,
+ * email, website, social pages) as one citable passage, read fresh for every
+ * reply from this business's row only. Empty when nothing is filled in.
+ */
+export function businessPassage(c: ConfigRow): Passage[] {
+  const lines = [
+    c.business_category ? `Type of business: ${c.business_category}` : null,
+    c.address ? `Address: ${c.address}` : null,
+    c.contact_phone ? `Phone: ${c.contact_phone}` : null,
+    c.contact_email ? `Email: ${c.contact_email}` : null,
+    c.website ? `Website: ${c.website}` : null,
+    ...Object.entries(c.social_links ?? {}).map(([k, v]) => `${k} page: ${v}`),
+  ].filter((l): l is string => !!l);
+  if (lines.length === 0) return [];
+  return [
+    {
+      ref: "B1",
+      chunkId: "business-profile",
+      sourceId: "business-profile",
+      title: `${c.business_name} — business details`,
+      location: null,
+      content: lines.join("\n"),
+      similarity: 1,
+    },
+  ];
 }
 
 /** Embed the question and fetch the tenant's closest passages (RLS + worker tenant filter). */
@@ -764,6 +806,7 @@ export async function aiReply(
   try {
     const waited = await retrieval!;
     ({ passages, embeddingTokens } = waited);
+    passages = [...passages, ...businessPassage(config)];
     timings.retrieval_ms = waited.ms;
     timings.embedding_ms = waited.embeddingMs;
     timings.vector_search_ms = waited.searchMs;
@@ -897,8 +940,12 @@ export async function aiTest(
                'handover' as weak_context_action, 
                null as handover_message, true as assist_after_handover, 10 as agent_idle_minutes,
                0 as monthly_reply_limit, '0' as monthly_token_limit,
-               t.name as business_name, coalesce(s.default_language, 'en') as default_language
+               t.name as business_name, coalesce(s.default_language, 'en') as default_language,
+               (select g.instructions from public.platform_ai_settings g where g.id) as global_instructions,
+               st.business_category, st.address, st.website, st.contact_phone, st.contact_email,
+               st.social_links
           from public.tenants t left join public.tenant_settings s on s.tenant_id = t.id
+          left join public.stores st on st.tenant_id = t.id
          where t.id = app.worker_tenant()`,
     ).then((r) => r[0]!));
 
@@ -916,6 +963,7 @@ export async function aiTest(
   let error: string | null = null;
   try {
     ({ passages, embeddingTokens } = await retrieve(deps, ai, tenantId, question));
+    passages = [...passages, ...businessPassage(config)];
     result = await decideReply({
       chat: ai.chat,
       profile: profileOf(config),

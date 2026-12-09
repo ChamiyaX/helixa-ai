@@ -218,3 +218,28 @@ export async function removeProductImageAction(_prev: State, formData: FormData)
   revalidatePath(`/t/${auth.ctx.tenant.slug}/products/${product.data}`);
   return { ok: true, message: "Picture removed." };
 }
+
+/**
+ * Delete a product permanently. The database refuses while stock is reserved
+ * or an open order contains it (archive instead); past orders keep their item
+ * snapshots. The pictures' files are removed afterwards.
+ */
+export async function deleteProductAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorizeTenantAction(formString(formData, "slug"), "commerce.manage");
+  if (!auth.ok) return auth;
+  const product = uuidSchema.safeParse(formString(formData, "productId"));
+  if (!product.success) return BAD;
+  if (formString(formData, "confirm") !== "delete") {
+    return { ok: false, error: "Confirm that the product should be deleted." };
+  }
+  const supabase = await createClient();
+  const { data: paths, error } = await supabase.rpc("delete_product", {
+    p_tenant: auth.ctx.tenant.id,
+    p_product: product.data,
+  });
+  if (error) return fail(error.code);
+  // The rows are gone; a file that could not be deleted is only unused storage.
+  if (paths && paths.length > 0) await supabase.storage.from("product-images").remove(paths);
+  revalidatePath(`/t/${auth.ctx.tenant.slug}/products`);
+  redirect(`/t/${auth.ctx.tenant.slug}/products?deleted=1`);
+}

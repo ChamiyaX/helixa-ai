@@ -7,6 +7,8 @@ import {
   PAYMENT_METHOD_LABELS,
   REFUND_METHOD_LABELS,
   REFUND_METHODS,
+  SOCIAL_LABELS,
+  SOCIAL_NETWORKS,
   STORE_CURRENCIES,
   type OrderStatus,
 } from "@helixa/core/commerce";
@@ -20,6 +22,7 @@ import {
   recordPaymentAction,
   recordRefundAction,
   recordReturnAction,
+  saveBusinessProfileAction,
   saveDeliveryZoneAction,
   saveStoreSettingsAction,
   setAssistantOrdersAction,
@@ -1121,6 +1124,90 @@ export function CustomerOrderMessagesForm({ slug, enabled }: { slug: string; ena
         Save
       </SubmitButton>
       {state ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+export type BusinessProfileValues = {
+  business_category: string | null;
+  address: string | null;
+  website: string | null;
+  social_links: Record<string, string>;
+};
+
+/** Business profile: category, address, website and social pages. */
+export function BusinessProfileForm({
+  slug,
+  profile,
+}: {
+  slug: string;
+  profile: BusinessProfileValues;
+}) {
+  const [state, action, pending] = useActionState(saveBusinessProfileAction, null);
+  return (
+    <form
+      onSubmit={submitKeepingValues(action)}
+      className="space-y-4"
+      data-testid="business-profile-form"
+    >
+      <input type="hidden" name="slug" value={slug} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          id="bp-category"
+          label="Business category"
+          error={fieldError(state, "businessCategory")}
+        >
+          <Input
+            id="bp-category"
+            name="businessCategory"
+            defaultValue={profile.business_category ?? ""}
+            maxLength={60}
+            placeholder="e.g. Clothing store"
+          />
+        </Field>
+        <Field id="bp-website" label="Website" error={fieldError(state, "website")}>
+          <Input
+            id="bp-website"
+            name="website"
+            type="url"
+            defaultValue={profile.website ?? ""}
+            maxLength={300}
+            placeholder="https://"
+          />
+        </Field>
+      </div>
+      <Field id="bp-address" label="Address" error={fieldError(state, "address")}>
+        <Input
+          id="bp-address"
+          name="address"
+          defaultValue={profile.address ?? ""}
+          maxLength={300}
+        />
+      </Field>
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">Social media pages</legend>
+        {fieldError(state, "social") ? (
+          <p className="text-sm text-destructive">{fieldError(state, "social")}</p>
+        ) : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {SOCIAL_NETWORKS.map((n) => (
+            <Field key={n} id={`bp-${n}`} label={SOCIAL_LABELS[n]}>
+              <Input
+                id={`bp-${n}`}
+                name={`social_${n}`}
+                type="url"
+                defaultValue={profile.social_links[n] ?? ""}
+                maxLength={300}
+                placeholder="https://"
+              />
+            </Field>
+          ))}
+        </div>
+      </fieldset>
+      <FormMessage state={state} />
+      <SubmitButton disabled={pending} pendingText="Saving…">
+        Save business profile
+      </SubmitButton>
     </form>
   );
 }

@@ -48,6 +48,25 @@ export const ACTION_LABELS: Record<string, string> = {
   "contact.consent_recorded": "Follow-up consent recorded",
   "contact.consent_withdrawn": "Follow-up consent withdrawn",
   "lead.status_changed": "Lead status changed",
+  "store.updated": "Store details changed",
+  "store.profile_updated": "Business profile changed",
+  "product.created": "Product created",
+  "product.updated": "Product updated",
+  "product.deleted": "Product deleted",
+  "product.variant_saved": "Product option saved",
+  "inventory.adjusted": "Stock adjusted",
+  "customer.updated": "Customer updated",
+  "order.status_changed": "Order status changed",
+  "order.cancelled": "Order cancelled",
+  "order.items_changed": "Order items changed",
+  "order.details_changed": "Order details changed",
+  "order.payment_recorded": "Order payment recorded",
+  "support.manage_started": "Platform admin started managing this business",
+  "support.manage_ended": "Platform admin stopped managing this business",
+  "support.access_granted": "Support access granted",
+  "support.access_revoked": "Support access revoked",
+  "tenant.suspended": "Business suspended",
+  "tenant.reactivated": "Business reactivated",
 };
 
 export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, string> = {
@@ -64,10 +83,32 @@ export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, strin
   followup: "Follow-ups",
   contact: "Contacts & consent",
   lead: "Leads",
+  store: "Business profile & store",
+  product: "Products",
+  inventory: "Inventory",
+  customer: "Customers",
+  order: "Orders",
+  support: "Platform admin access",
 };
 
 const FIELD_LABELS: Record<string, string> = {
   name: "Name",
+  price: "Price",
+  status: "Status",
+  on_hand: "In stock",
+  sku: "SKU",
+  description: "Description",
+  compare_at_price: "Compare-at price",
+  cost_price: "Cost price",
+  low_stock_threshold: "Low-stock level",
+  track_inventory: "Track stock",
+  featured: "Featured",
+  category_id: "Category",
+  business_category: "Category",
+  address: "Address",
+  website: "Website",
+  social_links: "Social pages",
+  title: "Title",
   timezone: "Time zone",
   default_language: "Language",
   echo_handover_enabled: "Pause AI on app replies",
@@ -93,7 +134,12 @@ function formatValue(field: string, value: unknown): string {
   if (field === "default_language" && typeof value === "string") {
     return LANGUAGE_LABELS[value as keyof typeof LANGUAGE_LABELS] ?? value;
   }
-  return typeof value === "string" || typeof value === "number" ? String(value) : "—";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (value && typeof value === "object") {
+    const keys = Object.keys(value as Record<string, unknown>);
+    return keys.length ? keys.join(", ") : "none";
+  }
+  return "—";
 }
 
 /** User ids referenced in an entry's metadata, so their names can be looked up. */

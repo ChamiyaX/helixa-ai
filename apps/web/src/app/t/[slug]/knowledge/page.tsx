@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { FileText, Globe, MessageSquareText } from "lucide-react";
+import { FileText, Globe, MessageSquareText, NotebookPen } from "lucide-react";
 import { can } from "@helixa/core/rbac";
 import { MOCK_EMBEDDINGS_LABEL } from "@helixa/ai/embeddings";
 import { ACCEPT_ATTRIBUTE } from "@helixa/ingest/files";
@@ -12,8 +12,10 @@ import { Alert, Badge, EmptyState } from "@/components/ui/feedback";
 import {
   DeleteSourceForm,
   EditFaqForm,
+  EditTextForm,
   FaqForm,
   ReindexForm,
+  TextForm,
   UploadForm,
   WebsiteForm,
 } from "./forms";
@@ -44,6 +46,7 @@ const TYPE = {
   file: { label: "File", icon: FileText },
   url: { label: "Website", icon: Globe },
   faq: { label: "FAQ", icon: MessageSquareText },
+  text: { label: "Text", icon: NotebookPen },
 } as const;
 
 function formatBytes(n: number | null) {
@@ -62,7 +65,7 @@ export default async function KnowledgePage({ params }: { params: Promise<{ slug
   const { data: sources, error } = await supabase
     .from("knowledge_sources")
     .select(
-      "id, type, title, status, file_name, file_size, scan_status, url, crawl_max_pages, faq_question, faq_answer, revision, indexed_revision, error_code, error_message, warnings, document_count, chunk_count, embedding_model, last_indexed_at, created_at",
+      "id, type, title, status, file_name, file_size, scan_status, url, crawl_max_pages, faq_question, faq_answer, text_body, revision, indexed_revision, error_code, error_message, warnings, document_count, chunk_count, embedding_model, last_indexed_at, created_at",
     )
     .eq("tenant_id", tenant.id)
     .order("created_at", { ascending: false })
@@ -80,7 +83,7 @@ export default async function KnowledgePage({ params }: { params: Promise<{ slug
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Knowledge</h1>
           <p className="text-sm text-muted-foreground">
-            What your assistant may answer from: files, your website and FAQs. Answers in Sinhala,
+            What your assistant may answer from: files, your website, FAQs and text you type in. Answers in Sinhala,
             English and Singlish all draw on the same sources.
           </p>
         </div>
@@ -105,7 +108,7 @@ export default async function KnowledgePage({ params }: { params: Promise<{ slug
       ) : null}
 
       {canManage ? (
-        <div className="mt-6 grid gap-4 lg:grid-cols-3">
+        <div className="mt-6 grid gap-4 md:grid-cols-2">
           <Card>
             <CardHeader>
               <CardTitle>Upload a file</CardTitle>
@@ -131,6 +134,17 @@ export default async function KnowledgePage({ params }: { params: Promise<{ slug
             </CardHeader>
             <CardContent>
               <FaqForm slug={tenant.slug} />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Add text</CardTitle>
+              <CardDescription>
+                Anything else customers should know, typed in: policies, opening notes, offers.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <TextForm slug={tenant.slug} />
             </CardContent>
           </Card>
         </div>
@@ -222,6 +236,11 @@ export default async function KnowledgePage({ params }: { params: Promise<{ slug
                           {s.faq_answer}
                         </p>
                       ) : null}
+                      {s.type === "text" ? (
+                        <p className="line-clamp-4 whitespace-pre-wrap text-sm text-muted-foreground">
+                          {s.text_body}
+                        </p>
+                      ) : null}
 
                       {warnings.length ? (
                         <details className="text-xs">
@@ -252,6 +271,21 @@ export default async function KnowledgePage({ params }: { params: Promise<{ slug
                                   sourceId={s.id}
                                   question={s.faq_question ?? ""}
                                   answer={s.faq_answer ?? ""}
+                                />
+                              </div>
+                            </details>
+                          ) : null}
+                          {s.type === "text" ? (
+                            <details className="min-w-64 flex-1">
+                              <summary className="cursor-pointer text-sm font-medium">
+                                Edit text
+                              </summary>
+                              <div className="mt-3">
+                                <EditTextForm
+                                  slug={tenant.slug}
+                                  sourceId={s.id}
+                                  title={s.title}
+                                  body={s.text_body ?? ""}
                                 />
                               </div>
                             </details>
