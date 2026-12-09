@@ -357,5 +357,28 @@ select is((select instructions from public.platform_ai_settings), 'Always be pol
   'the AI worker reads it');
 reset role;
 
+
+-------------------------------------------------------------------------------
+-- Safe business deletion (spec §9)
+-------------------------------------------------------------------------------
+insert into public.orders (id, tenant_id, order_number, source, payment_method, subtotal, grand_total, currency,
+                           idempotency_key, tracking_token) values
+  ('b8b8b8b8-2600-4000-8000-00000000000b', 'd6d6d6d6-2600-4000-8000-00000000000b', 'BM-0002', 'manual', 'cod',
+   200, 200, 'LKR', 'bm-test-order-2', repeat('u', 40));
+set local role authenticated;
+select pg_temp.as_user('c6c6c6c6-2600-4000-8000-0000000000a1');
+select throws_ok($$ select public.admin_delete_workspace('d6d6d6d6-2600-4000-8000-00000000000b', 'bm-business-b',
+                    'Owner asked to close', true) $$,
+  'HX073', null, 'a business with open orders cannot be deleted immediately');
+select is((select deletion_scheduled_for from public.tenants where id = 'd6d6d6d6-2600-4000-8000-00000000000b'), null,
+  'and nothing was scheduled');
+select lives_ok($$ select public.admin_delete_workspace('d6d6d6d6-2600-4000-8000-00000000000b', 'bm-business-b',
+                    'Owner asked to close', false) $$,
+  'the 14-day scheduled deletion is still possible');
+reset role;
+select ok(exists (select 1 from public.audit_logs where action = 'tenant.deletion_requested'
+                   and tenant_id = 'd6d6d6d6-2600-4000-8000-00000000000b' and (metadata ->> 'open_orders')::int = 1),
+  'the deletion request records the open orders');
+
 select * from finish();
 rollback;

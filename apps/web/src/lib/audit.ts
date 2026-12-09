@@ -109,6 +109,7 @@ const FIELD_LABELS: Record<string, string> = {
   website: "Website",
   social_links: "Social pages",
   title: "Title",
+  instructions: "Instructions",
   timezone: "Time zone",
   default_language: "Language",
   echo_handover_enabled: "Pause AI on app replies",
@@ -166,13 +167,20 @@ export function describeAuditEntry(
   const m = metadata as Record<string, unknown>;
 
   if (m.changes && typeof m.changes === "object") {
-    return Object.entries(m.changes as Record<string, unknown>)
-      .map(([field, diff]) => {
-        const d = (diff ?? {}) as { from?: unknown; to?: unknown };
-        const label = FIELD_LABELS[field] ?? field;
-        return `${label}: ${formatValue(field, d.from)} → ${formatValue(field, d.to)}`;
-      })
-      .join(" · ");
+    const changes = Object.entries(m.changes as Record<string, unknown>).map(([field, diff]) => {
+      const d = (diff ?? {}) as { from?: unknown; to?: unknown };
+      const label = FIELD_LABELS[field] ?? field;
+      // Long texts (global AI instructions) are summarised, not printed.
+      if (field === "instructions") return `${label} changed`;
+      return `${label}: ${formatValue(field, d.from)} → ${formatValue(field, d.to)}`;
+    });
+    if (typeof m.name === "string") changes.unshift(m.name);
+    if (typeof m.reason === "string" && m.reason) changes.push(`Reason: ${m.reason}`);
+    return changes.join(" · ");
+  }
+  // Platform admin management sessions.
+  if (typeof m.reason === "string" && typeof m.hours === "number") {
+    return `${m.reason} · ${m.hours} h`;
   }
   // Assistant settings: the names of the changed fields (never their text).
   if (Array.isArray(m.fields)) {
@@ -199,6 +207,8 @@ export function describeAuditEntry(
     parts.push(m.reason);
   }
   if (typeof m.display_phone_number === "string") parts.push(m.display_phone_number);
+  if (parts.length === 0 && typeof m.name === "string") parts.push(m.name);
+  if (parts.length === 0 && typeof m.title === "string") parts.push(m.title);
   if (m.mock === true) parts.push("MOCK");
   return parts.join(" · ");
 }

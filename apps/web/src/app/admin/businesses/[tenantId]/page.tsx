@@ -414,7 +414,12 @@ export default async function BusinessPage({
                 <li>The WhatsApp link and all settings</li>
               </ul>
             </div>
-            <DeleteTenantForm tenantId={d.tenant.id} slug={d.tenant.slug} scheduled={false} />
+            <DeleteTenantForm
+              tenantId={d.tenant.id}
+              slug={d.tenant.slug}
+              scheduled={false}
+              openOrders={c.open_orders}
+            />
           </CardContent>
         </Card>
       ) : null}

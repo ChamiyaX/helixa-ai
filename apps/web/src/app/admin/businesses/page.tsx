@@ -160,7 +160,7 @@ export default async function BusinessesPage({
                       {b.name}
                     </Link>
                     <div
-                      className="font-mono text-[11px] text-muted-foreground"
+                      className="hidden font-mono text-[11px] text-muted-foreground sm:block"
                       title="Business ID"
                     >
                       {b.id}
