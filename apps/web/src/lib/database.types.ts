@@ -175,6 +175,7 @@ export type Database = {
       audit_logs: {
         Row: {
           action: string;
+          actor_role: string | null;
           actor_type: string;
           actor_user_id: string | null;
           created_at: string;
@@ -188,6 +189,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           action: string;
+          actor_role?: string | null;
           actor_type: string;
           actor_user_id?: string | null;
           created_at?: string;
@@ -200,6 +202,7 @@ export type Database = {
         };
         Update: {
           action?: string;
+          actor_role?: string | null;
           actor_type?: string;
           actor_user_id?: string | null;
           created_at?: string;
@@ -3142,6 +3145,7 @@ export type Database = {
       };
       support_access_grants: {
         Row: {
+          access_level: string;
           admin_user_id: string;
           created_at: string;
           created_by: string | null;
@@ -3153,6 +3157,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          access_level?: string;
           admin_user_id: string;
           created_at?: string;
           created_by?: string | null;
@@ -3163,6 +3168,7 @@ export type Database = {
           tenant_id: string;
         };
         Update: {
+          access_level?: string;
           admin_user_id?: string;
           created_at?: string;
           created_by?: string | null;
@@ -3762,6 +3768,33 @@ export type Database = {
         };
         Returns: number;
       };
+      admin_audit_search: {
+        Args: {
+          p_actor_type?: string;
+          p_before_at?: string;
+          p_before_id?: string;
+          p_from?: string;
+          p_limit?: number;
+          p_module?: string;
+          p_query?: string;
+          p_tenant?: string;
+          p_to?: string;
+        };
+        Returns: {
+          action: string;
+          actor_email: string;
+          actor_role: string;
+          actor_type: string;
+          actor_user_id: string;
+          created_at: string;
+          id: string;
+          metadata: Json;
+          target_id: string;
+          target_type: string;
+          tenant_id: string;
+          tenant_name: string;
+        }[];
+      };
       admin_create_invoice: {
         Args: {
           p_amount_minor: number;
@@ -3779,6 +3812,7 @@ export type Database = {
         Args: { p_confirm: string; p_immediate?: boolean; p_reason: string; p_tenant: string };
         Returns: string;
       };
+      admin_end_management: { Args: { p_tenant: string }; Returns: undefined };
       admin_grant_support_access: {
         Args: { p_admin_user: string; p_hours: number; p_reason: string; p_tenant: string };
         Returns: string;
@@ -3819,6 +3853,10 @@ export type Database = {
       admin_set_tenant_status: {
         Args: { p_reason: string; p_status: string; p_tenant: string };
         Returns: undefined;
+      };
+      admin_start_management: {
+        Args: { p_hours?: number; p_reason: string; p_tenant: string };
+        Returns: string;
       };
       admin_tenant_detail: { Args: { p_month?: string; p_tenant: string }; Returns: Json };
       admin_tenants: {
@@ -3984,6 +4022,15 @@ export type Database = {
       issue_order_invoice: { Args: { p_order: string; p_tenant: string }; Returns: string };
       mark_contact_opted_out: { Args: { p_contact: string; p_note: string }; Returns: undefined };
       mark_conversation_read: { Args: { p_conversation: string }; Returns: undefined };
+      my_workspace_access: {
+        Args: { p_tenant: string };
+        Returns: {
+          expires_at: string;
+          grant_id: string;
+          role: Database["public"]["Enums"]["tenant_role"];
+          via: string;
+        }[];
+      };
       record_export_download: { Args: { p_export: string }; Returns: string };
       record_follow_up_consent: {
         Args: { p_contact: string; p_granted: boolean; p_note: string };

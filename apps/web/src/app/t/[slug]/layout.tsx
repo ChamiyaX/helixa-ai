@@ -10,6 +10,7 @@ import { Wordmark } from "@/components/wordmark";
 import { SignOutButton } from "@/components/user-menu";
 import { Alert, Badge } from "@/components/ui/feedback";
 import { buttonVariants } from "@/components/ui/button";
+import { EndManagementForm } from "@/app/admin/businesses/forms";
 import { TenantNav } from "./nav";
 import { MobileNav } from "./mobile-nav";
 
@@ -26,11 +27,12 @@ export default async function TenantLayout({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const { tenant, role, user } = await getTenantContext(slug);
+  const { tenant, role, user, access } = await getTenantContext(slug);
+  const managing = access.via === "platform_admin";
 
   const switcher = (
     <Link
-      href="/workspaces"
+      href={managing ? `/admin/businesses/${tenant.id}` : "/workspaces"}
       className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm hover:bg-muted"
     >
       <span className="truncate font-medium">{tenant.name}</span>
@@ -79,8 +81,8 @@ export default async function TenantLayout({
         >
           {user.email}
         </p>
-        <Badge variant="neutral" className="shrink-0">
-          {ROLE_LABELS[role]}
+        <Badge variant={managing ? "warning" : "neutral"} className="shrink-0">
+          {managing ? "Platform admin" : ROLE_LABELS[role]}
         </Badge>
       </div>
       {/* Two equal buttons on their own row, so neither is pushed outside the sidebar. */}
@@ -118,6 +120,24 @@ export default async function TenantLayout({
 
       <main className="min-w-0 flex-1 px-4 py-6 md:px-10 md:py-8">
         <div className="hx-page mx-auto max-w-5xl space-y-6">
+          {managing ? (
+            <Alert variant="warning" data-testid="management-banner">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span>
+                  You are managing <strong>{tenant.name}</strong> as a platform admin
+                  {access.expiresAt ? ` until ${formatDateTime(access.expiresAt)}` : ""}. Every
+                  change is recorded in the audit log under your name.{" "}
+                  <Link
+                    href="/admin/businesses"
+                    className="font-medium text-accent hover:underline"
+                  >
+                    Business Management
+                  </Link>
+                </span>
+                <EndManagementForm tenantId={tenant.id} />
+              </div>
+            </Alert>
+          ) : null}
           {deletionAt ? (
             <Alert variant="warning" data-testid="workspace-banner">
               This workspace is scheduled for deletion on {formatDateTime(deletionAt)}. Nothing is
