@@ -3003,7 +3003,9 @@ export type Database = {
       };
       stores: {
         Row: {
+          address: string | null;
           assistant_orders_enabled: boolean;
+          business_category: string | null;
           cod_enabled: boolean;
           contact_email: string | null;
           contact_phone: string | null;
@@ -3019,12 +3021,16 @@ export type Database = {
           order_prefix: string;
           published: boolean;
           slug: string;
+          social_links: NonNullable<Json>;
           tenant_id: string;
           updated_at: string;
+          website: string | null;
         };
         ComputedFields: never;
         Insert: {
+          address?: string | null;
           assistant_orders_enabled?: boolean;
+          business_category?: string | null;
           cod_enabled?: boolean;
           contact_email?: string | null;
           contact_phone?: string | null;
@@ -3040,11 +3046,15 @@ export type Database = {
           order_prefix?: string;
           published?: boolean;
           slug: string;
+          social_links?: NonNullable<Json>;
           tenant_id: string;
           updated_at?: string;
+          website?: string | null;
         };
         Update: {
+          address?: string | null;
           assistant_orders_enabled?: boolean;
+          business_category?: string | null;
           cod_enabled?: boolean;
           contact_email?: string | null;
           contact_phone?: string | null;
@@ -3060,8 +3070,10 @@ export type Database = {
           order_prefix?: string;
           published?: boolean;
           slug?: string;
+          social_links?: NonNullable<Json>;
           tenant_id?: string;
           updated_at?: string;
+          website?: string | null;
         };
         Relationships: [
           {
@@ -3793,6 +3805,39 @@ export type Database = {
           target_type: string;
           tenant_id: string;
           tenant_name: string;
+        }[];
+      };
+      admin_business_overview: { Args: { p_tenant: string }; Returns: Json };
+      admin_businesses: {
+        Args: {
+          p_limit?: number;
+          p_offset?: number;
+          p_search?: string;
+          p_status?: string;
+          p_whatsapp?: string;
+        };
+        Returns: {
+          business_category: string;
+          contact_email: string;
+          contact_phone: string;
+          created_at: string;
+          customers: number;
+          deletion_scheduled_for: string;
+          id: string;
+          name: string;
+          open_orders: number;
+          orders: number;
+          owner_count: number;
+          owner_email: string;
+          owner_name: string;
+          products: number;
+          slug: string;
+          status: string;
+          total_count: number;
+          whatsapp_error: string;
+          whatsapp_number: string;
+          whatsapp_provider: string;
+          whatsapp_status: string;
         }[];
       };
       admin_create_invoice: {

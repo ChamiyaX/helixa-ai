@@ -180,5 +180,31 @@ select ok((select count(*) from public.admin_audit_search(p_tenant => 'd6d6d6d6-
 select is((select count(*)::int from public.admin_audit_search(p_actor_type => 'platform_admin', p_query => 'Fixing product')), 1,
   'and by actor type and text');
 
+
+-------------------------------------------------------------------------------
+-- Business Management list and overview (spec §2)
+-------------------------------------------------------------------------------
+select pg_temp.as_user('c6c6c6c6-2600-4000-8000-000000000001');
+select throws_ok($$ select * from public.admin_businesses() $$, 'HX031', null,
+  'a business owner cannot list businesses');
+select throws_ok($$ select public.admin_business_overview('d6d6d6d6-2600-4000-8000-00000000000b') $$, 'HX031', null,
+  'or read another business''s overview');
+select pg_temp.as_user('c6c6c6c6-2600-4000-8000-0000000000a2');
+select results_eq($$ select name, owner_email, products, customers, total_count
+                       from public.admin_businesses('bm-business-a') $$,
+  $$ values ('Business A', 'a-owner@bm.test', 1::bigint, 1::bigint, 1::bigint) $$,
+  'staff search by address returns the business with its owner and counts');
+select is((select count(*)::int from public.admin_businesses('a-owner@bm.test')), 1, 'search by owner email');
+select is((select count(*)::int from public.admin_businesses('d6d6d6d6-2600-4000-8000-00000000000b')), 1, 'search by business ID');
+select is((select count(*)::int from public.admin_businesses('bm-business', 'suspended')), 0, 'status filter');
+select is((select count(*)::int from public.admin_businesses('bm-business', null, 'not_connected')), 2, 'WhatsApp filter');
+select is((select count(*)::int from public.admin_businesses('bm-business', null, null, 1, 0)), 1, 'page size');
+select is((select max(total_count)::int from public.admin_businesses('bm-business', null, null, 1, 1)), 2,
+  'the total is reported on every page');
+select throws_ok($$ select * from public.admin_businesses(null, 'bogus') $$, '22023', null, 'bad filters are refused');
+select is((public.admin_business_overview('d6d6d6d6-2600-4000-8000-00000000000a') -> 'counts' ->> 'products')::int, 1,
+  'the overview counts the business''s products');
+select is(public.admin_business_overview('d6d6d6d6-2600-4000-8000-0000000000ff'), null, 'an unknown business has no overview');
+
 select * from finish();
 rollback;

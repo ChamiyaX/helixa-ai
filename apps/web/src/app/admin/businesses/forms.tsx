@@ -58,7 +58,7 @@ export function StartManagementForm({
             <option value="12">12 hours</option>
           </Select>
         </Field>
-        <Field id={`${id}-next`} label="Open">
+        <Field id={`${id}-next`} label="Start on">
           <Select id={`${id}-next`} name="next" defaultValue={defaultSection}>
             {MANAGE_SECTIONS.map((s) => (
               <option key={s.value} value={s.value}>
