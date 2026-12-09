@@ -36,7 +36,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           </div>
         </div>
         <div className="mx-auto max-w-6xl px-4 pb-2">
-          <AdminNav />
+          <AdminNav isAdmin={isAdmin} />
         </div>
       </header>
       <main className="hx-page mx-auto max-w-6xl space-y-6 px-4 py-8">{children}</main>

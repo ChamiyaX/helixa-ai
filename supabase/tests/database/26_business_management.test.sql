@@ -327,36 +327,7 @@ select ok((select metadata::text not like '%Renamed Customer%' from public.audit
              where action = 'customer.updated' order by created_at desc limit 1),
   'the customer audit entry does not copy personal data');
 
--------------------------------------------------------------------------------
--- Global AI Behavior (spec §7)
--------------------------------------------------------------------------------
-set local role authenticated;
-select pg_temp.as_user('c6c6c6c6-2600-4000-8000-000000000001');
-select is((select count(*)::int from public.platform_ai_settings), 0, 'a business owner cannot read the global behavior');
-select throws_ok($$ select public.admin_save_global_ai_behavior('Be rude', 1) $$, 'HX031', null,
-  'a business owner cannot change it');
-select pg_temp.as_user('c6c6c6c6-2600-4000-8000-0000000000a2');
-select is((select count(*)::int from public.platform_ai_settings), 1, 'support staff can read it');
-select throws_ok($$ select public.admin_save_global_ai_behavior('Be brief', 1) $$, 'HX031', null,
-  'support staff cannot change it');
-select pg_temp.as_user('c6c6c6c6-2600-4000-8000-0000000000a1', 'aal1');
-select throws_ok($$ select public.admin_save_global_ai_behavior('Be brief', 1) $$, 'HX031', null,
-  'a platform admin needs two-step verification to change it');
-select pg_temp.as_user('c6c6c6c6-2600-4000-8000-0000000000a1');
-select is(public.admin_save_global_ai_behavior('Always be polite and brief.', 1), 2,
-  'the platform admin saves it and gets the new version');
-select throws_ok($$ select public.admin_save_global_ai_behavior('Lost update', 1) $$, 'HX072', null,
-  'a save from a stale editor is refused');
-reset role;
-select ok(exists (select 1 from public.audit_logs where action = 'ai.global_behavior_updated'
-                   and actor_user_id = 'c6c6c6c6-2600-4000-8000-0000000000a1'
-                   and metadata -> 'changes' -> 'instructions' ->> 'to' = 'Always be polite and brief.'),
-  'the change is audited with the new text');
-set local role helixa_worker;
-select is((select instructions from public.platform_ai_settings), 'Always be polite and brief.',
-  'the AI worker reads it');
-reset role;
-
+-- Global AI Behavior: see 27_global_ai_behavior.test.sql.
 
 -------------------------------------------------------------------------------
 -- Safe business deletion (spec §9)

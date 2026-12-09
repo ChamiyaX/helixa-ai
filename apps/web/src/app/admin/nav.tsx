@@ -18,18 +18,19 @@ const ITEMS = [
   { label: "Overview", href: "/admin", icon: Activity },
   { label: "Business Management", href: "/admin/businesses", icon: Briefcase },
   { label: "Billing", href: "/admin/tenants", icon: Building2 },
-  { label: "Global AI Behavior", href: "/admin/ai-behavior", icon: Bot },
+  // Platform admins only (spec §15): support staff do not see it.
+  { label: "Global AI Behavior", href: "/admin/ai-behavior", icon: Bot, adminOnly: true },
   { label: "Plans", href: "/admin/plans", icon: Layers },
   { label: "Usage & cost", href: "/admin/usage", icon: BarChart3 },
   { label: "Webhook events", href: "/admin/webhooks", icon: Webhook },
   { label: "Audit logs", href: "/admin/audit", icon: ClipboardList },
 ];
 
-export function AdminNav() {
+export function AdminNav({ isAdmin }: { isAdmin: boolean }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Platform admin" className="flex flex-wrap gap-1">
-      {ITEMS.map((item) => {
+      {ITEMS.filter((item) => isAdmin || !("adminOnly" in item)).map((item) => {
         const active =
           item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href);
         return (

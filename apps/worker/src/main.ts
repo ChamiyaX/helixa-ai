@@ -19,6 +19,7 @@ import { GraphClient } from "@helixa/meta/graph";
 import { createMockGraphFetch, MOCK_LABEL } from "@helixa/meta/mock";
 import { MOCK_EMBEDDINGS_LABEL, MockEmbeddings, OpenAIEmbeddings } from "@helixa/ai/embeddings";
 import { MOCK_CHAT_LABEL, MockChat, OpenAIChat } from "@helixa/ai/chat";
+import { aiPreview } from "./processors/ai-preview";
 import { aiReply, aiTest } from "./processors/ai-reply";
 import { clamdScan } from "@helixa/ingest/clamav";
 import { createKnowledgeStorage } from "./knowledge/storage";
@@ -138,6 +139,8 @@ async function handle(job: Job): Promise<unknown> {
       return aiReply(deps, deps.ai, job.data as JobMap["ai.reply"], { final: isFinal(job) });
     case "ai.test":
       return aiTest(deps, deps.ai, job.data as JobMap["ai.test"]);
+    case "ai.preview":
+      return aiPreview(deps, deps.ai, job.data as JobMap["ai.preview"]);
     case "automation.inbound":
       return automationInbound(deps, job.data as JobMap["automation.inbound"]);
     case "automation.followup":
@@ -183,7 +186,7 @@ const workers = QUEUES.map(
             "job done",
           );
           // Only the test console's answer is returned to a waiting caller.
-          if (job.name === "ai.test") return result;
+          if (job.name === "ai.test" || job.name === "ai.preview") return result;
           return typeof result === "string" ? result : undefined;
         } catch (e) {
           log.warn(

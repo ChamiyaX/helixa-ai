@@ -50,6 +50,10 @@ export type OrderingContext = {
   zones: DeliveryOption[];
   /** A summary was sent and is waiting for the customer's answer. */
   awaitingConfirmation: boolean;
+  /** Global AI Behavior: give exact low-stock counts, or only in/out of stock. */
+  stockDisplay?: "exact" | "availability";
+  /** Global AI Behavior: the photo rule for the prompt (see behavior.ts photoRule). */
+  photoRule?: string;
 };
 
 export const ORDER_INTENTS = ["none", "details", "quote", "place", "status", "cancel"] as const;
@@ -224,10 +228,10 @@ function priceText(amount: number, currency: string): string {
     : full;
 }
 
-function stockText(available: number | null): string {
+function stockText(available: number | null, display: OrderingContext["stockDisplay"]): string {
   if (available === null) return "Available.";
   if (available <= 0) return "Out of stock: cannot be ordered now.";
-  if (available <= 5) return `In stock: only ${available} left.`;
+  if (available <= 5 && display !== "availability") return `In stock: only ${available} left.`;
   return "In stock.";
 }
 
@@ -250,7 +254,7 @@ export function orderingPassages(ctx: OrderingContext): Passage[] {
         [
           `Product: ${i.name}.`,
           `Price: ${priceText(i.price, ctx.currency)} each.`,
-          stockText(i.available),
+          stockText(i.available, ctx.stockDisplay),
           i.photo ? "Photo: available." : "",
           i.description ? `About it: ${i.description.replace(/\s+/g, " ").slice(0, 400)}` : "",
         ]
@@ -303,7 +307,7 @@ export function orderingRules(ctx: OrderingContext): string {
     '   e. Order questions: when the customer asks where their order is or what its status is, set order.intent to "status" (order.order_number if they gave one, else empty). When they want to cancel an order, set order.intent to "cancel" with order.reason if they gave one. The system answers from the real order.',
     '   f. In every other case order.intent is "none" and the other order fields are empty.',
     "   g. Honesty: never say an order was placed, confirmed, changed, cancelled, shipped or paid, and never give an order number: only the system does. You cannot take or confirm payments, give refunds, change an order that was already placed, or promise a delivery or reply time. Give a figure only as it is written in a passage.",
-    PHOTO_RULE,
+    ctx.photoRule ?? PHOTO_RULE,
     `   Order state: ${
       ctx.awaitingConfirmation
         ? "a summary WAS sent to the customer and is waiting for their answer."
@@ -617,7 +621,7 @@ export function formatProductCaption(
       ? null
       : available <= 0
         ? w.outOfStock
-        : available <= 5
+        : available <= 5 && ctx.stockDisplay !== "availability"
           ? w.onlyLeft(available)
           : w.inStock;
   const options = ctx.items.filter((i) => i.productId === item.productId && i.variantName);

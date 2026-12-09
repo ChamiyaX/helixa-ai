@@ -2,7 +2,7 @@
 
 import { startTransition, useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select } from "@/components/ui/form-controls";
+import { Field, Input } from "@/components/ui/form-controls";
 import { Alert, Badge } from "@/components/ui/feedback";
 import { FormMessage, SubmitButton, fieldError } from "@/components/shared";
 import { saveAssistAction, saveAssistantAction, testAssistantAction } from "./actions";
@@ -71,7 +71,6 @@ export function AssistantForm({
 }) {
   const [state, action, pending] = useActionState(saveAssistantAction, null);
   const [enabled, setEnabled] = useState(values.enabled);
-  const [mode, setMode] = useState(values.languageMode);
   return (
     <form
       // Submitted via a transition (not the action prop) so a validation error
@@ -124,40 +123,24 @@ export function AssistantForm({
               defaultValue={values.displayName}
             />
           </Field>
-          <Field id="as-tone" label="Tone">
-            <Select id="as-tone" name="tone" defaultValue={values.tone}>
-              <option value="friendly">Friendly</option>
-              <option value="professional">Professional</option>
-              <option value="casual">Casual</option>
-              <option value="concise">Short and to the point</option>
-            </Select>
-          </Field>
-          <Field
-            id="as-lang"
-            label="Reply language"
-            hint="A chat is answered in the language of the customer's first clear message (Sinhala, English or Singlish) and stays in it."
+          {/* Tone, reply language and unknown questions are set once for every
+              business in the platform's Global AI Behavior; the stored values
+              are kept unchanged. */}
+          <input type="hidden" name="tone" value={values.tone} />
+          <input type="hidden" name="languageMode" value={values.languageMode} />
+          <input type="hidden" name="fixedLanguage" value={values.fixedLanguage} />
+          <input type="hidden" name="weakContextAction" value={values.weakContextAction} />
+          <div
+            className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+            data-testid="platform-managed"
           >
-            <Select
-              id="as-lang"
-              name="languageMode"
-              value={mode}
-              onChange={(e) => setMode(e.target.value)}
-            >
-              <option value="match_customer">Same as the customer</option>
-              <option value="fixed">Always one language</option>
-            </Select>
-          </Field>
-          {mode === "fixed" ? (
-            <Field id="as-fixed" label="Always reply in">
-              <Select id="as-fixed" name="fixedLanguage" defaultValue={values.fixedLanguage}>
-                <option value="en">English</option>
-                <option value="si">Sinhala (සිංහල)</option>
-                <option value="singlish">Singlish</option>
-              </Select>
-            </Field>
-          ) : (
-            <input type="hidden" name="fixedLanguage" value={values.fixedLanguage} />
-          )}
+            <p className="font-medium text-foreground">Managed by Helixa</p>
+            <p>
+              Tone, personality, reply language (Sinhala, Singlish or English, matching the
+              customer), product photos and when a chat goes to your team are the same for every
+              Helixa assistant, so customers always get careful, consistent answers.
+            </p>
+          </div>
         </div>
 
         <Field
@@ -189,13 +172,6 @@ export function AssistantForm({
             defaultValue={values.instructions}
             className={textareaClass}
           />
-        </Field>
-
-        <Field id="as-weak" label="When your knowledge doesn't answer a question">
-          <Select id="as-weak" name="weakContextAction" defaultValue={values.weakContextAction}>
-            <option value="handover">Hand the conversation to the team (recommended)</option>
-            <option value="clarify">Ask the customer a clarifying question first</option>
-          </Select>
         </Field>
 
         <div className="space-y-3">

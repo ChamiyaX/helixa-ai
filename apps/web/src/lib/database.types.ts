@@ -3,6 +3,77 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type Database = {
   public: {
     Tables: {
+      ai_behavior_versions: {
+        Row: {
+          change: string;
+          config: NonNullable<Json>;
+          created_at: string;
+          created_by: string | null;
+          instructions: NonNullable<Json>;
+          restored_from: number | null;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          change: string;
+          config: NonNullable<Json>;
+          created_at?: string;
+          created_by?: string | null;
+          instructions: NonNullable<Json>;
+          restored_from?: number | null;
+          version: number;
+        };
+        Update: {
+          change?: string;
+          config?: NonNullable<Json>;
+          created_at?: string;
+          created_by?: string | null;
+          instructions?: NonNullable<Json>;
+          restored_from?: number | null;
+          version?: number;
+        };
+        Relationships: [];
+      };
+      ai_global_instructions: {
+        Row: {
+          category: string;
+          created_at: string;
+          created_by: string | null;
+          description: string;
+          enabled: boolean;
+          id: string;
+          priority: number;
+          title: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          category: string;
+          created_at?: string;
+          created_by?: string | null;
+          description: string;
+          enabled?: boolean;
+          id?: string;
+          priority?: number;
+          title: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          category?: string;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string;
+          enabled?: boolean;
+          id?: string;
+          priority?: number;
+          title?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
       ai_usage_records: {
         Row: {
           actor_user_id: string | null;
@@ -619,6 +690,65 @@ export type Database = {
           },
           {
             foreignKeyName: "conversation_events_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      conversation_photo_offers: {
+        Row: {
+          conversation_id: string;
+          created_at: string;
+          expires_at: string;
+          id: string;
+          offer_message_id: string | null;
+          product_ids: string[];
+          resolved_at: string | null;
+          status: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          conversation_id: string;
+          created_at?: string;
+          expires_at: string;
+          id?: string;
+          offer_message_id?: string | null;
+          product_ids: string[];
+          resolved_at?: string | null;
+          status?: string;
+          tenant_id: string;
+        };
+        Update: {
+          conversation_id?: string;
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          offer_message_id?: string | null;
+          product_ids?: string[];
+          resolved_at?: string | null;
+          status?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "conversation_photo_offers_offer_message_id_fkey";
+            columns: ["offer_message_id"];
+            isOneToOne: false;
+            referencedRelation: "messages";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "conversation_photo_offers_tenant_id_conversation_id_fkey";
+            columns: ["tenant_id", "conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "conversations";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "conversation_photo_offers_tenant_id_fkey";
             columns: ["tenant_id"];
             isOneToOne: false;
             referencedRelation: "tenants";
@@ -2616,6 +2746,7 @@ export type Database = {
       };
       platform_ai_settings: {
         Row: {
+          config: Json | null;
           id: boolean;
           instructions: string;
           updated_at: string;
@@ -2624,6 +2755,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          config?: Json | null;
           id?: boolean;
           instructions?: string;
           updated_at?: string;
@@ -2631,6 +2763,7 @@ export type Database = {
           version?: number;
         };
         Update: {
+          config?: Json | null;
           id?: boolean;
           instructions?: string;
           updated_at?: string;
@@ -3808,6 +3941,20 @@ export type Database = {
         };
         Returns: number;
       };
+      admin_ai_behavior_restore: { Args: { p_target: number; p_version: number }; Returns: number };
+      admin_ai_behavior_save: {
+        Args: { p_config: Json; p_reset?: boolean; p_version: number };
+        Returns: number;
+      };
+      admin_ai_instruction_delete: { Args: { p_id: string; p_version: number }; Returns: number };
+      admin_ai_instruction_save: {
+        Args: { p_data: Json; p_id: string; p_version: number };
+        Returns: string;
+      };
+      admin_ai_instruction_set_enabled: {
+        Args: { p_enabled: boolean; p_id: string; p_version: number };
+        Returns: number;
+      };
       admin_audit_search: {
         Args: {
           p_actor_type?: string;
@@ -3903,10 +4050,6 @@ export type Database = {
         Returns: string;
       };
       admin_revoke_support_access: { Args: { p_grant: string }; Returns: undefined };
-      admin_save_global_ai_behavior: {
-        Args: { p_instructions: string; p_version: number };
-        Returns: number;
-      };
       admin_save_plan: {
         Args: {
           p_billing_interval: string;

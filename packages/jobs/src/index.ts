@@ -47,6 +47,17 @@ export type JobMap = {
    */
   "ai.test": { tenantId: string; userId: string; question: string; requestId: string };
   /**
+   * Global AI Behavior preview (platform admins). Runs the reply pipeline on a
+   * sample business with the active (saved) behaviour and returns the
+   * decision: nothing is stored or sent.
+   */
+  "ai.preview": {
+    userId: string;
+    message: string;
+    scenario: "normal" | "photo_offer" | "after_answer";
+    requestId: string;
+  };
+  /**
    * Phase 7: run automation for one customer message (opt-out/in, lead answers,
    * welcome, keywords, out-of-hours), then decide whether the AI may answer.
    */
@@ -92,6 +103,7 @@ export const QUEUE_FOR: Record<JobName, QueueName> = {
   "knowledge.cleanup": "knowledge",
   "ai.reply": "ai",
   "ai.test": "ai",
+  "ai.preview": "ai",
   "automation.inbound": "automation",
   "automation.followup": "automation",
   "order.customer_message": "automation",
@@ -131,6 +143,8 @@ export function jobIdFor<K extends JobName>(name: K, data: JobMap[K]): string | 
       return `ai-${d.messageId}`;
     case "ai.test":
       return `aitest-${d.requestId}`;
+    case "ai.preview":
+      return `aipreview-${d.requestId}`;
     case "automation.inbound":
       return `auto-${d.messageId}`;
     case "automation.followup":
@@ -203,6 +217,7 @@ export const JOB_OPTIONS: Record<JobName, JobsOptions> = {
     backoff: { type: "exponential", delay: 5000 },
   },
   "ai.test": { attempts: 1, removeOnComplete: true, removeOnFail: true },
+  "ai.preview": { attempts: 1, removeOnComplete: true, removeOnFail: true },
   // Failed jobs are dropped after 10 minutes so the sweeper can queue them again.
   "automation.inbound": {
     removeOnComplete: { age: 3600, count: 1000 },

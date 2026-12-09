@@ -718,3 +718,149 @@ describe("product photos (scripted model, real database, LOCAL MOCK Graph API)",
     expect(got).toBeNull();
   });
 });
+
+describe("image consent (Global AI Behavior: ask first, real database)", () => {
+  // The mug has a picture (added in the block above).
+  const priceModel = () =>
+    model((ref) => ({
+      reply: "The mug is LKR 800.",
+      citations: [ref("Mug")],
+      photos: [ref("Mug")],
+    }));
+  const offers = (conversationId: string) =>
+    withTenant(
+      sql,
+      A.tenantId,
+      (tx) => tx<{ status: string; product_ids: string[] }[]>`
+        select status, product_ids from public.conversation_photo_offers
+         where conversation_id = ${conversationId} order by created_at`,
+    );
+  const imageCount = async (conversationId: string) =>
+    (
+      await withTenant(
+        sql,
+        A.tenantId,
+        (tx) => tx`select 1 from public.messages
+                    where conversation_id = ${conversationId} and type = 'image'`,
+      )
+    ).length;
+
+  it("without a request the photo is offered, not sent; a clear yes sends it without asking the model", async () => {
+    const who = newCustomer();
+    const job = await customerSays(A, who, "How much is the mug?");
+    expect(await run(priceModel(), job)).toBe("sent");
+    let s = await look(A, job.conversationId);
+    expect(s.last).toBe(
+      "The mug is LKR 800.\n\nWould you like to see a photo of *Mug*? Just reply yes or no.",
+    );
+    expect(await imageCount(job.conversationId)).toBe(0);
+    expect(s.usage.at(-1)!.flags).toContain("photo_offered");
+    expect(await offers(job.conversationId)).toEqual([{ status: "pending", product_ids: [mugId] }]);
+
+    // Singlish "yes": the backend sends the photo; the model is not called.
+    const yes = await customerSays(A, who, "ow");
+    const m = priceModel();
+    expect(await run(m, yes)).toBe("sent");
+    expect(m.requests).toHaveLength(0);
+    s = await look(A, job.conversationId);
+    expect(s.messages.at(-2)!.body).toBe("Here you go:");
+    expect(s.last).toContain("*Mug*");
+    expect(await imageCount(job.conversationId)).toBe(1);
+    expect(s.usage.at(-1)!.flags).toEqual(
+      expect.arrayContaining(["photo_consent_yes", "photo_offer_accepted"]),
+    );
+    expect((await offers(job.conversationId))[0]!.status).toBe("accepted");
+  });
+
+  it("a no is respected, and the same product is never offered again in the chat", async () => {
+    const who = newCustomer();
+    const job = await customerSays(A, who, "How much is the mug?");
+    expect(await run(priceModel(), job)).toBe("sent");
+    const no = await customerSays(A, who, "epa");
+    const m = model(() => ({ kind: "smalltalk", reply: "No problem." }));
+    expect(await run(m, no)).toBe("sent");
+    expect(m.requests).toHaveLength(1);
+    expect((await offers(job.conversationId))[0]!.status).toBe("declined");
+    // Asked about the mug again: an answer, but no second offer and no photo.
+    const again = await customerSays(A, who, "Is the mug in stock?");
+    expect(await run(priceModel(), again)).toBe("sent");
+    const s = await look(A, job.conversationId);
+    expect(s.last).toBe("The mug is LKR 800.");
+    expect(await offers(job.conversationId)).toHaveLength(1);
+    expect(await imageCount(job.conversationId)).toBe(0);
+  });
+
+  it("a message that is not an answer leaves the offer ignored; an expired offer sends nothing", async () => {
+    const who = newCustomer();
+    const job = await customerSays(A, who, "How much is the mug?");
+    expect(await run(priceModel(), job)).toBe("sent");
+    const other = await customerSays(A, who, "Do you deliver to Colombo?");
+    const m = model(() => ({ kind: "smalltalk", reply: "Yes, we do." }));
+    expect(await run(m, other)).toBe("sent");
+    expect((await offers(job.conversationId))[0]!.status).toBe("ignored");
+
+    const who2 = newCustomer();
+    const first = await customerSays(A, who2, "How much is the mug?");
+    expect(await run(priceModel(), first)).toBe("sent");
+    await admin`update public.conversation_photo_offers
+                   set created_at = now() - interval '3 hours', expires_at = now() - interval '1 hour'
+                 where conversation_id = ${first.conversationId}`;
+    const late = await customerSays(A, who2, "yes");
+    const m2 = model(() => ({ kind: "smalltalk", reply: "How can I help?" }));
+    expect(await run(m2, late)).toBe("sent");
+    expect(m2.requests).toHaveLength(1);
+    expect((await offers(first.conversationId))[0]!.status).toBe("expired");
+    expect(await imageCount(first.conversationId)).toBe(0);
+  });
+
+  it("the workspace's offers are not visible to another workspace's worker", async () => {
+    const rows = await withTenant(
+      sql,
+      B.tenantId,
+      (tx) => tx`select 1 from public.conversation_photo_offers`,
+    );
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe("handover rules (Global AI Behavior, real database)", () => {
+  it("asking for a person hands over at once, without the model, with a note for the team", async () => {
+    const job = await customerSays(A, newCustomer(), "Can I talk to a human please");
+    const m = model(() => ({ kind: "smalltalk", reply: "Sure!" }));
+    expect(await run(m, job)).toBe("handover");
+    expect(m.requests).toHaveLength(0);
+    const s = await look(A, job.conversationId);
+    expect(s.conv.control_mode).toBe("human");
+    expect(s.usage.at(-1)!.flags).toContain("trigger_customer_request");
+    const h = s.events.filter((e) => e.kind === "ai_handover").at(-1)!;
+    expect(h.metadata.reason).toBe("customer_request");
+    expect(h.metadata.summary).toContain("asked to talk to a person");
+  });
+
+  it("after the platform's number of clarifying questions, the next one goes to a person", async () => {
+    const who = newCustomer();
+    const clarify = () =>
+      model(() => ({ action: "clarify", kind: "smalltalk", reply: "Could you tell me more?" }));
+    // The platform's setting (one place, every business): clarify unknowns first.
+    const set = (unknown: string) => admin`
+      update public.platform_ai_settings
+         set config = jsonb_set(config, '{knowledge,unknown}', to_jsonb(${unknown}::text)),
+             version = version + 1`;
+    await set("clarify_then_handover");
+    let job = await customerSays(A, who, "the thing");
+    try {
+      for (let i = 0; i < 3; i++) {
+        expect(await run(clarify(), job)).toBe("clarify");
+        job = await customerSays(A, who, `still the thing ${i}`);
+      }
+      expect(await run(clarify(), job)).toBe("handover");
+    } finally {
+      await set("handover");
+    }
+    const s = await look(A, job.conversationId);
+    expect(s.usage.at(-1)!.flags).toContain("repeated_unresolved");
+    expect(s.events.filter((e) => e.kind === "ai_handover").at(-1)!.metadata.reason).toBe(
+      "no_information",
+    );
+  });
+});

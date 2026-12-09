@@ -89,6 +89,7 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX072: "Someone else changed this meanwhile. Reload the page and try again.",
   HX073:
     "This business has open orders. Schedule the deletion instead, or finish those orders first.",
+  HX074: "There can be at most 50 custom instructions. Delete or merge some first.",
   "22023": "Please check the details you entered.",
 };
 

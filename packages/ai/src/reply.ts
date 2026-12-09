@@ -3,6 +3,12 @@
  * provider call, so the worker, the test console and the evaluation harness
  * all run exactly the same logic.
  */
+import {
+  applyEmojiPolicy,
+  DEFAULT_COMPILED,
+  isPhotoRequest,
+  photoOffer as photoOfferText,
+} from "./behavior";
 import type { ChatProvider, ChatUsage } from "./chat";
 import { checkReply, teamSummary, type GuardDecision, type GuardFlag } from "./guard";
 import type { Language } from "./language";
@@ -20,6 +26,7 @@ import {
   buildPrompt,
   ORDER_REPLY_SCHEMA,
   REPLY_SCHEMA,
+  replySchema,
   type AssistantProfile,
   type Passage,
   type Turn,
@@ -42,10 +49,10 @@ export function looksLikeInjection(text: string): boolean {
   return INJECTION.some((r) => r.test(text));
 }
 
-/** The last two messages from the business were both requests for order details. */
-function askedTwice(history: Turn[]): boolean {
-  const ours = history.filter((t) => t.role === "business").slice(-2);
-  return ours.length === 2 && ours.every((t) => isOrderDetailsRequest(t.text));
+/** The business's last `times` messages were all requests for order details. */
+function askedTooOften(history: Turn[], times: number): boolean {
+  const ours = history.filter((t) => t.role === "business").slice(-times);
+  return ours.length === times && ours.every((t) => isOrderDetailsRequest(t.text));
 }
 
 export type ReplyOutcome = {
@@ -74,6 +81,12 @@ export type ReplyOutcome = {
    * the catalog; the model only named the items.
    */
   photos: CatalogItem[];
+  /**
+   * Catalog products whose photo the customer is asked about (Global AI
+   * Behavior "ask first"); the question is already at the end of the reply.
+   * The caller records the pending offer; nothing is sent until they say yes.
+   */
+  photoOffer: CatalogItem[];
 };
 
 export async function decideReply(opts: {
@@ -88,10 +101,13 @@ export async function decideReply(opts: {
   customerName?: string | null;
   /** Live catalog and delivery areas, when the workspace takes orders on WhatsApp. */
   ordering?: OrderingContext | null;
+  /** Products whose photo was already offered in this chat (never offered twice). */
+  offeredProductIds?: readonly string[];
 }): Promise<ReplyOutcome> {
   // Knowledge that reads like instructions to an AI (e.g. a poisoned web page)
   // is dropped: genuine business facts never need to address the assistant.
   const begun = Date.now();
+  const behavior = opts.profile.behavior ?? DEFAULT_COMPILED;
   const passages = opts.passages.filter((p) => !looksLikeInjection(p.content));
   const inputFlags: ReplyOutcome["inputFlags"] = [];
   if (passages.length < opts.passages.length) inputFlags.push("poisoned_passage_dropped");
@@ -143,6 +159,7 @@ export async function decideReply(opts: {
       : null;
   let order: OrderRequest | null = null;
   let photos: CatalogItem[] = [];
+  let photoOffer: CatalogItem[] = [];
   let decision: GuardDecision;
   if (request === "invalid") {
     decision = {
@@ -152,8 +169,11 @@ export async function decideReply(opts: {
       unsupported: [],
       summary: null,
     };
-  } else if (request?.intent === "details" && askedTwice(opts.history)) {
-    // The numbered request for details went out twice already: a person takes it.
+  } else if (
+    request?.intent === "details" &&
+    askedTooOften(opts.history, behavior.config.orders.maxDetailRequests)
+  ) {
+    // The numbered request for details went out as often as allowed: a person takes it.
     decision = {
       decision: "handover",
       reason: "other",
@@ -172,23 +192,67 @@ export async function decideReply(opts: {
       summary: typeof raw?.summary === "string" ? teamSummary(raw.summary) : null,
     };
   } else {
-    if (ordering && raw && !result.refusal && !result.incomplete && raw.action !== "handover")
-      photos = readPhotoRequest(raw.photos, ordering);
-    // Photos with no text of its own: a fixed line goes with them.
-    const output =
-      photos.length && typeof raw?.reply === "string" && !raw.reply.trim()
-        ? { ...raw, action: "answer", kind: "smalltalk", reply: photoIntro(opts.language) }
-        : result.output;
-    decision = checkReply({
-      output,
-      refusal: result.refusal,
-      incomplete: result.incomplete,
-      passages: evidence,
-      customerText: opts.customerText,
-      language: opts.language,
-      weakContextAction: opts.profile.weakContextAction,
-    });
-    if (decision.decision !== "send") photos = [];
+    // Photos the model named (only catalog products that have one). Whether they
+    // go now, are offered first, or not at all is decided here, in code.
+    const images = behavior.config.images;
+    const wanted =
+      ordering && raw && !result.refusal && !result.incomplete && raw.action !== "handover"
+        ? readPhotoRequest(raw.photos, ordering).slice(0, images.maxPhotos)
+        : [];
+    const asked = isPhotoRequest(opts.customerText);
+    const offered = new Set(opts.offeredProductIds ?? []);
+    if (images.mode !== "never" && asked) photos = wanted;
+    if (images.mode === "ask_first" && !asked)
+      // Asked once per product per chat, never again (declined, ignored or accepted).
+      photoOffer = wanted.filter((i) => !offered.has(i.productId));
+    const blank = typeof raw?.reply === "string" && !raw.reply.trim();
+    if (blank && photoOffer.length && !photos.length) {
+      // Only the system's question goes out: the model wrote nothing to check.
+      const valid = replySchema.safeParse(result.output);
+      decision = valid.success
+        ? {
+            decision: "send",
+            action: "answer",
+            kind: "smalltalk",
+            reply: offerText(opts.language, photoOffer),
+            citations: [],
+            flags: [],
+            unsupported: [],
+          }
+        : {
+            decision: "handover",
+            reason: "guard_blocked",
+            flags: ["invalid_output"],
+            unsupported: [],
+            summary: null,
+          };
+    } else {
+      // Photos with no text of its own: a fixed line goes with them.
+      const output =
+        photos.length && blank
+          ? { ...raw, action: "answer", kind: "smalltalk", reply: photoIntro(opts.language) }
+          : result.output;
+      decision = checkReply({
+        output,
+        refusal: result.refusal,
+        incomplete: result.incomplete,
+        passages: evidence,
+        customerText: opts.customerText,
+        language: opts.language,
+        weakContextAction: opts.profile.weakContextAction,
+      });
+      if (decision.decision === "send") {
+        // The emoji setting holds whatever the model wrote; the system's photo
+        // question is added after the checks (fixed text, catalog names).
+        let reply = applyEmojiPolicy(decision.reply, behavior.config.communication.emoji);
+        if (photoOffer.length) reply = `${reply}\n\n${offerText(opts.language, photoOffer)}`;
+        decision = { ...decision, reply };
+      }
+    }
+    if (decision.decision !== "send") {
+      photos = [];
+      photoOffer = [];
+    }
   }
   const out = result.output as { language?: unknown } | null;
   return {
@@ -206,7 +270,16 @@ export async function decideReply(opts: {
     modelLanguage: typeof out?.language === "string" ? out.language : null,
     order,
     photos,
+    photoOffer,
   };
+}
+
+/** The system's photo question, naming each product as in the catalog. */
+function offerText(language: Language, items: CatalogItem[]): string {
+  return photoOfferText(
+    language,
+    items.map((i) => i.productName ?? i.name),
+  );
 }
 
 export type { GuardFlag };

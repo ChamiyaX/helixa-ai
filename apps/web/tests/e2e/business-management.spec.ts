@@ -2,8 +2,8 @@
  * Centralized Business Management, end to end: the business list and its
  * filters, a platform admin management session (no access before it, the
  * workspace while it lasts, none after it ends), a change made in a session
- * and its audit trail as both the platform and the business see it, the
- * Global AI Behavior editor, and that business users cannot reach any of it.
+ * and its audit trail as both the platform and the business see it, and that
+ * business users cannot reach any of it.
  */
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { SEED_ADMIN_TOTP_SECRET, totp } from "./totp";
@@ -118,18 +118,4 @@ test("a platform admin finds a business, manages it in a session and the change 
   expect(after?.status()).toBe(404);
 });
 
-test("a platform admin edits the Global AI Behavior", async ({ page }) => {
-  await signInAdmin(page, "/admin/ai-behavior");
-  const text = `Always greet customers politely. (${Date.now()})`;
-  const form = page.getByTestId("global-ai-form");
-  await form.getByLabel(/Instructions/).fill(text);
-  await form.getByRole("button", { name: "Save Global AI Behavior" }).click();
-  await expect(form.getByRole("status")).toBeVisible();
-  await page.reload();
-  await expect(page.getByTestId("global-ai-form").getByLabel(/Instructions/)).toHaveValue(text);
-
-  await page.goto("/admin/audit?module=ai");
-  await expect(
-    page.getByTestId("admin-audit").getByText("ai.global_behavior_updated").first(),
-  ).toBeVisible();
-});
+// The Global AI Behavior screens: see global-ai-behavior.spec.ts.

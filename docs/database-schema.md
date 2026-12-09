@@ -397,5 +397,15 @@ Full description, roles, rollback and tests: [business-management.md](business-m
 - `public.admin_businesses` (search, filters, counts, WhatsApp state) and `public.admin_business_overview` (staff only).
 - `public.delete_product` (`HX071` while in open orders or reserved stock). `save_product`, `adjust_stock` and `save_customer` audit before and after values (customers: field names only). Trigger `order_status_history_audit` audits status changes made by people.
 - `knowledge_sources.type` gains `text` with `text_body` (1–20000 characters); `create_text_source` and `update_text_source`.
-- `public.platform_ai_settings` (single row: instructions ≤ 4000, version), readable by staff and `helixa_worker`; `admin_save_global_ai_behavior` (platform admin, `HX072` when stale).
+- `public.platform_ai_settings` (single row, version), readable by platform admins and `helixa_worker`. Superseded by the Global AI Behavior tables below.
 - `admin_delete_workspace`: immediate deletion refused while orders are open (`HX073`).
+
+## Global AI Behavior (20261231100000, 20261231200000)
+
+- `platform_ai_settings.config` (jsonb, the ten sections, shape-checked by `app.ai_behavior_shape_ok`); `instructions` is no longer used (moved to `ai_global_instructions`).
+- `ai_global_instructions` (title, description, category, priority 1–5, enabled, created/updated at and by): platform admins and `helixa_worker` read.
+- `ai_behavior_versions` (version, config, instructions snapshot, change, restored_from, created at/by): immutable; platform admins read.
+- RPCs (platform admin, aal2, optimistic `HX072`): `admin_ai_behavior_save`, `admin_ai_instruction_save` (`HX074` over 50), `admin_ai_instruction_set_enabled`, `admin_ai_instruction_delete`, `admin_ai_behavior_restore`. All audited (`ai.*`).
+- `conversation_photo_offers` (tenant, conversation, product_ids 1–3, status pending/accepted/declined/ignored/expired, offer message, expires/resolved at): one pending per conversation; members read; the worker inserts and updates status only.
+
+Detail in [global-ai-behavior.md](global-ai-behavior.md).

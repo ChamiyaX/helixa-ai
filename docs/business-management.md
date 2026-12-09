@@ -24,7 +24,7 @@ removes access at once. A session without aal2 gives nothing.
 | Who | Business data | Business Management list | Global AI Behavior | Audit logs |
 |---|---|---|---|---|
 | Platform admin (`platform_admins.role = 'platform_admin'`, aal2) | Only during a management session, as business admin | Yes, plus suspend, activate and delete | Edit | All businesses |
-| Platform support (`platform_support`) | No (read-only support grants are unchanged) | View only | Read only | All businesses |
+| Platform support (`platform_support`) | No (read-only support grants are unchanged) | View only | No (404) | All businesses |
 | Business owner, admin, supervisor, agent or viewer | Own business only, by role (unchanged) | No (404) | No (404) | Own business (owner and admin) |
 
 All checks run in Postgres (`SECURITY DEFINER` RPCs and RLS). The web app never
@@ -50,19 +50,10 @@ the RPC checks access again.
 
 ## 4. Global AI Behavior
 
-The platform had no Global AI Behavior before this work; it is new. One text
-(≤ 4000 characters, `public.platform_ai_settings`, a single row) is shared by
-every business assistant. Prompt order, highest priority first:
-
-1. Platform rules (`HX-PLATFORM-RULES`, in code, cannot be overridden)
-2. Global AI Behavior (`HX-GLOBAL-BEHAVIOR`)
-3. The business's own section (`HX-BUSINESS-SECTION`) and its knowledge,
-   including a verified "business details" passage built from the business profile
-4. The conversation
-
-Section markers inside the global or business text are neutralised, so neither
-can impersonate a higher section. Saves use an optimistic version check
-(`HX072` when stale) and are admin-audited with the old and new text.
+Replaced by the Global AI Behavior Management System (structured settings,
+custom instructions, preview, versions and restore): see
+[global-ai-behavior.md](global-ai-behavior.md). Only platform admins can view
+or edit it; support staff get a 404.
 
 ## 5. Audit log
 

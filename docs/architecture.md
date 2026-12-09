@@ -247,5 +247,5 @@ Detail in [business-management.md](business-management.md).
 
 - **One set of modules.** A platform admin manages a business through the existing workspace UI during an audited, time-boxed **management session** that the database turns into admin membership of that one business (aal2 required, owner powers excluded). No duplicated admin CRUD.
 - **Business Management** (`/admin/businesses`) lists, filters and summarises businesses from two staff-only RPCs; **Audit logs** (`/admin/audit`) searches every audit entry.
-- **Global AI Behavior** is a new platform-wide prompt layer between the protected platform rules and each business's section; the worker reads it with the business config on every reply. The business profile is added as a verified passage.
+- **Global AI Behavior** is a platform-wide prompt layer between the protected platform rules and each business's section; the worker reads it with the business config on every reply. The business profile is added as a verified passage. Now structured settings, custom instructions, versions and an `ai.preview` job: see [global-ai-behavior.md](global-ai-behavior.md).
 - No new queue, service or environment variable; Baileys and the Cloud API are unchanged.
