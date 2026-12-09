@@ -15,6 +15,12 @@ x-logging: &logging
     max-size: "20m"
     max-file: "5"
 
+# Container hardening: no process can gain privileges (setuid binaries do not
+# work), and Linux capabilities are dropped. Each service adds back only what
+# its image needs to start.
+x-no-new-privileges: &no-new-privileges
+  - no-new-privileges:true
+
 services:
   caddy:
     image: caddy:2
@@ -30,6 +36,9 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    security_opt: *no-new-privileges
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
     depends_on:
       web:
         condition: service_healthy
@@ -42,6 +51,9 @@ services:
     environment:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       WORKER_HEALTH_URL: http://worker:8081/
+    # Runs as "node" on port 3000: needs no capabilities.
+    security_opt: *no-new-privileges
+    cap_drop: [ALL]
     depends_on:
       redis:
         condition: service_healthy
@@ -59,6 +71,8 @@ services:
       WORKER_HEALTH_PORT: "8081"
     # Graceful shutdown: the worker finishes running jobs before exiting.
     stop_grace_period: 60s
+    security_opt: *no-new-privileges
+    cap_drop: [ALL]
     depends_on:
       redis:
         condition: service_healthy
@@ -101,6 +115,8 @@ services:
     cpus: 0.5
     pids_limit: 256
     read_only: true
+    security_opt: *no-new-privileges
+    cap_drop: [ALL]
     tmpfs:
       - /tmp:size=64m,mode=1777
     stop_grace_period: 30s
@@ -125,6 +141,10 @@ services:
       - noeviction
     volumes:
       - redis-data:/data
+    # The entrypoint fixes /data ownership, then switches to the redis user.
+    security_opt: *no-new-privileges
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
     healthcheck:
       test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
       interval: 10s
@@ -139,6 +159,10 @@ services:
     restart: unless-stopped
     volumes:
       - clamav-db:/var/lib/clamav
+    # Starts as root, prepares its folders, then runs as the clamav user.
+    security_opt: *no-new-privileges
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
     healthcheck:
       test: ["CMD", "clamdcheck.sh"]
       interval: 30s

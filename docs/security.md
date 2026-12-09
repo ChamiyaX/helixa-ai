@@ -202,6 +202,14 @@ sending, no reconnect loops after WhatsApp ends a link).
 
 **Not done:** a legal review of using an unofficial client, and an external security test of this provider. Neither should be claimed.
 
+## 8k. Security review — 2026-12-09
+
+Checked: `npm audit` (0 known vulnerabilities, production and development); tracked files and the whole git history for keys and tokens (none; the only matches are a 1×1 test PNG); every `public` table has RLS, `anon` has no table grants and no `app` schema access, views are `security_invoker`, every SECURITY DEFINER function sets `search_path`, and each one callable by signed-in users checks the caller (membership, role, platform admin at aal2, or a commerce/conversation guard); `authenticated` has no direct INSERT/UPDATE/DELETE on any table; always-true policies exist only for the trusted worker role; the public store functions keep their own database throttles; Meta webhooks check the signature; redirects accept same-origin paths only; the web app holds no service-role key; CSP, `X-Frame-Options: DENY` and HSTS are set.
+
+Added: container hardening in `deploy/docker-compose.prod.yml`. Every service runs with `no-new-privileges` and `cap_drop: [ALL]`; Caddy adds back `NET_BIND_SERVICE` (ports 80/443), Redis `CHOWN, SETUID, SETGID` (its entrypoint fixes `/data` and switches to the `redis` user), ClamAV `CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER` (it prepares its folders as root, then runs `clamd` and `freshclam` as `clamav`). Redis, Caddy and ClamAV were started locally with exactly these settings and reached a working, healthy state; web, worker and Baileys run as `node` on ports above 1024 and need no capabilities.
+
+Not checked from the repository (operator): Supabase Auth settings in the dashboard, VPS SSH and firewall, permissions of `deploy/*.env`, and backups.
+
 ## 9. Incident response
 See `docs/runbooks/incident-response.md` (alert playbook, security containment, notification, post-mortem), with `rollback.md` and `secret-rotation.md`.
 
