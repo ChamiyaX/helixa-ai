@@ -91,9 +91,11 @@ test("owner exports a workspace, schedules its deletion, and an admin cancels it
     await ctx.close();
   }
 
-  // The owner's workspace is active again.
+  // The owner's workspace is active again (a short trial may still show its countdown).
   await page.reload();
-  await expect(page.getByTestId("workspace-banner")).toHaveCount(0);
+  await expect(
+    page.getByTestId("workspace-banner").filter({ hasText: /deletion|suspended|paused/ }),
+  ).toHaveCount(0);
 });
 
 test("an admin erases a customer's data from the inbox", async ({ page }) => {

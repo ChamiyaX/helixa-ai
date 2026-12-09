@@ -4,6 +4,8 @@
 -- re-checks, cancellation on reply, sweepers, dedupe ledger and isolation.
 -- Tenant A: owner …01, supervisor …03, agent …04. Tenant B: owner …09.
 begin;
+-- These tests add several people to new (trial) workspaces: lift the trial seat limit here (rolled back with the test).
+update public.plans set max_seats = null where id = 'trial';
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 

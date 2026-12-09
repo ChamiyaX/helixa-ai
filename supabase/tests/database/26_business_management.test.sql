@@ -3,6 +3,8 @@
 -- Business A: owner …01, admin …02. Business B: owner …03.
 -- Platform: admin …a1, support …a2.
 begin;
+-- These tests add several people to new (trial) workspaces: lift the trial seat limit here (rolled back with the test).
+update public.plans set max_seats = null where id = 'trial';
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 

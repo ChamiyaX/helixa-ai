@@ -5,6 +5,8 @@
 -- Tenant A (Cloud API connected): owner …01. Tenant C (Baileys): owner …03,
 -- admin …04, agent …05. Tenant D: owner …06.
 begin;
+-- These tests add several people to new (trial) workspaces: lift the trial seat limit here (rolled back with the test).
+update public.plans set max_seats = null where id = 'trial';
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 

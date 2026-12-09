@@ -409,3 +409,18 @@ Full description, roles, rollback and tests: [business-management.md](business-m
 - `conversation_photo_offers` (tenant, conversation, product_ids 1–3, status pending/accepted/declined/ignored/expired, offer message, expires/resolved at): one pending per conversation; members read; the worker inserts and updates status only.
 
 Detail in [global-ai-behavior.md](global-ai-behavior.md).
+
+## 4.28 Plan limits update (`20270101100000_plan_limits_update.sql`)
+
+Operator-requested plan values. Only these fields change; prices and other limits stay.
+
+| Plan | Trial | Team members | AI replies / month |
+|---|---|---|---|
+| `trial` (Free trial) | 3 days (was 14) | 1 (was 5) | 100 (was 200) |
+| `starter` | — | 3 | 2,500 (was 1,000) |
+| `growth` | — | 10 | 10,000 (was 5,000) |
+
+- The plan now decides a workspace's AI allowance. `assistant_configurations.monthly_reply_limit` / `monthly_token_limit` (the lower of these and the plan applies) default to a high safety cap of 1,000,000 replies and 10,000,000,000 tokens; rows still holding the old defaults (1,000 / 5,000,000), which silently capped Growth and Business at 1,000 replies, were moved to the cap. Values set on purpose are kept.
+- A running trial keeps its end date; the 3 days apply to workspaces created from now on. The lower seat limit blocks new members and invitations only; people already in a workspace stay.
+- The assistant page shows the effective allowance (the lower of plan and cap).
+- Rollback (manual): `supabase/rollbacks/20270101100000_plan_limits_update.down.sql`.

@@ -4,6 +4,8 @@
 --   BO 2222…2221 owner of B     UV 3333…3331 unverified     IV 4444…4441 invitee
 --   PA 5555…5551 platform admin
 begin;
+-- These tests add several people to new (trial) workspaces: lift the trial seat limit here (rolled back with the test).
+update public.plans set max_seats = null where id = 'trial';
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 

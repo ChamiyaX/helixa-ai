@@ -239,6 +239,16 @@ describe("audit log keyset pagination", () => {
     expect(created.error).toBeNull();
     const tenantId = (created.data as { id: string }).id;
     made.push(tenantId);
+    // A new workspace is on the trial, which allows one person: invitations need a larger plan.
+    const admin = postgres(
+      process.env.ADMIN_DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+      { max: 1, onnotice: () => {} },
+    );
+    try {
+      await admin`update public.subscriptions set plan_id = 'growth' where tenant_id = ${tenantId}`;
+    } finally {
+      await admin.end({ timeout: 5 });
+    }
     for (const n of [1, 2, 3]) {
       const invite = await owner.rpc("create_invitation", {
         p_tenant: tenantId,

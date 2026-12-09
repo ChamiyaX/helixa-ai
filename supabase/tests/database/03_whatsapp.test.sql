@@ -1,6 +1,8 @@
 -- Phase 3: WhatsApp coexistence tables and RPCs (RLS, authorization, 24h window, worker binding).
 -- Tenant S: owner …01, admin …02, agent …03, viewer …04. Tenant X: owner eeee…01.
 begin;
+-- These tests add several people to new (trial) workspaces: lift the trial seat limit here (rolled back with the test).
+update public.plans set max_seats = null where id = 'trial';
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 

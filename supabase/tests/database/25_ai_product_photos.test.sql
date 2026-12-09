@@ -2,6 +2,8 @@
 -- JPEG/PNG picture of the sending workspace's own active product, and only the
 -- worker can attach one, to its own pending reply.
 begin;
+-- These tests add several people to new (trial) workspaces: lift the trial seat limit here (rolled back with the test).
+update public.plans set max_seats = null where id = 'trial';
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 

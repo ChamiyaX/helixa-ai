@@ -2,6 +2,8 @@
 -- isolation), monthly usage, AI handover guard and the lost-job sweeper.
 -- Tenant A: owner …01, admin …02, supervisor …03, agent …04. Tenant B: owner …09.
 begin;
+-- These tests add several people to new (trial) workspaces: lift the trial seat limit here (rolled back with the test).
+update public.plans set max_seats = null where id = 'trial';
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 
@@ -88,7 +90,7 @@ select lives_ok($$ select pg_temp.configure('b6b6b6b6-0000-4000-8000-00000000000
 select lives_ok($$ select pg_temp.configure('b6b6b6b6-0000-4000-8000-000000000001', true, 'professional',
   'Never discuss competitors. SECRET-INSTRUCTION-TEXT') $$, 'and enable it');
 select is((select enabled::text || ':' || tone || ':' || monthly_reply_limit from public.assistant_configurations
-           where tenant_id = 'b6b6b6b6-0000-4000-8000-000000000001'), 'true:professional:1000',
+           where tenant_id = 'b6b6b6b6-0000-4000-8000-000000000001'), 'true:professional:1000000',
   'settings saved; platform limits keep their defaults');
 
 select set_config('request.jwt.claims', '{"sub":"a6a6a6a6-0000-4000-8000-000000000001","role":"authenticated"}', true);

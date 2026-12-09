@@ -28,7 +28,7 @@ import {
 import { createSql, withTenant } from "../src/db";
 import { createLogger } from "../src/logger";
 import type { Deps } from "../src/deps";
-import { aiReply, type AiDeps } from "../src/processors/ai-reply";
+import { aiReply, loadOrdering, type AiDeps } from "../src/processors/ai-reply";
 import { automationInbound } from "../src/processors/automation";
 import { finalizeConnection } from "../src/processors/connection";
 import { ingestWebhook } from "../src/processors/ingest";
@@ -327,8 +327,33 @@ afterAll(async () => {
   await Promise.all([sql.end({ timeout: 5 }), admin.end({ timeout: 5 })]);
 });
 
+describe("a business that has never saved a store setting", () => {
+  it("the assistant still reads the catalog: ordering starts switched on", async () => {
+    const w = await workspace("nostore");
+    await admin`insert into public.products (tenant_id, name, price, status)
+                values (${w.tenantId}, 'Plain Mug', 900, 'active')`;
+    const [store] = await admin`select 1 from public.stores where tenant_id = ${w.tenantId}`;
+    expect(store).toBeUndefined();
+    const ordering = await withTenant(sql, w.tenantId, (tx) =>
+      loadOrdering(tx, "00000000-0000-4000-8000-000000000000", "mug"),
+    );
+    expect(ordering).not.toBeNull();
+    expect(ordering!.currency).toBe("LKR");
+    expect(ordering!.items.map((i) => i.name)).toContain("Plain Mug");
+    // Switched off by the owner: no catalog.
+    await admin`insert into public.stores (tenant_id, slug, name, assistant_orders_enabled)
+                values (${w.tenantId}, ${"nostore-" + Date.now()}, 'No store', false)`;
+    expect(
+      await withTenant(sql, w.tenantId, (tx) =>
+        loadOrdering(tx, "00000000-0000-4000-8000-000000000000", "mug"),
+      ),
+    ).toBeNull();
+  });
+});
+
 describe("orders on WhatsApp (scripted model, real database)", () => {
-  it("is off until the owner switches it on: the model sees no catalog and can order nothing", async () => {
+  it("is off when the owner switches it off: the model sees no catalog and can order nothing", async () => {
+    await rpc(A.client, "set_assistant_orders", { p_tenant: A.tenantId, p_enabled: false });
     const m = quote([["Mug", 2]]);
     const job = await customerSays(A, newCustomer(), "I want 2 mugs");
     // The order request is ignored; its empty answer is not a reply, so a person takes over.

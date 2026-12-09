@@ -35,30 +35,41 @@ export default async function AssistantPage({ params }: { params: Promise<{ slug
   const canTest = can(role, "knowledge.manage") && active;
   const supabase = await createClient();
 
-  const [{ data: config, error }, { data: summary }, { data: recent }, { count: readySources }] =
-    await Promise.all([
-      supabase
-        .from("assistant_configurations")
-        .select(
-          "enabled, display_name, tone, reply_language_mode, fixed_language, business_description, tenant_instructions, weak_context_action, send_handover_message, handover_message, assist_after_handover, agent_idle_minutes, monthly_reply_limit, monthly_token_limit",
-        )
-        .eq("tenant_id", tenant.id)
-        .maybeSingle(),
-      supabase.rpc("ai_usage_summary", { p_tenant: tenant.id }).maybeSingle(),
-      supabase
-        .from("ai_usage_records")
-        .select(
-          "id, kind, outcome, language, model, mock, input_tokens, output_tokens, embedding_tokens, cost_usd, latency_ms, flags, error_code, created_at",
-        )
-        .eq("tenant_id", tenant.id)
-        .order("created_at", { ascending: false })
-        .limit(20),
-      supabase
-        .from("knowledge_sources")
-        .select("id", { count: "exact", head: true })
-        .eq("tenant_id", tenant.id)
-        .eq("status", "ready"),
-    ]);
+  const [
+    { data: config, error },
+    { data: summary },
+    { data: recent },
+    { count: readySources },
+    { data: subscription },
+  ] = await Promise.all([
+    supabase
+      .from("assistant_configurations")
+      .select(
+        "enabled, display_name, tone, reply_language_mode, fixed_language, business_description, tenant_instructions, weak_context_action, send_handover_message, handover_message, assist_after_handover, agent_idle_minutes, monthly_reply_limit, monthly_token_limit",
+      )
+      .eq("tenant_id", tenant.id)
+      .maybeSingle(),
+    supabase.rpc("ai_usage_summary", { p_tenant: tenant.id }).maybeSingle(),
+    supabase
+      .from("ai_usage_records")
+      .select(
+        "id, kind, outcome, language, model, mock, input_tokens, output_tokens, embedding_tokens, cost_usd, latency_ms, flags, error_code, created_at",
+      )
+      .eq("tenant_id", tenant.id)
+      .order("created_at", { ascending: false })
+      .limit(20),
+    supabase
+      .from("knowledge_sources")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", tenant.id)
+      .eq("status", "ready"),
+    // The plan decides the monthly allowance (the lower of it and the assistant's own cap).
+    supabase
+      .from("subscriptions")
+      .select("plans(max_ai_replies_month, max_ai_tokens_month)")
+      .eq("tenant_id", tenant.id)
+      .maybeSingle(),
+  ]);
   if (error) throw new Error("Failed to load the assistant.");
 
   const values: AssistantValues = {
@@ -73,8 +84,13 @@ export default async function AssistantPage({ params }: { params: Promise<{ slug
     sendHandoverMessage: config?.send_handover_message ?? true,
     handoverMessage: config?.handover_message ?? "",
   };
-  const replyLimit = config?.monthly_reply_limit ?? 1000;
-  const tokenLimit = Number(config?.monthly_token_limit ?? 5_000_000);
+  const plan = subscription?.plans ?? null;
+  const lower = (a: number, b: number | null | undefined) => (b == null ? a : Math.min(a, b));
+  const replyLimit = lower(config?.monthly_reply_limit ?? 1_000_000, plan?.max_ai_replies_month);
+  const tokenLimit = lower(
+    Number(config?.monthly_token_limit ?? 10_000_000_000),
+    plan?.max_ai_tokens_month == null ? null : Number(plan.max_ai_tokens_month),
+  );
   const replies = Number(summary?.replies ?? 0);
   const tokens = Number(summary?.tokens ?? 0);
   const outcomes = (summary?.outcomes ?? {}) as Record<string, number>;

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import postgres from "postgres";
 import { waitForEmailLink } from "./mailpit";
 
 const PASSWORD = "E2eTestPass2026";
@@ -51,6 +52,23 @@ test("sign up, verify, create a workspace, invite and accept", async ({ page, br
   const sidebar = page.getByRole("navigation", { name: "Workspace" });
   await sidebar.getByRole("link", { name: "Team" }).click();
   await expect(page.getByRole("heading", { name: "Team", level: 1 })).toBeVisible();
+  await page.getByLabel("Email").fill(inviteeEmail);
+  await page.getByLabel("Role").first().selectOption("agent");
+  await page.getByRole("button", { name: "Create invite" }).click();
+  // The free trial is for one person: the invitation is refused with a clear reason.
+  await expect(page.getByText("Your plan has no free seats.")).toBeVisible();
+
+  // After an upgrade (set directly in the LOCAL database, well-known local default) it works.
+  const db = postgres(
+    process.env.ADMIN_DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+    { max: 1, onnotice: () => {} },
+  );
+  try {
+    await db`update public.subscriptions set plan_id = 'growth'
+               where tenant_id = (select id from public.tenants where slug = ${slug})`;
+  } finally {
+    await db.end({ timeout: 5 });
+  }
   await page.getByLabel("Email").fill(inviteeEmail);
   await page.getByLabel("Role").first().selectOption("agent");
   await page.getByRole("button", { name: "Create invite" }).click();

@@ -281,9 +281,13 @@ export async function loadOrdering(
   conversationId: string,
   conversationText: string,
 ): Promise<OrderingContext | null> {
+  // No store row yet (nobody has saved a store setting): the defaults apply,
+  // and both switches start on (see 20261227100000_store_settings_default_on).
   const [store] = await tx<{ currency: string }[]>`
     select currency from public.stores
-     where tenant_id = app.worker_tenant() and assistant_orders_enabled and cod_enabled`;
+     where tenant_id = app.worker_tenant() and assistant_orders_enabled and cod_enabled
+    union all
+    select 'LKR' where not exists (select 1 from public.stores where tenant_id = app.worker_tenant())`;
   if (!store) return null;
   const [rows, zones, [draft]] = await Promise.all([
     tx<

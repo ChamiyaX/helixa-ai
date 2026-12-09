@@ -50,6 +50,13 @@ insert into public.tenants (id, slug, name, created_by) values
   ('00000000-0000-4000-b000-00000000000a', 'acme-lanka', 'Acme Lanka', '00000000-0000-4000-a000-00000000a001'),
   ('00000000-0000-4000-b000-00000000000b', 'beta-stores', 'Beta Stores', '00000000-0000-4000-a000-00000000b001');
 
+-- Acme is a paying Growth customer (a manual, already-paid period); Beta keeps the trial.
+-- Before the members: the trial allows one team member.
+update public.subscriptions
+   set plan_id = 'growth', status = 'active', trial_ends_at = null,
+       current_period_start = now() - interval '5 days', current_period_end = now() + interval '25 days'
+ where tenant_id = '00000000-0000-4000-b000-00000000000a';
+
 insert into public.tenant_memberships (tenant_id, user_id, role) values
   ('00000000-0000-4000-b000-00000000000a', '00000000-0000-4000-a000-00000000a001', 'owner'),
   ('00000000-0000-4000-b000-00000000000a', '00000000-0000-4000-a000-00000000a002', 'admin'),
@@ -69,12 +76,6 @@ cross join unnest(array[
   'workspace_created', 'team_invited', 'whatsapp_connected',
   'assistant_configured', 'knowledge_added', 'test_conversation'
 ]) as s(step);
-
--- Acme is a paying Growth customer (a manual, already-paid period); Beta keeps the trial.
-update public.subscriptions
-   set plan_id = 'growth', status = 'active', trial_ends_at = null,
-       current_period_start = now() - interval '5 days', current_period_end = now() + interval '25 days'
- where tenant_id = '00000000-0000-4000-b000-00000000000a';
 
 insert into public.platform_admins (user_id, role) values
   ('00000000-0000-4000-a000-00000000c001', 'platform_admin');

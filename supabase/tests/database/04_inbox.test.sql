@@ -2,6 +2,8 @@
 -- search isolation, and the AI-vs-human version guard.
 -- Tenant I: owner …01, supervisor …02, agent A …03, agent B …04, viewer …05. Tenant J: owner …09.
 begin;
+-- These tests add several people to new (trial) workspaces: lift the trial seat limit here (rolled back with the test).
+update public.plans set max_seats = null where id = 'trial';
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 

@@ -32,9 +32,17 @@ insert into public.tenant_settings (tenant_id) values
 select is((select plan_id || '/' || status from public.subscriptions
             where tenant_id = 'b8b8b8b8-0000-4000-8000-000000000001'),
   'trial/trialing', 'a new workspace starts on the trial');
-select ok((select trial_ends_at between now() + interval '13 days' and now() + interval '15 days'
+select ok((select trial_ends_at between now() + interval '2 days' and now() + interval '4 days'
              from public.subscriptions where tenant_id = 'b8b8b8b8-0000-4000-8000-000000000001'),
-  'the trial lasts 14 days');
+  'the trial lasts 3 days');
+select is((select max_seats || '/' || max_ai_replies_month from public.plans where id = 'trial'), '1/100',
+  'the trial allows one team member and 100 AI replies a month');
+select is((select max_ai_replies_month from public.plans where id = 'starter'), 2500, 'Starter: 2,500 AI replies');
+select is((select max_ai_replies_month from public.plans where id = 'growth'), 10000, 'Growth: 10,000 AI replies');
+select is((select column_default from information_schema.columns
+            where table_schema = 'public' and table_name = 'assistant_configurations'
+              and column_name = 'monthly_reply_limit'), '1000000',
+  'the assistant''s own reply limit is only a high safety cap: the plan decides');
 select is(app.subscription_state('b8b8b8b8-0000-4000-8000-000000000001'), 'trialing', 'state: trialing');
 select is(app.service_state('b8b8b8b8-0000-4000-8000-000000000001'), 'active', 'a trial is in service');
 select is((select count(*)::int from public.plans where is_default), 1, 'exactly one default plan');

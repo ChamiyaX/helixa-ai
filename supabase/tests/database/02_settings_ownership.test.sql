@@ -1,6 +1,8 @@
 -- Phase 2: settings editing and ownership transfer (authorization, validation, audit).
 -- Tenant S: OW owner (…0001), AD admin (…0002), AG agent (…0003). Tenant X: XO owner.
 begin;
+-- These tests add several people to new (trial) workspaces: lift the trial seat limit here (rolled back with the test).
+update public.plans set max_seats = null where id = 'trial';
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 

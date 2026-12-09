@@ -1,6 +1,8 @@
 -- Reply timings: durations only, written by the worker, summarised for the
 -- platform's own monitoring; not callable from the web app.
 begin;
+-- These tests add several people to new (trial) workspaces: lift the trial seat limit here (rolled back with the test).
+update public.plans set max_seats = null where id = 'trial';
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 
