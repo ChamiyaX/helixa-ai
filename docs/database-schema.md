@@ -386,3 +386,16 @@ Column `orders.details_edited_at`. Function `public.update_order_details(tenant,
 - `public.create_tenant` enforces it (error `HX070`), under a per-user advisory lock so two requests at once cannot both pass; it also now answers `HX002` for an address that is already taken before any other refusal.
 - Existing workspaces are not changed: someone who already owns several unpaid ones keeps them and cannot add another. Workspaces a person only belongs to (not as owner) do not count.
 - Rollback: restore `public.create_tenant` from `20261204100100_tenancy_rpcs.sql`, then drop the two functions.
+
+## 4.27 Centralized Business Management (`20261230100000`–`20261230400000`)
+
+Full description, roles, rollback and tests: [business-management.md](business-management.md).
+
+- `support_access_grants.access_level` (`read` | `manage`). A live, unrevoked `manage` grant for an aal2 platform admin (`app.has_manage_grant`) makes `app.is_member`, `app.has_role` and `app.member_role` treat the admin as **admin** of that tenant. `public.my_workspace_access`, `admin_start_management` (reason 10–300 characters, 1–12 h) and `admin_end_management`.
+- `audit_logs.actor_role`; `app.audit_redact` trigger; `public.admin_audit_search`.
+- `stores.business_category`, `address`, `website` (http(s) only), `social_links` (jsonb object); `public.save_business_profile`.
+- `public.admin_businesses` (search, filters, counts, WhatsApp state) and `public.admin_business_overview` (staff only).
+- `public.delete_product` (`HX071` while in open orders or reserved stock). `save_product`, `adjust_stock` and `save_customer` audit before and after values (customers: field names only). Trigger `order_status_history_audit` audits status changes made by people.
+- `knowledge_sources.type` gains `text` with `text_body` (1–20000 characters); `create_text_source` and `update_text_source`.
+- `public.platform_ai_settings` (single row: instructions ≤ 4000, version), readable by staff and `helixa_worker`; `admin_save_global_ai_behavior` (platform admin, `HX072` when stale).
+- `admin_delete_workspace`: immediate deletion refused while orders are open (`HX073`).

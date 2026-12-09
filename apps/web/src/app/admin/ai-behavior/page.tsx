@@ -74,7 +74,6 @@ export default async function GlobalAiBehaviorPage() {
         </CardHeader>
         <CardContent>
           <GlobalAiBehaviorForm
-            key={data.version}
             instructions={data.instructions}
             version={data.version}
             canEdit={isAdmin}
