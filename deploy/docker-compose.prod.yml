@@ -141,10 +141,11 @@ services:
       - noeviction
     volumes:
       - redis-data:/data
-    # The entrypoint fixes /data ownership, then switches to the redis user.
+    # The entrypoint walks /data (DAC_OVERRIDE: the AOF folder is the redis
+    # user's, mode 700), fixes ownership, then switches to the redis user.
     security_opt: *no-new-privileges
     cap_drop: [ALL]
-    cap_add: [CHOWN, SETUID, SETGID]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE]
     healthcheck:
       test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
       interval: 10s
