@@ -83,8 +83,8 @@ export default async function KnowledgePage({ params }: { params: Promise<{ slug
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Knowledge</h1>
           <p className="text-sm text-muted-foreground">
-            What your assistant may answer from: files, your website, FAQs and text you type in. Answers in Sinhala,
-            English and Singlish all draw on the same sources.
+            What your assistant may answer from: files, your website, FAQs and text you type in.
+            Answers in Sinhala, English and Singlish all draw on the same sources.
           </p>
         </div>
         <div className="flex flex-wrap gap-2" data-testid="knowledge-summary">
