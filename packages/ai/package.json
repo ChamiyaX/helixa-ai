@@ -12,7 +12,10 @@
     "./guard": "./src/guard.ts",
     "./pricing": "./src/pricing.ts",
     "./reply": "./src/reply.ts",
-    "./orders": "./src/orders.ts"
+    "./orders": "./src/orders.ts",
+    "./behavior": "./src/behavior.ts",
+    "./preview": "./src/preview.ts",
+    "./preview-samples": "./src/preview-samples.ts"
   },
   "scripts": {
     "lint": "eslint .",

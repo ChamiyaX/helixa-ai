@@ -49,6 +49,7 @@ export async function setTenantStatusAction(_prev: State, formData: FormData): P
   });
   if (error) return fail(error);
   revalidatePath(tenantPath(parsed.data.tenantId));
+  revalidatePath("/admin/businesses", "layout");
   return {
     ok: true,
     message: parsed.data.status === "suspended" ? "Workspace suspended." : "Workspace reactivated.",
@@ -431,6 +432,7 @@ export async function deleteTenantAction(_prev: State, formData: FormData): Prom
   });
   if (error) return fail(error);
   revalidatePath(tenantPath(parsed.data.tenantId));
+  revalidatePath("/admin/businesses", "layout");
   revalidatePath("/admin/tenants");
   return {
     ok: true,
@@ -450,6 +452,7 @@ export async function cancelTenantDeletionAction(_prev: State, formData: FormDat
   const { error } = await supabase.rpc("cancel_workspace_deletion", { p_tenant: tenantId.data });
   if (error) return fail(error);
   revalidatePath(tenantPath(tenantId.data));
+  revalidatePath("/admin/businesses", "layout");
   revalidatePath("/admin/tenants");
   return { ok: true, message: "Deletion canceled. The workspace has its earlier status again." };
 }

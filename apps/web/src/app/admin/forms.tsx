@@ -63,11 +63,14 @@ export function DeleteTenantForm({
   tenantId,
   slug,
   scheduled,
+  openOrders = 0,
 }: {
   tenantId: string;
   slug: string;
   /** A deletion is already scheduled: only "delete now" is offered. */
   scheduled: boolean;
+  /** Open orders block "delete now" (the database enforces this too: HX073). */
+  openOrders?: number;
 }) {
   const [state, action] = useActionState(deleteTenantAction, null);
   const [when, setWhen] = useState<"grace" | "now">(scheduled ? "now" : "grace");
@@ -86,7 +89,11 @@ export function DeleteTenantForm({
             onChange={(e) => setWhen(e.target.value === "now" ? "now" : "grace")}
           >
             <option value="grace">In 14 days (can be canceled until then)</option>
-            <option value="now">Now (cannot be undone)</option>
+            <option value="now" disabled={openOrders > 0}>
+              {openOrders > 0
+                ? `Now (unavailable: ${openOrders} open orders)`
+                : "Now (cannot be undone)"}
+            </option>
           </Select>
         </Field>
       )}

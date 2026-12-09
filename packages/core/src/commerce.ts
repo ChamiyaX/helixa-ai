@@ -207,6 +207,39 @@ export const orderDetailsSchema = z.object({
 /** Currencies a workspace can choose. The value is a label; nothing is converted. */
 export const STORE_CURRENCIES = ["LKR", "USD", "EUR", "GBP", "INR", "AUD", "SGD", "AED"] as const;
 
+/** Social networks a business can link (mirrors public.save_business_profile). */
+export const SOCIAL_NETWORKS = [
+  "facebook",
+  "instagram",
+  "tiktok",
+  "youtube",
+  "x",
+  "linkedin",
+] as const;
+export type SocialNetwork = (typeof SOCIAL_NETWORKS)[number];
+export const SOCIAL_LABELS: Record<SocialNetwork, string> = {
+  facebook: "Facebook",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  youtube: "YouTube",
+  x: "X (Twitter)",
+  linkedin: "LinkedIn",
+};
+
+const webLink = z
+  .string()
+  .trim()
+  .max(300, "At most 300 characters.")
+  .refine((v) => v === "" || /^https?:\/\/\S+$/i.test(v), "Start the link with https://");
+
+/** Business profile fields beyond the store details (spec: category, address, website, social). */
+export const businessProfileSchema = z.object({
+  businessCategory: z.string().trim().max(60, "At most 60 characters."),
+  address: z.string().trim().max(300, "At most 300 characters."),
+  website: webLink,
+  social: z.record(z.enum(SOCIAL_NETWORKS), webLink),
+});
+
 export const storeSettingsSchema = z.object({
   name: z.string().trim().min(2, "At least 2 characters.").max(80, "At most 80 characters."),
   description: z.string().trim().max(1000, "At most 1000 characters."),

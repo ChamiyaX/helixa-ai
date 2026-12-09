@@ -386,3 +386,26 @@ Column `orders.details_edited_at`. Function `public.update_order_details(tenant,
 - `public.create_tenant` enforces it (error `HX070`), under a per-user advisory lock so two requests at once cannot both pass; it also now answers `HX002` for an address that is already taken before any other refusal.
 - Existing workspaces are not changed: someone who already owns several unpaid ones keeps them and cannot add another. Workspaces a person only belongs to (not as owner) do not count.
 - Rollback: restore `public.create_tenant` from `20261204100100_tenancy_rpcs.sql`, then drop the two functions.
+
+## 4.27 Centralized Business Management (`20261230100000`–`20261230400000`)
+
+Full description, roles, rollback and tests: [business-management.md](business-management.md).
+
+- `support_access_grants.access_level` (`read` | `manage`). A live, unrevoked `manage` grant for an aal2 platform admin (`app.has_manage_grant`) makes `app.is_member`, `app.has_role` and `app.member_role` treat the admin as **admin** of that tenant. `public.my_workspace_access`, `admin_start_management` (reason 10–300 characters, 1–12 h) and `admin_end_management`.
+- `audit_logs.actor_role`; `app.audit_redact` trigger; `public.admin_audit_search`.
+- `stores.business_category`, `address`, `website` (http(s) only), `social_links` (jsonb object); `public.save_business_profile`.
+- `public.admin_businesses` (search, filters, counts, WhatsApp state) and `public.admin_business_overview` (staff only).
+- `public.delete_product` (`HX071` while in open orders or reserved stock). `save_product`, `adjust_stock` and `save_customer` audit before and after values (customers: field names only). Trigger `order_status_history_audit` audits status changes made by people.
+- `knowledge_sources.type` gains `text` with `text_body` (1–20000 characters); `create_text_source` and `update_text_source`.
+- `public.platform_ai_settings` (single row, version), readable by platform admins and `helixa_worker`. Superseded by the Global AI Behavior tables below.
+- `admin_delete_workspace`: immediate deletion refused while orders are open (`HX073`).
+
+## Global AI Behavior (20261231100000, 20261231200000)
+
+- `platform_ai_settings.config` (jsonb, the ten sections, shape-checked by `app.ai_behavior_shape_ok`); `instructions` is no longer used (moved to `ai_global_instructions`).
+- `ai_global_instructions` (title, description, category, priority 1–5, enabled, created/updated at and by): platform admins and `helixa_worker` read.
+- `ai_behavior_versions` (version, config, instructions snapshot, change, restored_from, created at/by): immutable; platform admins read.
+- RPCs (platform admin, aal2, optimistic `HX072`): `admin_ai_behavior_save`, `admin_ai_instruction_save` (`HX074` over 50), `admin_ai_instruction_set_enabled`, `admin_ai_instruction_delete`, `admin_ai_behavior_restore`. All audited (`ai.*`).
+- `conversation_photo_offers` (tenant, conversation, product_ids 1–3, status pending/accepted/declined/ignored/expired, offer message, expires/resolved at): one pending per conversation; members read; the worker inserts and updates status only.
+
+Detail in [global-ai-behavior.md](global-ai-behavior.md).

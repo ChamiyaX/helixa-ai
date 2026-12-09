@@ -240,3 +240,12 @@ Detail in `docs/order-management.md` section 7.
 - **The database decides, the system speaks.** The worker runs the request through `app.assistant_*` functions and sends a message built from their result. The model's own text is not sent on an order turn.
 - **Two steps.** A quote is stored as a draft; an order is placed only from that draft after the customer answers the summary. Step and outgoing message share one transaction.
 - **Off by default**, per workspace (`stores.assistant_orders_enabled`). Same path for Meta Cloud API and Baileys; no new queue, container, session or environment variable.
+
+## 22. Centralized Business Management (2026-12-09)
+
+Detail in [business-management.md](business-management.md).
+
+- **One set of modules.** A platform admin manages a business through the existing workspace UI during an audited, time-boxed **management session** that the database turns into admin membership of that one business (aal2 required, owner powers excluded). No duplicated admin CRUD.
+- **Business Management** (`/admin/businesses`) lists, filters and summarises businesses from two staff-only RPCs; **Audit logs** (`/admin/audit`) searches every audit entry.
+- **Global AI Behavior** is a platform-wide prompt layer between the protected platform rules and each business's section; the worker reads it with the business config on every reply. The business profile is added as a verified passage. Now structured settings, custom instructions, versions and an `ai.preview` job: see [global-ai-behavior.md](global-ai-behavior.md).
+- No new queue, service or environment variable; Baileys and the Cloud API are unchanged.

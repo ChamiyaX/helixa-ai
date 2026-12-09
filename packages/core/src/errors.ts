@@ -85,6 +85,11 @@ const SAFE_MESSAGES: Record<string, string> = {
   HX068: "A delivery address is needed for home delivery.",
   HX069: "Keep a phone number on this order.",
   HX070: "The free plan includes one workspace. Upgrade your workspace to add another.",
+  HX071: "This product is in open orders. Archive it instead, or finish those orders first.",
+  HX072: "Someone else changed this meanwhile. Reload the page and try again.",
+  HX073:
+    "This business has open orders. Schedule the deletion instead, or finish those orders first.",
+  HX074: "There can be at most 50 custom instructions. Delete or merge some first.",
   "22023": "Please check the details you entered.",
 };
 

@@ -55,6 +55,23 @@ export default async function CustomerPage({
   ]);
   if (!customer) notFound();
   const conversationId = (orders ?? []).find((o) => o.conversation_id)?.conversation_id ?? null;
+  // Conversation history: the customer's WhatsApp contact, plus any chat an order came from.
+  const orderConversationIds = [
+    ...new Set((orders ?? []).map((o) => o.conversation_id).filter((v): v is string => !!v)),
+  ];
+  const conversationFilter = [
+    customer.contact_id ? `contact_id.eq.${customer.contact_id}` : null,
+    orderConversationIds.length ? `id.in.(${orderConversationIds.join(",")})` : null,
+  ].filter(Boolean);
+  const { data: conversations } = conversationFilter.length
+    ? await supabase
+        .from("conversations")
+        .select("id, status, control_mode, last_message_at, created_at")
+        .eq("tenant_id", tenant.id)
+        .or(conversationFilter.join(","))
+        .order("last_message_at", { ascending: false, nullsFirst: false })
+        .limit(20)
+    : { data: [] };
 
   return (
     <>
@@ -96,6 +113,37 @@ export default async function CustomerPage({
               <div>Email: {customer.email ?? "—"}</div>
               <div>Notes: {customer.notes || "—"}</div>
             </dl>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="mt-6" data-testid="customer-conversations">
+        <CardHeader>
+          <CardTitle>Conversations</CardTitle>
+          <CardDescription>WhatsApp conversations with this customer.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {(conversations ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">No conversations.</p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {(conversations ?? []).map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <Link
+                    href={`/t/${tenant.slug}/inbox/${c.id}`}
+                    className="text-accent hover:underline"
+                  >
+                    Conversation started {formatDateTime(c.created_at)}
+                  </Link>
+                  <span className="text-xs text-muted-foreground">
+                    {c.status} · {c.control_mode === "ai" ? "assistant" : "team"}
+                    {c.last_message_at
+                      ? ` · last message ${formatDateTime(c.last_message_at)}`
+                      : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
         </CardContent>
       </Card>

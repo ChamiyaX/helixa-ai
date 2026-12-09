@@ -191,7 +191,12 @@ export default async function AuditPage({
                       {formatDateTime(l.created_at)}
                     </TD>
                     <TD>
-                      {l.actor_user_id ? (
+                      {l.actor_type === "platform_admin" ? (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          {names.get(l.actor_user_id ?? "") ?? "Helixa staff"}
+                          <Badge variant="warning">Platform admin</Badge>
+                        </span>
+                      ) : l.actor_user_id ? (
                         nameOf(l.actor_user_id)
                       ) : (
                         <Badge variant="neutral">{l.actor_type}</Badge>

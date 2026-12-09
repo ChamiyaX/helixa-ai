@@ -210,6 +210,56 @@ export async function updateFaqAction(_prev: State, formData: FormData): Promise
   return done(auth.ctx.tenant.slug, "FAQ updated. Re-indexing…");
 }
 
+const textSchema = z.object({
+  title: z.string().trim().min(1, "Enter a title.").max(200, "At most 200 characters."),
+  body: z.string().trim().min(1, "Enter the text.").max(20000, "At most 20000 characters."),
+});
+
+/** Manual text (e.g. delivery policy, opening notes), indexed like an FAQ. */
+export async function addTextAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorize(formData);
+  if (!auth.ok) return auth;
+  const limited = await limitKnowledge(auth.ctx.tenant.id);
+  if (limited) return limited;
+  const parsed = textSchema.safeParse({
+    title: formString(formData, "title"),
+    body: formString(formData, "body"),
+  });
+  if (!parsed.success) return validationFailure(parsed.error);
+  const supabase = await createClient();
+  const { data: id, error } = await supabase.rpc("create_text_source", {
+    p_tenant: auth.ctx.tenant.id,
+    p_title: parsed.data.title,
+    p_body: parsed.data.body,
+  });
+  if (error || !id) return { ok: false, error: safeErrorMessage(error?.code) };
+  await enqueueIndex(auth.ctx.tenant.id, id, 1);
+  return done(auth.ctx.tenant.slug, "Text added. Indexing starts in a moment.");
+}
+
+export async function updateTextAction(_prev: State, formData: FormData): Promise<State> {
+  const auth = await authorize(formData);
+  if (!auth.ok) return auth;
+  const limited = await limitKnowledge(auth.ctx.tenant.id);
+  if (limited) return limited;
+  const src = await ownSource(auth.ctx.tenant.id, formString(formData, "sourceId"));
+  if (!src || src.type !== "text") return { ok: false, error: "That text was not found." };
+  const parsed = textSchema.safeParse({
+    title: formString(formData, "title"),
+    body: formString(formData, "body"),
+  });
+  if (!parsed.success) return validationFailure(parsed.error);
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("update_text_source", {
+    p_source: src.id,
+    p_title: parsed.data.title,
+    p_body: parsed.data.body,
+  });
+  if (error) return { ok: false, error: safeErrorMessage(error.code) };
+  await enqueueIndex(auth.ctx.tenant.id, src.id, src.revision + 1);
+  return done(auth.ctx.tenant.slug, "Text updated. Re-indexing…");
+}
+
 export async function reindexAction(_prev: State, formData: FormData): Promise<State> {
   const auth = await authorize(formData);
   if (!auth.ok) return auth;

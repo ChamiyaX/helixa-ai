@@ -6,7 +6,7 @@ import { getTenantContext } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge, EmptyState } from "@/components/ui/feedback";
+import { Alert, Badge, EmptyState } from "@/components/ui/feedback";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { CategoryForm } from "./forms";
 
@@ -18,8 +18,15 @@ const STATUS_BADGE: Record<string, "success" | "neutral" | "warning"> = {
   archived: "neutral",
 };
 
-export default async function ProductsPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function ProductsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ deleted?: string }>;
+}) {
   const { slug } = await params;
+  const { deleted } = await searchParams;
   const { tenant, role } = await getTenantContext(slug);
   const canManage = can(role, "commerce.manage") && tenant.status === "active";
   const supabase = await createClient();
@@ -57,6 +64,11 @@ export default async function ProductsPage({ params }: { params: Promise<{ slug:
           </Link>
         ) : null}
       </div>
+      {deleted === "1" ? (
+        <Alert variant="success" className="mt-4" data-testid="product-deleted">
+          Product deleted.
+        </Alert>
+      ) : null}
       <Card className="mt-6">
         <CardHeader>
           <CardTitle>All products</CardTitle>

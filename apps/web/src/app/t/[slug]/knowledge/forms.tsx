@@ -5,10 +5,12 @@ import { Field, Input } from "@/components/ui/form-controls";
 import { FormMessage, SubmitButton, fieldError } from "@/components/shared";
 import {
   addFaqAction,
+  addTextAction,
   addWebsiteAction,
   deleteSourceAction,
   reindexAction,
   updateFaqAction,
+  updateTextAction,
   uploadFileAction,
 } from "./actions";
 
@@ -164,6 +166,83 @@ export function EditFaqForm({
       <FaqFields state={state} idPrefix={`edit-${sourceId}`} question={question} answer={answer} />
       <SubmitButton size="sm" pendingText="Saving…">
         Save FAQ
+      </SubmitButton>
+    </form>
+  );
+}
+
+function TextFields({
+  state,
+  idPrefix,
+  title,
+  body,
+}: {
+  state: Parameters<typeof fieldError>[0];
+  idPrefix: string;
+  title?: string;
+  body?: string;
+}) {
+  return (
+    <>
+      <Field id={`${idPrefix}-t`} label="Title" error={fieldError(state, "title")}>
+        <Input
+          id={`${idPrefix}-t`}
+          name="title"
+          required
+          maxLength={200}
+          defaultValue={title}
+          placeholder="Delivery and returns"
+        />
+      </Field>
+      <Field id={`${idPrefix}-b`} label="Text" error={fieldError(state, "body")}>
+        <textarea
+          id={`${idPrefix}-b`}
+          name="body"
+          required
+          rows={6}
+          maxLength={20000}
+          defaultValue={body}
+          placeholder="We deliver island-wide in 2–4 working days…"
+          className={textareaClass}
+        />
+      </Field>
+    </>
+  );
+}
+
+export function TextForm({ slug }: { slug: string }) {
+  const [state, action] = useActionState(addTextAction, null);
+  const ref = useResetOnSuccess(state);
+  return (
+    <form ref={ref} action={action} className="space-y-4" data-testid="knowledge-text-form">
+      <input type="hidden" name="slug" value={slug} />
+      <FormMessage state={state} />
+      <TextFields state={state} idPrefix="kb-text" />
+      <SubmitButton pendingText="Saving…">Add text</SubmitButton>
+    </form>
+  );
+}
+
+export function EditTextForm({
+  slug,
+  sourceId,
+  title,
+  body,
+}: {
+  slug: string;
+  sourceId: string;
+  title: string;
+  body: string;
+}) {
+  const [state, action] = useActionState(updateTextAction, null);
+  return (
+    <form action={action} className="space-y-3">
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="sourceId" value={sourceId} />
+      <FormMessage state={state} />
+      <TextFields state={state} idPrefix={`edit-${sourceId}`} title={title} body={body} />
+      <SubmitButton size="sm" pendingText="Saving…">
+        Save text
       </SubmitButton>
     </form>
   );

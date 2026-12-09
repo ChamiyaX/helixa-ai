@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import {
   PRODUCT_STATUS_LABELS,
   PRODUCT_STATUSES,
@@ -12,6 +12,7 @@ import { fieldError, FormMessage, SubmitButton, submitKeepingValues } from "@/co
 import {
   addProductImageAction,
   adjustStockAction,
+  deleteProductAction,
   removeProductImageAction,
   saveCategoryAction,
   saveProductAction,
@@ -375,6 +376,64 @@ export function RemoveImageForm({
         Remove
       </SubmitButton>
       {state && !state.ok ? <FormMessage state={state} /> : null}
+    </form>
+  );
+}
+
+/** Two-step delete: the first click asks for confirmation; nothing is deleted until then. */
+export function DeleteProductForm({
+  slug,
+  productId,
+  productName,
+}: {
+  slug: string;
+  productId: string;
+  productName: string;
+}) {
+  const [state, action] = useActionState(deleteProductAction, null);
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <div className="space-y-2">
+        <FormMessage state={state} />
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="rounded-md border border-destructive/50 px-3 py-1.5 text-sm text-destructive hover:bg-destructive/10"
+        >
+          Delete product
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form
+      action={action}
+      role="alertdialog"
+      aria-labelledby="delete-product-title"
+      className="space-y-3 rounded-md border border-destructive/50 p-3"
+      data-testid="delete-product-confirm"
+    >
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="productId" value={productId} />
+      <input type="hidden" name="confirm" value="delete" />
+      <p id="delete-product-title" className="text-sm">
+        Delete <strong>{productName}</strong> permanently, with its options, pictures and stock
+        history? Past orders keep their own copy of the item. This cannot be undone.
+      </p>
+      <FormMessage state={state} />
+      <div className="flex gap-2">
+        <SubmitButton variant="destructive" size="sm" pendingText="Deleting…">
+          Yes, delete permanently
+        </SubmitButton>
+        <button
+          type="button"
+          onClick={() => setConfirming(false)}
+          className="rounded-md px-3 py-1.5 text-sm hover:bg-muted"
+        >
+          Cancel
+        </button>
+      </div>
     </form>
   );
 }

@@ -48,7 +48,36 @@ export type TenantContext = {
   user: NonNullable<Awaited<ReturnType<typeof getUser>>>;
   tenant: { id: string; slug: string; name: string; status: string };
   role: TenantRole;
+  /**
+   * How the user reached this workspace: their own membership, or a platform
+   * admin's time-boxed management session (acts as "admin", never "owner").
+   */
+  access: { via: "member" | "platform_admin"; expiresAt: string | null };
 };
+
+type SupabaseServer = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * The caller's role in a workspace, decided by the database
+ * (public.my_workspace_access): their membership, or a live management grant
+ * (platform admin with two-step verification). Never taken from the request.
+ */
+async function resolveAccess(
+  supabase: SupabaseServer,
+  tenantId: string,
+): Promise<{ role: TenantRole; access: TenantContext["access"] } | null> {
+  const { data, error } = await supabase.rpc("my_workspace_access", { p_tenant: tenantId });
+  if (error) throw new Error("Failed to load membership.");
+  const row = (data ?? [])[0];
+  if (!row || !isTenantRole(row.role)) return null;
+  return {
+    role: row.role,
+    access: {
+      via: row.via === "platform_admin" ? "platform_admin" : "member",
+      expiresAt: row.expires_at ?? null,
+    },
+  };
+}
 
 /**
  * Resolve /t/[slug] for the current user. The slug comes from the URL and is
@@ -71,16 +100,10 @@ export const getTenantContext = cache(async (slug: string): Promise<TenantContex
   if (tenantError) throw new Error("Failed to load workspace.");
   if (!tenant) notFound();
 
-  const { data: membership, error: membershipError } = await supabase
-    .from("tenant_memberships")
-    .select("role")
-    .eq("tenant_id", tenant.id)
-    .eq("user_id", user.id)
-    .maybeSingle();
-  if (membershipError) throw new Error("Failed to load membership.");
-  if (!membership || !isTenantRole(membership.role)) notFound();
+  const resolved = await resolveAccess(supabase, tenant.id);
+  if (!resolved) notFound();
 
-  return { user, tenant, role: membership.role };
+  return { user, tenant, role: resolved.role, access: resolved.access };
 });
 
 /** For server actions: resolve context and check a permission, without throwing redirects. */
@@ -114,17 +137,18 @@ export async function authorizeTenantAction(
     return { ok: false, error: "This workspace is not active." };
   }
 
-  const { data: membership } = await supabase
-    .from("tenant_memberships")
-    .select("role")
-    .eq("tenant_id", tenant.id)
-    .eq("user_id", user.id)
-    .maybeSingle();
-  if (!membership || !isTenantRole(membership.role)) {
-    return { ok: false, error: "Workspace not found." };
+  let resolved: Awaited<ReturnType<typeof resolveAccess>>;
+  try {
+    resolved = await resolveAccess(supabase, tenant.id);
+  } catch {
+    return { ok: false, error: "Something went wrong. Please try again." };
   }
-  if (!can(membership.role, permission)) {
+  if (!resolved) return { ok: false, error: "Workspace not found." };
+  if (!can(resolved.role, permission)) {
     return { ok: false, error: "You do not have permission to do that." };
   }
-  return { ok: true, ctx: { user, tenant, role: membership.role } };
+  return {
+    ok: true,
+    ctx: { user, tenant, role: resolved.role, access: resolved.access },
+  };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { usePreparedStatements } from "../db";
-import { newestFirst } from "./ai-reply";
+import { businessPassage, newestFirst } from "./ai-reply";
 
 const at = (iso: string) => new Date(`2026-01-01T10:00:${iso}Z`);
 const row = (id: string, direction: "inbound" | "outbound", occurred: string, created: string) => ({
@@ -56,5 +56,36 @@ describe("usePreparedStatements", () => {
   });
   it("stays off for an address it cannot read", () => {
     expect(usePreparedStatements("not a url", undefined)).toBe(false);
+  });
+});
+
+describe("businessPassage", () => {
+  const base = {
+    business_name: "Acme",
+    business_category: null,
+    address: null,
+    website: null,
+    contact_phone: null,
+    contact_email: null,
+    social_links: null,
+  } as unknown as Parameters<typeof businessPassage>[0];
+
+  it("adds nothing when the business profile is empty", () => {
+    expect(businessPassage(base)).toEqual([]);
+  });
+
+  it("turns the saved business details into one reference passage", () => {
+    const [p, ...rest] = businessPassage({
+      ...base,
+      business_category: "Tea shop",
+      address: "1 Main St",
+      website: "https://acme.example",
+      social_links: { facebook: "https://facebook.com/acme" },
+    });
+    expect(rest).toEqual([]);
+    expect(p!.ref).toBe("B1");
+    expect(p!.content).toContain("Type of business: Tea shop");
+    expect(p!.content).toContain("Address: 1 Main St");
+    expect(p!.content).toContain("facebook page: https://facebook.com/acme");
   });
 });

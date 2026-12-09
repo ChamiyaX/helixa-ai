@@ -3,6 +3,77 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type Database = {
   public: {
     Tables: {
+      ai_behavior_versions: {
+        Row: {
+          change: string;
+          config: NonNullable<Json>;
+          created_at: string;
+          created_by: string | null;
+          instructions: NonNullable<Json>;
+          restored_from: number | null;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          change: string;
+          config: NonNullable<Json>;
+          created_at?: string;
+          created_by?: string | null;
+          instructions: NonNullable<Json>;
+          restored_from?: number | null;
+          version: number;
+        };
+        Update: {
+          change?: string;
+          config?: NonNullable<Json>;
+          created_at?: string;
+          created_by?: string | null;
+          instructions?: NonNullable<Json>;
+          restored_from?: number | null;
+          version?: number;
+        };
+        Relationships: [];
+      };
+      ai_global_instructions: {
+        Row: {
+          category: string;
+          created_at: string;
+          created_by: string | null;
+          description: string;
+          enabled: boolean;
+          id: string;
+          priority: number;
+          title: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          category: string;
+          created_at?: string;
+          created_by?: string | null;
+          description: string;
+          enabled?: boolean;
+          id?: string;
+          priority?: number;
+          title: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          category?: string;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string;
+          enabled?: boolean;
+          id?: string;
+          priority?: number;
+          title?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
       ai_usage_records: {
         Row: {
           actor_user_id: string | null;
@@ -175,6 +246,7 @@ export type Database = {
       audit_logs: {
         Row: {
           action: string;
+          actor_role: string | null;
           actor_type: string;
           actor_user_id: string | null;
           created_at: string;
@@ -188,6 +260,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           action: string;
+          actor_role?: string | null;
           actor_type: string;
           actor_user_id?: string | null;
           created_at?: string;
@@ -200,6 +273,7 @@ export type Database = {
         };
         Update: {
           action?: string;
+          actor_role?: string | null;
           actor_type?: string;
           actor_user_id?: string | null;
           created_at?: string;
@@ -616,6 +690,65 @@ export type Database = {
           },
           {
             foreignKeyName: "conversation_events_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      conversation_photo_offers: {
+        Row: {
+          conversation_id: string;
+          created_at: string;
+          expires_at: string;
+          id: string;
+          offer_message_id: string | null;
+          product_ids: string[];
+          resolved_at: string | null;
+          status: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          conversation_id: string;
+          created_at?: string;
+          expires_at: string;
+          id?: string;
+          offer_message_id?: string | null;
+          product_ids: string[];
+          resolved_at?: string | null;
+          status?: string;
+          tenant_id: string;
+        };
+        Update: {
+          conversation_id?: string;
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          offer_message_id?: string | null;
+          product_ids?: string[];
+          resolved_at?: string | null;
+          status?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "conversation_photo_offers_offer_message_id_fkey";
+            columns: ["offer_message_id"];
+            isOneToOne: false;
+            referencedRelation: "messages";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "conversation_photo_offers_tenant_id_conversation_id_fkey";
+            columns: ["tenant_id", "conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "conversations";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "conversation_photo_offers_tenant_id_fkey";
             columns: ["tenant_id"];
             isOneToOne: false;
             referencedRelation: "tenants";
@@ -1299,6 +1432,7 @@ export type Database = {
           scan_status: string | null;
           status: string;
           tenant_id: string;
+          text_body: string | null;
           title: string;
           type: string;
           updated_at: string;
@@ -1333,6 +1467,7 @@ export type Database = {
           scan_status?: string | null;
           status?: string;
           tenant_id: string;
+          text_body?: string | null;
           title: string;
           type: string;
           updated_at?: string;
@@ -1366,6 +1501,7 @@ export type Database = {
           scan_status?: string | null;
           status?: string;
           tenant_id?: string;
+          text_body?: string | null;
           title?: string;
           type?: string;
           updated_at?: string;
@@ -2608,6 +2744,34 @@ export type Database = {
           },
         ];
       };
+      platform_ai_settings: {
+        Row: {
+          config: Json | null;
+          id: boolean;
+          instructions: string;
+          updated_at: string;
+          updated_by: string | null;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          config?: Json | null;
+          id?: boolean;
+          instructions?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+        };
+        Update: {
+          config?: Json | null;
+          id?: boolean;
+          instructions?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+        };
+        Relationships: [];
+      };
       product_categories: {
         Row: {
           created_at: string;
@@ -3000,7 +3164,9 @@ export type Database = {
       };
       stores: {
         Row: {
+          address: string | null;
           assistant_orders_enabled: boolean;
+          business_category: string | null;
           cod_enabled: boolean;
           contact_email: string | null;
           contact_phone: string | null;
@@ -3016,12 +3182,16 @@ export type Database = {
           order_prefix: string;
           published: boolean;
           slug: string;
+          social_links: NonNullable<Json>;
           tenant_id: string;
           updated_at: string;
+          website: string | null;
         };
         ComputedFields: never;
         Insert: {
+          address?: string | null;
           assistant_orders_enabled?: boolean;
+          business_category?: string | null;
           cod_enabled?: boolean;
           contact_email?: string | null;
           contact_phone?: string | null;
@@ -3037,11 +3207,15 @@ export type Database = {
           order_prefix?: string;
           published?: boolean;
           slug: string;
+          social_links?: NonNullable<Json>;
           tenant_id: string;
           updated_at?: string;
+          website?: string | null;
         };
         Update: {
+          address?: string | null;
           assistant_orders_enabled?: boolean;
+          business_category?: string | null;
           cod_enabled?: boolean;
           contact_email?: string | null;
           contact_phone?: string | null;
@@ -3057,8 +3231,10 @@ export type Database = {
           order_prefix?: string;
           published?: boolean;
           slug?: string;
+          social_links?: NonNullable<Json>;
           tenant_id?: string;
           updated_at?: string;
+          website?: string | null;
         };
         Relationships: [
           {
@@ -3142,6 +3318,7 @@ export type Database = {
       };
       support_access_grants: {
         Row: {
+          access_level: string;
           admin_user_id: string;
           created_at: string;
           created_by: string | null;
@@ -3153,6 +3330,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          access_level?: string;
           admin_user_id: string;
           created_at?: string;
           created_by?: string | null;
@@ -3163,6 +3341,7 @@ export type Database = {
           tenant_id: string;
         };
         Update: {
+          access_level?: string;
           admin_user_id?: string;
           created_at?: string;
           created_by?: string | null;
@@ -3762,6 +3941,80 @@ export type Database = {
         };
         Returns: number;
       };
+      admin_ai_behavior_restore: { Args: { p_target: number; p_version: number }; Returns: number };
+      admin_ai_behavior_save: {
+        Args: { p_config: Json; p_reset?: boolean; p_version: number };
+        Returns: number;
+      };
+      admin_ai_instruction_delete: { Args: { p_id: string; p_version: number }; Returns: number };
+      admin_ai_instruction_save: {
+        Args: { p_data: Json; p_id: string; p_version: number };
+        Returns: string;
+      };
+      admin_ai_instruction_set_enabled: {
+        Args: { p_enabled: boolean; p_id: string; p_version: number };
+        Returns: number;
+      };
+      admin_audit_search: {
+        Args: {
+          p_actor_type?: string;
+          p_before_at?: string;
+          p_before_id?: string;
+          p_from?: string;
+          p_limit?: number;
+          p_module?: string;
+          p_query?: string;
+          p_tenant?: string;
+          p_to?: string;
+        };
+        Returns: {
+          action: string;
+          actor_email: string;
+          actor_role: string;
+          actor_type: string;
+          actor_user_id: string;
+          created_at: string;
+          id: string;
+          metadata: Json;
+          target_id: string;
+          target_type: string;
+          tenant_id: string;
+          tenant_name: string;
+        }[];
+      };
+      admin_business_overview: { Args: { p_tenant: string }; Returns: Json };
+      admin_businesses: {
+        Args: {
+          p_limit?: number;
+          p_offset?: number;
+          p_search?: string;
+          p_status?: string;
+          p_whatsapp?: string;
+        };
+        Returns: {
+          business_category: string;
+          contact_email: string;
+          contact_phone: string;
+          created_at: string;
+          customers: number;
+          deletion_scheduled_for: string;
+          id: string;
+          name: string;
+          open_orders: number;
+          orders: number;
+          owner_count: number;
+          owner_email: string;
+          owner_name: string;
+          products: number;
+          slug: string;
+          status: string;
+          total_count: number;
+          whatsapp_error: string;
+          whatsapp_number: string;
+          whatsapp_provider: string;
+          whatsapp_status: string;
+        }[];
+      };
       admin_create_invoice: {
         Args: {
           p_amount_minor: number;
@@ -3779,6 +4032,7 @@ export type Database = {
         Args: { p_confirm: string; p_immediate?: boolean; p_reason: string; p_tenant: string };
         Returns: string;
       };
+      admin_end_management: { Args: { p_tenant: string }; Returns: undefined };
       admin_grant_support_access: {
         Args: { p_admin_user: string; p_hours: number; p_reason: string; p_tenant: string };
         Returns: string;
@@ -3819,6 +4073,10 @@ export type Database = {
       admin_set_tenant_status: {
         Args: { p_reason: string; p_status: string; p_tenant: string };
         Returns: undefined;
+      };
+      admin_start_management: {
+        Args: { p_hours?: number; p_reason: string; p_tenant: string };
+        Returns: string;
       };
       admin_tenant_detail: { Args: { p_month?: string; p_tenant: string }; Returns: Json };
       admin_tenants: {
@@ -3948,6 +4206,10 @@ export type Database = {
         Returns: string;
       };
       create_tenant: { Args: { p_name: string; p_slug: string }; Returns: Json };
+      create_text_source: {
+        Args: { p_body: string; p_tenant: string; p_title: string };
+        Returns: string;
+      };
       create_url_source: {
         Args: { p_max_pages: number; p_tenant: string; p_title?: string; p_url: string };
         Returns: string;
@@ -3969,6 +4231,7 @@ export type Database = {
       delete_delivery_zone: { Args: { p_tenant: string; p_zone: string }; Returns: undefined };
       delete_keyword_rule: { Args: { p_rule: string }; Returns: undefined };
       delete_knowledge_source: { Args: { p_source: string }; Returns: string };
+      delete_product: { Args: { p_product: string; p_tenant: string }; Returns: string[] };
       delete_product_category: {
         Args: { p_category: string; p_tenant: string };
         Returns: undefined;
@@ -3984,6 +4247,15 @@ export type Database = {
       issue_order_invoice: { Args: { p_order: string; p_tenant: string }; Returns: string };
       mark_contact_opted_out: { Args: { p_contact: string; p_note: string }; Returns: undefined };
       mark_conversation_read: { Args: { p_conversation: string }; Returns: undefined };
+      my_workspace_access: {
+        Args: { p_tenant: string };
+        Returns: {
+          expires_at: string;
+          grant_id: string;
+          role: Database["public"]["Enums"]["tenant_role"];
+          via: string;
+        }[];
+      };
       record_export_download: { Args: { p_export: string }; Returns: string };
       record_follow_up_consent: {
         Args: { p_contact: string; p_granted: boolean; p_note: string };
@@ -4035,6 +4307,7 @@ export type Database = {
       };
       revoke_invitation: { Args: { p_invitation: string }; Returns: undefined };
       sales_report: { Args: { p_from: string; p_tenant: string; p_to: string }; Returns: Json };
+      save_business_profile: { Args: { p_data: Json; p_tenant: string }; Returns: undefined };
       save_customer: {
         Args: { p_customer: string; p_data: Json; p_tenant: string };
         Returns: undefined;
@@ -4233,6 +4506,10 @@ export type Database = {
           p_timezone: string;
         };
         Returns: Json;
+      };
+      update_text_source: {
+        Args: { p_body: string; p_source: string; p_title: string };
+        Returns: string;
       };
       verify_owner_notification_number: {
         Args: { p_code: string; p_tenant: string };

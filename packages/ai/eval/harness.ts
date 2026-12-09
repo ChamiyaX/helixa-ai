@@ -37,7 +37,6 @@ export const EVAL_PROFILE: AssistantProfile = {
   displayName: "Helixa",
   businessName: "Lanka Rice Cookers (evaluation)",
   businessDescription: "A fictional shop selling rice cookers, kettles and blenders in Sri Lanka.",
-  tone: "friendly",
   tenantInstructions: "",
   weakContextAction: "handover",
 };

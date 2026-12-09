@@ -23,7 +23,6 @@ const profile: AssistantProfile = {
   displayName: "Helixa",
   businessName: "Lanka Shirts",
   businessDescription: "",
-  tone: "friendly",
   tenantInstructions: "",
   weakContextAction: "handover",
 };
@@ -603,28 +602,63 @@ describe("product photos", () => {
     );
   });
 
-  it("photos go with a reply that is sent; the model's own text is still checked", async () => {
+  it("photos go with a reply that is sent when the customer asks; the model's text is still checked", async () => {
+    const asks = "Can I see a photo of it?";
     const ok = await decide(
       reply({ reply: "Here is the photo.", citations: ["P1"], photos: ["P1", "P3"] }),
       withPhotos,
+      asks,
     );
     expect(ok.outcome.decision.decision).toBe("send");
     expect(ok.outcome.photos.map((i) => i.ref)).toEqual(["P1"]);
+    expect(ok.outcome.photoOffer).toEqual([]);
     // No text of its own: a fixed line goes with the photo.
-    const bare = await decide(reply({ photos: ["P2"] }), withPhotos);
+    const bare = await decide(reply({ photos: ["P2"] }), withPhotos, asks);
     expect(bare.outcome.decision).toMatchObject({ decision: "send", reply: "Here you go:" });
     expect(bare.outcome.photos).toHaveLength(1);
     // A reply the guard blocks sends no photo either.
     const lie = await decide(
       reply({ reply: "It is LKR 5 today!", citations: ["P1"], photos: ["P1"] }),
       withPhotos,
+      asks,
     );
     expect(lie.outcome.decision.decision).toBe("handover");
     expect(lie.outcome.photos).toEqual([]);
     // Handing over, an order step, or ordering switched off: no photos.
-    const gone = await decide(reply({ action: "handover", photos: ["P1"] }), withPhotos);
+    const gone = await decide(reply({ action: "handover", photos: ["P1"] }), withPhotos, asks);
     expect(gone.outcome.photos).toEqual([]);
-    const off = await decide(reply({ kind: "smalltalk", reply: "Hi", photos: ["P1"] }), null);
+    const off = await decide(reply({ kind: "smalltalk", reply: "Hi", photos: ["P1"] }), null, asks);
     expect(off.outcome.photos).toEqual([]);
+  });
+
+  it("without a request, the photo is offered first (once) and nothing is sent", async () => {
+    const r = await decide(
+      reply({ reply: "The shirt is LKR 1,500.", citations: ["P1"], photos: ["P1"] }),
+      withPhotos,
+      "how much is the shirt?",
+    );
+    expect(r.outcome.photos).toEqual([]);
+    expect(r.outcome.photoOffer.map((i) => i.ref)).toEqual(["P1"]);
+    expect(r.outcome.decision).toMatchObject({ decision: "send" });
+    const text = r.outcome.decision.decision === "send" ? r.outcome.decision.reply : "";
+    expect(text.startsWith("The shirt is LKR 1,500.")).toBe(true);
+    expect(text).toContain("Would you like to see a photo of");
+    // A product already offered in this chat is not offered again.
+    const again = await decideReply({
+      chat: scripted(
+        reply({ reply: "The shirt is LKR 1,500.", citations: ["P1"], photos: ["P1"] }),
+      ),
+      profile,
+      language: "en",
+      passages: [],
+      history: [{ role: "customer", text: "shirt price?" }],
+      customerText: "shirt price?",
+      ordering: withPhotos,
+      offeredProductIds: [withPhotos.items[0]!.productId],
+    });
+    expect(again.photoOffer).toEqual([]);
+    expect(again.decision.decision === "send" && again.decision.reply).toBe(
+      "The shirt is LKR 1,500.",
+    );
   });
 });

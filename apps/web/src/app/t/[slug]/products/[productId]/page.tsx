@@ -10,7 +10,14 @@ import { formatDateTime } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/feedback";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { ProductForm, ProductImageForm, RemoveImageForm, StockForm, VariantForm } from "../forms";
+import {
+  DeleteProductForm,
+  ProductForm,
+  ProductImageForm,
+  RemoveImageForm,
+  StockForm,
+  VariantForm,
+} from "../forms";
 
 export const metadata: Metadata = { title: "Product" };
 
@@ -258,6 +265,24 @@ export default async function ProductPage({
           )}
         </CardContent>
       </Card>
+      {canManage ? (
+        <Card className="mt-6 border-destructive/40">
+          <CardHeader>
+            <CardTitle>Delete product</CardTitle>
+            <CardDescription>
+              To stop selling it but keep it for reference, set its status to Archived instead. A
+              product in open orders cannot be deleted.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <DeleteProductForm
+              slug={tenant.slug}
+              productId={product.id}
+              productName={product.name}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
     </>
   );
 }

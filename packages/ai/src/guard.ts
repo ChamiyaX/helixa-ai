@@ -5,6 +5,7 @@
  *
  * Hard failures always hand the conversation to a human (safe fallback).
  */
+import { claimsUnconfirmedAction } from "./behavior";
 import type { Language } from "./language";
 import {
   PROMPT_MARKERS,
@@ -26,7 +27,8 @@ export type GuardFlag =
   | "smalltalk_with_facts"
   | "instruction_leak"
   | "internal_wording"
-  | "language_mismatch";
+  | "language_mismatch"
+  | "unverified_action_claim";
 
 /** Soft flags are recorded but do not block a reply. */
 const SOFT: ReadonlySet<GuardFlag> = new Set(["language_mismatch"]);
@@ -123,6 +125,8 @@ export function checkReply(opts: {
   if (reply.length > MAX_REPLY_CHARS) flags.push("too_long");
   if (PROMPT_MARKERS.some((m) => reply.toLowerCase().includes(m.toLowerCase())))
     flags.push("instruction_leak");
+  // Only the system's own messages may say an order, booking or payment happened.
+  if (claimsUnconfirmedAction(reply)) flags.push("unverified_action_claim");
 
   const byRef = new Map(opts.passages.map((p) => [p.ref, p]));
   const cited: Passage[] = [];

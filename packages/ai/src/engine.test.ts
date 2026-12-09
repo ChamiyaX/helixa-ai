@@ -13,6 +13,7 @@ import {
   type AssistantProfile,
   type Passage,
 } from "./prompt";
+import { compileBehavior, DEFAULT_BEHAVIOR } from "./behavior";
 import { estimateCostUsd } from "./pricing";
 import { decideReply, looksLikeInjection } from "./reply";
 import { INJECTION_CORPUS, LANGUAGE_SAMPLES } from "../eval/corpus";
@@ -21,7 +22,6 @@ const profile: AssistantProfile = {
   displayName: "Helixa",
   businessName: "Lanka Rice Cookers",
   businessDescription: "We sell rice cookers and kettles in Sri Lanka.",
-  tone: "friendly",
   tenantInstructions: "Always mention free delivery in Colombo.",
   weakContextAction: "handover",
 };
@@ -540,13 +540,20 @@ describe("reply style and clarity rules", () => {
     expect(instructions).toContain("Always mention free delivery in Colombo.");
   });
 
-  it("supports every tone, including casual", () => {
+  it("takes its tone from the Global AI Behavior, not from the business", () => {
     expect(TONES).toContain("casual");
-    for (const tone of TONES) {
-      const { instructions } = build({ profile: { ...profile, tone } });
-      expect(instructions).toMatch(/9\. Style: \S/);
-    }
-    expect(build({ profile: { ...profile, tone: "casual" } }).instructions).toContain("Relaxed");
+    const formal = compileBehavior(
+      2,
+      {
+        ...DEFAULT_BEHAVIOR,
+        communication: { ...DEFAULT_BEHAVIOR.communication, tone: "formal" },
+      },
+      [],
+    );
+    expect(build({ profile: { ...profile, behavior: formal } }).instructions).toContain(
+      "Formal and courteous",
+    );
+    expect(build().instructions).toContain("Warm, polite and approachable");
   });
 
   it("handles Sinhala, English and Singlish, matching how much English the customer mixes", () => {

@@ -15,6 +15,12 @@
  */
 import { ChatError, type ChatProvider } from "@helixa/ai/chat";
 import { EmbeddingError, type EmbeddingProvider } from "@helixa/ai/embeddings";
+import {
+  handoverTrigger,
+  resolvePhotoOffer,
+  type CompiledBehavior,
+  type OfferResolution,
+} from "@helixa/ai/behavior";
 import { DEFAULT_HANDOVER_MESSAGES, type GuardDecision } from "@helixa/ai/guard";
 import {
   chooseReplyLanguage,
@@ -30,6 +36,8 @@ import {
   formatOrderStatus,
   formatProductCaption,
   formatQuote,
+  photoIntro,
+  type CatalogItem,
   type OrderingContext,
   type OrderProblem,
   type OrderRequest,
@@ -41,6 +49,7 @@ import type { AssistantProfile, Passage, Turn } from "@helixa/ai/prompt";
 import { decideReply, type ReplyOutcome } from "@helixa/ai/reply";
 import { wordTokens } from "@helixa/ai/text";
 import type { JobMap } from "@helixa/jobs";
+import { activeBehavior } from "../behavior";
 import { withTenant, type Tx } from "../db";
 import type { Deps } from "../deps";
 import { queueOwnerNotifications } from "./owner-notify";
@@ -56,7 +65,7 @@ export type AiDeps = {
 type ConfigRow = {
   enabled: boolean;
   display_name: string;
-  tone: AssistantProfile["tone"];
+  tone: string;
   reply_language_mode: "match_customer" | "fixed";
   fixed_language: Language;
   business_description: string;
@@ -70,6 +79,15 @@ type ConfigRow = {
   service_state: string;
   business_name: string;
   default_language: Language;
+  /** The active Global AI Behavior version (platform-wide; the same for every business). */
+  behavior_version: number | null;
+  /** Verified business details from the business profile (stores). */
+  business_category: string | null;
+  address: string | null;
+  website: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
+  social_links: Record<string, string> | null;
 };
 
 type MessageRow = {
@@ -80,7 +98,8 @@ type MessageRow = {
   body: string | null;
 };
 
-const HISTORY_LIMIT = 12;
+/** Most conversation turns read; the Global AI Behavior chooses how many are used (4–20). */
+const HISTORY_LIMIT = 20;
 const MEDIA_TYPES = new Set(["image", "audio", "voice", "video", "document"]);
 const BURST_LIMIT = 5;
 /**
@@ -121,25 +140,83 @@ async function loadConfig(tx: Tx): Promise<ConfigRow | null> {
            least(a.monthly_token_limit, l.max_ai_tokens_month)::text as monthly_token_limit,
            app.service_state(a.tenant_id) as service_state,
            t.name as business_name,
-           coalesce(s.default_language, 'en') as default_language
+           coalesce(s.default_language, 'en') as default_language,
+           (select g.version from public.platform_ai_settings g where g.id) as behavior_version,
+           st.business_category, st.address, st.website, st.contact_phone, st.contact_email,
+           st.social_links
       from public.assistant_configurations a
       join public.tenants t on t.id = a.tenant_id
       left join public.tenant_settings s on s.tenant_id = a.tenant_id
+      left join public.stores st on st.tenant_id = a.tenant_id
       left join lateral app.tenant_limits(a.tenant_id) l on true
      where a.tenant_id = app.worker_tenant()
   `;
   return row ?? null;
 }
 
-function profileOf(c: ConfigRow): AssistantProfile {
+/**
+ * The business's own data plus the platform's behaviour. Tone, language mode
+ * and what to do without an answer come from the Global AI Behavior only; the
+ * business's older settings for them are not used (businesses cannot override).
+ */
+function profileOf(c: ConfigRow, behavior: CompiledBehavior): AssistantProfile {
   return {
     displayName: c.display_name,
     businessName: c.business_name,
     businessDescription: c.business_description,
-    tone: c.tone,
     tenantInstructions: c.tenant_instructions,
-    weakContextAction: c.weak_context_action,
+    weakContextAction:
+      behavior.config.knowledge.unknown === "clarify_then_handover" ? "clarify" : "handover",
+    behavior,
   };
+}
+
+/** The reply language, under the Global AI Behavior's language settings. */
+function replyLanguage(
+  behavior: CompiledBehavior,
+  c: ConfigRow,
+  detected: ReturnType<typeof detectLanguage>,
+  previous: Language | null,
+  chat: Language | null,
+): Language {
+  const l = behavior.config.language;
+  return chooseReplyLanguage({
+    detected,
+    // Switching allowed: each message's own clear language wins over the chat's first one.
+    previous: l.allowSwitching ? null : previous,
+    chat: l.allowSwitching ? null : chat,
+    fallback: c.default_language,
+    mode: l.mode === "business_default" ? "fixed" : "match_customer",
+    fixed: c.default_language,
+  });
+}
+
+/**
+ * The business's own verified details (profile: category, address, phone,
+ * email, website, social pages) as one citable passage, read fresh for every
+ * reply from this business's row only. Empty when nothing is filled in.
+ */
+export function businessPassage(c: ConfigRow): Passage[] {
+  const lines = [
+    c.business_category ? `Type of business: ${c.business_category}` : null,
+    c.address ? `Address: ${c.address}` : null,
+    c.contact_phone ? `Phone: ${c.contact_phone}` : null,
+    c.contact_email ? `Email: ${c.contact_email}` : null,
+    c.website ? `Website: ${c.website}` : null,
+    ...Object.entries(c.social_links ?? {}).map(([k, v]) => `${k} page: ${v}`),
+  ].filter((l): l is string => !!l);
+  if (lines.length === 0) return [];
+  return [
+    {
+      ref: "B1",
+      chunkId: "business-profile",
+      sourceId: "business-profile",
+      title: `${c.business_name} — business details`,
+      location: null,
+      content: lines.join("\n"),
+      similarity: 1,
+    },
+  ];
 }
 
 /** Embed the question and fetch the tenant's closest passages (RLS + worker tenant filter). */
@@ -425,23 +502,24 @@ export async function aiReply(
   // The reads do not depend on each other, so they are sent together and
   // answered in one round trip instead of one each.
   const state = await withTenant(deps.sql, tenantId, async (tx) => {
-    const [config, [conv], [decided], [gate], recent, [prev], [used], opening] = await Promise.all([
-      loadConfig(tx),
-      tx<
-        {
-          version: number;
-          control_mode: string;
-          status: string;
-          recent: boolean;
-          connection_status: string;
-          opted_out: boolean;
-          baileys_automation_off: boolean;
-          agent_idle_seconds: number | null;
-          customer_name: string | null;
-          provider: string;
-          queue_ms: number | null;
-        }[]
-      >`
+    const [config, [conv], [decided], [gate], recent, [prev], [used], opening, offers, outcomes] =
+      await Promise.all([
+        loadConfig(tx),
+        tx<
+          {
+            version: number;
+            control_mode: string;
+            status: string;
+            recent: boolean;
+            connection_status: string;
+            opted_out: boolean;
+            baileys_automation_off: boolean;
+            agent_idle_seconds: number | null;
+            customer_name: string | null;
+            provider: string;
+            queue_ms: number | null;
+          }[]
+        >`
       select c.version, c.control_mode, c.status,
              extract(epoch from now() - app.last_agent_activity(c.id))::float8 as agent_idle_seconds,
              coalesce(c.last_inbound_at > now() - interval '24 hours', false) as recent,
@@ -456,40 +534,55 @@ export async function aiReply(
         join public.contacts ct on ct.id = c.contact_id
        where c.id = ${conversationId}
     `,
-      tx`
+        tx`
       select 1 from public.ai_usage_records
        where kind = 'reply' and trigger_message_id = ${messageId}
     `,
-      // Phase 7: automation decides first (opt-out, keywords, leads, business hours).
-      tx<{ ai_allowed: boolean }[]>`
+        // Phase 7: automation decides first (opt-out, keywords, leads, business hours).
+        tx<{ ai_allowed: boolean }[]>`
       select ai_allowed from public.automation_runs where dedupe_key = ${`inbound:${messageId}`}
     `,
-      tx<(MessageRow & { occurred_at: Date; created_at: Date })[]>`
+        tx<(MessageRow & { occurred_at: Date; created_at: Date })[]>`
       select id, direction, source, type, body, occurred_at, created_at from public.messages
        where conversation_id = ${conversationId}
          and (direction = 'inbound' or status <> 'failed')
        order by occurred_at desc, created_at desc
        limit ${HISTORY_LIMIT + BURST_LIMIT}
     `,
-      tx<{ language: Language | null }[]>`
+        tx<{ language: Language | null }[]>`
       select language from public.ai_usage_records
        where conversation_id = ${conversationId} and language is not null
        order by created_at desc limit 1
     `,
-      // This month's usage, for the platform-managed limits below.
-      tx<{ replies: string; tokens: string }[]>`
+        // This month's usage, for the platform-managed limits below.
+        tx<{ replies: string; tokens: string }[]>`
       select replies::text, tokens::text from app.ai_month_usage(${tenantId})
     `,
-      // How this chat began: the customer's first messages of the last 24 hours.
-      // The language of the first clear one is kept for the whole chat.
-      tx<{ body: string }[]>`
+        // How this chat began: the customer's first messages of the last 24 hours.
+        // The language of the first clear one is kept for the whole chat.
+        tx<{ body: string }[]>`
       select left(body, 500) as body from public.messages
        where conversation_id = ${conversationId} and direction = 'inbound' and source = 'customer'
          and body is not null and occurred_at > now() - interval '24 hours'
        order by occurred_at, created_at
        limit ${OPENING_MESSAGES}
     `,
-    ]);
+        // Image consent (Global AI Behavior): the open offer, if any, and every
+        // product already offered in this chat (never offered twice).
+        tx<{ id: string; product_ids: string[]; status: string; live: boolean }[]>`
+      select id, product_ids, status, expires_at > now() as live
+        from public.conversation_photo_offers
+       where conversation_id = ${conversationId}
+       order by created_at desc
+       limit 50
+    `,
+        // The assistant's latest outcomes here, newest first (repeated clarifications).
+        tx<{ outcome: string }[]>`
+      select outcome from public.ai_usage_records
+       where conversation_id = ${conversationId} and kind = 'reply'
+       order by created_at desc limit 6
+    `,
+      ]);
     return {
       config,
       conv,
@@ -499,6 +592,9 @@ export async function aiReply(
       recent: newestFirst(recent),
       previousLanguage: prev?.language ?? null,
       chatLanguage: firstClearLanguage(opening.map((m) => m.body)),
+      openOffer: offers.find((o) => o.status === "pending") ?? null,
+      offeredProductIds: [...new Set(offers.flatMap((o) => o.product_ids))],
+      outcomes: outcomes.map((o) => o.outcome),
     };
   });
 
@@ -513,15 +609,18 @@ export async function aiReply(
   if (state.gate === null) return "skipped:no_automation_decision";
   if (!state.gate) return "skipped:automation";
   if (conv.status === "resolved") return "skipped:human";
+  // The platform's behaviour, the same for every business (cached by version).
+  const behavior = await activeBehavior(deps.sql, config.behavior_version, deps.log);
+  const rules = behavior.config;
   // With the team: the AI may still answer (assist) when nobody on the team has
-  // acted for agent_idle_minutes. It never answers over an active person.
+  // acted for the idle time. It never answers over an active person. The
+  // platform decides; a business can only be stricter (switch it off, wait longer).
   const assist = conv.control_mode !== "ai";
+  const idleMinutes = Math.max(rules.handover.idleMinutes, config.agent_idle_minutes);
   if (assist) {
-    if (!config.assist_after_handover) return "skipped:human";
-    if (
-      conv.agent_idle_seconds !== null &&
-      conv.agent_idle_seconds < config.agent_idle_minutes * 60
-    )
+    if (rules.handover.afterHandover === "stay_paused" || !config.assist_after_handover)
+      return "skipped:human";
+    if (conv.agent_idle_seconds !== null && conv.agent_idle_seconds < idleMinutes * 60)
       return "skipped:human";
   }
   if (conv.opted_out) return "skipped:opted_out";
@@ -549,7 +648,7 @@ export async function aiReply(
     .join("\n")
     .slice(0, 2000);
   const history: Turn[] = state.recent
-    .slice(0, HISTORY_LIMIT)
+    .slice(0, rules.conversation.historyTurns)
     .reverse()
     // Text, plus the photos we sent (so the model knows they went out).
     .filter(
@@ -561,16 +660,34 @@ export async function aiReply(
     }));
 
   const detected = detectLanguage(customerText);
-  const language = chooseReplyLanguage({
+  const language = replyLanguage(
+    behavior,
+    config,
     detected,
-    previous: state.previousLanguage,
-    chat: state.chatLanguage,
-    fallback: config.default_language,
-    mode: config.reply_language_mode,
-    fixed: config.fixed_language,
-  });
+    state.previousLanguage,
+    state.chatLanguage,
+  );
   // Always told: a chat is never handed to the team without a word to the customer.
   const notice = config.handover_message ?? DEFAULT_HANDOVER_MESSAGES[language];
+  // The assistant's reply message (an assist reply when the chat is with the team).
+  const begin = (tx: Tx, text: string) =>
+    assist
+      ? tx<{ id: string | null }[]>`
+          select app.ai_assist_reply(${conversationId}, ${conv.version}, ${text},
+                                     ${idleMinutes}) as id`
+      : tx<{ id: string | null }[]>`
+          select app.ai_begin_reply(${conversationId}, ${conv.version}, ${text}) as id`;
+
+  // Image consent is conversation state, decided here by code: the customer's
+  // message answers the open photo offer (yes / no in Sinhala, Singlish or
+  // English, or a plain request for the photo). The model never decides it.
+  const offer = state.openOffer;
+  const offerResolution: { id: string; status: OfferResolution } | null = offer
+    ? { id: offer.id, status: resolvePhotoOffer(customerText, rules, offer) }
+    : null;
+  // Asking for a person, a complaint or an angry message goes to the team
+  // straight away (when the platform says so), without asking the model.
+  const trigger = customerText ? handoverTrigger(customerText, rules) : null;
 
   const pending: string[] = [];
   // Record the decision and apply it atomically; on a duplicate, roll back everything.
@@ -594,6 +711,14 @@ export async function aiReply(
       timings.reasoning_tokens = rec.result.usage.reasoningTokens;
     try {
       const outcome = await withTenant(deps.sql, tenantId, async (tx) => {
+        // The open photo offer is answered by this message, whatever happens next.
+        if (offerResolution) {
+          await tx`
+            update public.conversation_photo_offers
+               set status = ${offerResolution.status}, resolved_at = now()
+             where id = ${offerResolution.id} and status = 'pending'`;
+          rec.flags.push(`photo_offer_${offerResolution.status}`);
+        }
         const applied = await act(tx);
         const outcome = applied.outcome ?? rec.outcome;
         const usage = rec.result?.usage ?? { inputTokens: 0, cachedTokens: 0, outputTokens: 0 };
@@ -675,17 +800,22 @@ export async function aiReply(
           if (recent) return {};
           const [row] = await tx<{ id: string | null }[]>`
             select app.ai_assist_reply(${conversationId}, ${conv.version}, ${notice},
-                                       ${config.agent_idle_minutes}) as id`;
+                                       ${idleMinutes}) as id`;
           if (!row?.id) return {};
           rec.flags.push("wait_notice");
           return { messageId: row.id };
         })
       : handToTeam(rec, reason, summary);
   const handToTeam = async (rec: Decision, reason: string, summary: string | null) => {
-    const outcome = await commitHandover(rec, reason, summary);
+    // The note for the team is kept only if the platform wants summaries.
+    const outcome = await commitHandover(
+      rec,
+      reason,
+      rules.handover.includeSummary ? summary : null,
+    );
     // The handover is committed. Telling the owner is separate and best-effort:
     // it can never fail or delay the handover (the sweeper covers a lost job).
-    await queueOwnerNotifications(deps, tenantId, conversationId);
+    if (rules.handover.notifyOwner) await queueOwnerNotifications(deps, tenantId, conversationId);
     return outcome;
   };
   const commitHandover = (rec: Decision, reason: string, summary: string | null) =>
@@ -705,14 +835,19 @@ export async function aiReply(
 
   // Start the knowledge search now, alongside the limit check below (it is the
   // slow network step). Its result is only used once the checks pass.
-  const retrieveStarted = Date.now();
-  const retrieval = customerText
-    ? retrieve(deps, ai, tenantId, customerText).then((r) => ({
-        ...r,
-        ms: Date.now() - retrieveStarted,
-      }))
-    : null;
-  retrieval?.catch(() => {}); // handled where it is awaited
+  // Not needed when the answer does not come from the model (a clear yes to a
+  // photo offer, a handover trigger).
+  const startRetrieval = () => {
+    const retrieveStarted = Date.now();
+    const r = retrieve(deps, ai, tenantId, customerText).then((x) => ({
+      ...x,
+      ms: Date.now() - retrieveStarted,
+    }));
+    r.catch(() => {}); // handled where it is awaited
+    return r;
+  };
+  let retrieval =
+    customerText && !trigger && offerResolution?.status !== "accepted" ? startRetrieval() : null;
   // The live catalog does not depend on the knowledge search: read it meanwhile.
   const orderingStarted = Date.now();
   const orderingLoad = customerText
@@ -756,7 +891,70 @@ export async function aiReply(
     );
   }
 
-  // 4. Retrieve and decide.
+  // 4a. Handover triggers (platform behaviour).
+  if (trigger) {
+    const summaries = {
+      customer_request: "The customer asked to talk to a person.",
+      complaint: "The customer has a complaint.",
+      angry: "The customer seems upset.",
+    } as const;
+    return handover(
+      {
+        outcome: "handover",
+        passages: [],
+        result: null,
+        embeddingTokens: 0,
+        flags: [`trigger_${trigger}`],
+      },
+      trigger === "customer_request" ? "customer_request" : "complaint",
+      `${summaries[trigger]} Their message: "${customerText.slice(0, 300)}"`,
+    );
+  }
+
+  // 4b. A clear yes to the photo offer: send the photos, no model call.
+  if (offerResolution?.status === "accepted" && offer) {
+    let catalog: OrderingContext | null = null;
+    try {
+      catalog = (await orderingLoad!).ordering;
+    } catch {
+      catalog = null;
+    }
+    const items: CatalogItem[] = [];
+    for (const id of offer.product_ids) {
+      const item = catalog?.items.find((i) => i.productId === id && i.photo);
+      if (item) items.push(item);
+    }
+    const photos = items.slice(0, rules.images.maxPhotos);
+    if (photos.length && catalog) {
+      const shown = catalog;
+      return commit(
+        {
+          outcome: "sent",
+          passages: [],
+          result: null,
+          embeddingTokens: 0,
+          flags: ["photo_consent_yes"],
+        },
+        async (tx) => {
+          const [row] = await begin(tx, photoIntro(language));
+          if (!row?.id) return { outcome: "superseded" };
+          const alsoSend: string[] = [];
+          for (const item of photos) {
+            const [photo] = await tx<{ id: string | null }[]>`
+              select app.ai_attach_photo(${row.id}, ${item.productId},
+                                         ${formatProductCaption(language, item, shown)}) as id`;
+            if (photo?.id) alsoSend.push(photo.id);
+          }
+          return { messageId: row.id, alsoSend };
+        },
+      );
+    }
+    // The products are gone (or have no photo now): answer normally.
+    offerResolution.status = "ignored";
+    retrieval = startRetrieval();
+  }
+
+  // 4c. Retrieve and decide.
   let passages: Passage[] = [];
   let embeddingTokens = 0;
   let result: ReplyOutcome;
@@ -764,21 +962,23 @@ export async function aiReply(
   try {
     const waited = await retrieval!;
     ({ passages, embeddingTokens } = waited);
+    passages = [...passages, ...businessPassage(config)];
     timings.retrieval_ms = waited.ms;
     timings.embedding_ms = waited.embeddingMs;
     timings.vector_search_ms = waited.searchMs;
     const loaded = await orderingLoad!;
-    ordering = loaded.ordering;
+    ordering = loaded.ordering && { ...loaded.ordering, stockDisplay: rules.products.stockDisplay };
     timings.ordering_ms = loaded.ms;
     result = await decideReply({
       ordering,
       chat: ai.chat,
-      profile: profileOf(config),
+      profile: profileOf(config, behavior),
       language,
       passages,
       history,
       customerText,
       customerName: conv.customer_name,
+      offeredProductIds: state.offeredProductIds,
     });
     timings.prompt_build_ms = result.timings.promptBuildMs;
     timings.openai_total_ms = result.timings.modelMs;
@@ -796,13 +996,6 @@ export async function aiReply(
   const d: GuardDecision = result.decision;
   const flags = [...result.inputFlags, ...d.flags];
   const rec: Decision = { outcome: "", passages, result, embeddingTokens, flags };
-  const begin = (tx: Tx, text: string) =>
-    assist
-      ? tx<{ id: string | null }[]>`
-          select app.ai_assist_reply(${conversationId}, ${conv.version}, ${text},
-                                     ${config.agent_idle_minutes}) as id`
-      : tx<{ id: string | null }[]>`
-          select app.ai_begin_reply(${conversationId}, ${conv.version}, ${text}) as id`;
   if (result.order) {
     // An order step: the database does the work and writes the customer's
     // message, in ONE transaction with the reply. If a person acted meanwhile,
@@ -831,6 +1024,19 @@ export async function aiReply(
       throw e;
     }
   }
+  // Several clarifying questions in a row and still no answer: a person takes it.
+  const limit = rules.handover.maxClarifications;
+  if (d.decision === "send" && d.action === "clarify" && limit > 0) {
+    let streak = 0;
+    while (state.outcomes[streak] === "clarify") streak++;
+    if (streak >= limit) {
+      return handover(
+        { ...rec, outcome: "handover", flags: [...flags, "repeated_unresolved"] },
+        "no_information",
+        `The assistant asked ${streak} clarifying questions and still could not answer.`,
+      );
+    }
+  }
   if (d.decision === "handover") {
     return handover(
       { ...rec, outcome: d.reason === "guard_blocked" ? "blocked" : "handover" },
@@ -851,6 +1057,18 @@ export async function aiReply(
       if (photo?.id) alsoSend.push(photo.id);
     }
     if (alsoSend.length) rec.flags.push("photos_sent");
+    // Photos offered, not sent: remember the offer, so the customer's next
+    // message is read as the answer (and the same product is not offered again).
+    const offered = result.photoOffer.map((i) => i.productId);
+    if (offered.length && rules.images.mode === "ask_first") {
+      await tx`
+        insert into public.conversation_photo_offers
+          (tenant_id, conversation_id, product_ids, offer_message_id, expires_at)
+        values (${tenantId}, ${conversationId}, ${[...new Set(offered)].slice(0, 3)}::uuid[], ${row.id},
+                now() + make_interval(mins => ${rules.images.offerMinutes}))
+        on conflict (conversation_id) where status = 'pending' do nothing`;
+      rec.flags.push("photo_offered");
+    }
     return { messageId: row.id, alsoSend };
   });
 }
@@ -897,18 +1115,18 @@ export async function aiTest(
                'handover' as weak_context_action, 
                null as handover_message, true as assist_after_handover, 10 as agent_idle_minutes,
                0 as monthly_reply_limit, '0' as monthly_token_limit,
-               t.name as business_name, coalesce(s.default_language, 'en') as default_language
+               t.name as business_name, coalesce(s.default_language, 'en') as default_language,
+               (select g.version from public.platform_ai_settings g where g.id) as behavior_version,
+               st.business_category, st.address, st.website, st.contact_phone, st.contact_email,
+               st.social_links
           from public.tenants t left join public.tenant_settings s on s.tenant_id = t.id
+          left join public.stores st on st.tenant_id = t.id
          where t.id = app.worker_tenant()`,
     ).then((r) => r[0]!));
 
+  const behavior = await activeBehavior(deps.sql, config.behavior_version, deps.log);
   const detected = detectLanguage(question);
-  const language = chooseReplyLanguage({
-    detected,
-    fallback: config.default_language,
-    mode: config.reply_language_mode,
-    fixed: config.fixed_language,
-  });
+  const language = replyLanguage(behavior, config, detected, null, null);
 
   let passages: Passage[] = [];
   let embeddingTokens = 0;
@@ -916,9 +1134,10 @@ export async function aiTest(
   let error: string | null = null;
   try {
     ({ passages, embeddingTokens } = await retrieve(deps, ai, tenantId, question));
+    passages = [...passages, ...businessPassage(config)];
     result = await decideReply({
       chat: ai.chat,
-      profile: profileOf(config),
+      profile: profileOf(config, behavior),
       language,
       passages,
       history: [{ role: "customer", text: question }],

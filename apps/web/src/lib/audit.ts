@@ -35,6 +35,14 @@ export const ACTION_LABELS: Record<string, string> = {
   "assistant.updated": "Assistant settings changed",
   "assistant.enabled": "Assistant turned on",
   "assistant.disabled": "Assistant turned off",
+  "ai.behavior_updated": "Global AI Behavior settings changed",
+  "ai.behavior_reset": "Global AI Behavior reset to defaults",
+  "ai.behavior_restored": "Global AI Behavior version restored",
+  "ai.instruction_created": "Global custom instruction added",
+  "ai.instruction_updated": "Global custom instruction edited",
+  "ai.instruction_enabled": "Global custom instruction enabled",
+  "ai.instruction_disabled": "Global custom instruction disabled",
+  "ai.instruction_deleted": "Global custom instruction deleted",
   "automation.updated": "Automation settings changed",
   "automation.enabled": "Automation turned on",
   "automation.disabled": "Automation turned off",
@@ -48,6 +56,25 @@ export const ACTION_LABELS: Record<string, string> = {
   "contact.consent_recorded": "Follow-up consent recorded",
   "contact.consent_withdrawn": "Follow-up consent withdrawn",
   "lead.status_changed": "Lead status changed",
+  "store.updated": "Store details changed",
+  "store.profile_updated": "Business profile changed",
+  "product.created": "Product created",
+  "product.updated": "Product updated",
+  "product.deleted": "Product deleted",
+  "product.variant_saved": "Product option saved",
+  "inventory.adjusted": "Stock adjusted",
+  "customer.updated": "Customer updated",
+  "order.status_changed": "Order status changed",
+  "order.cancelled": "Order cancelled",
+  "order.items_changed": "Order items changed",
+  "order.details_changed": "Order details changed",
+  "order.payment_recorded": "Order payment recorded",
+  "support.manage_started": "Platform admin started managing this business",
+  "support.manage_ended": "Platform admin stopped managing this business",
+  "support.access_granted": "Support access granted",
+  "support.access_revoked": "Support access revoked",
+  "tenant.suspended": "Business suspended",
+  "tenant.reactivated": "Business reactivated",
 };
 
 export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, string> = {
@@ -64,10 +91,33 @@ export const CATEGORY_LABELS: Record<NonNullable<AuditFilter["category"]>, strin
   followup: "Follow-ups",
   contact: "Contacts & consent",
   lead: "Leads",
+  store: "Business profile & store",
+  product: "Products",
+  inventory: "Inventory",
+  customer: "Customers",
+  order: "Orders",
+  support: "Platform admin access",
 };
 
 const FIELD_LABELS: Record<string, string> = {
   name: "Name",
+  price: "Price",
+  status: "Status",
+  on_hand: "In stock",
+  sku: "SKU",
+  description: "Description",
+  compare_at_price: "Compare-at price",
+  cost_price: "Cost price",
+  low_stock_threshold: "Low-stock level",
+  track_inventory: "Track stock",
+  featured: "Featured",
+  category_id: "Category",
+  business_category: "Category",
+  address: "Address",
+  website: "Website",
+  social_links: "Social pages",
+  title: "Title",
+  instructions: "Instructions",
   timezone: "Time zone",
   default_language: "Language",
   echo_handover_enabled: "Pause AI on app replies",
@@ -93,7 +143,12 @@ function formatValue(field: string, value: unknown): string {
   if (field === "default_language" && typeof value === "string") {
     return LANGUAGE_LABELS[value as keyof typeof LANGUAGE_LABELS] ?? value;
   }
-  return typeof value === "string" || typeof value === "number" ? String(value) : "—";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (value && typeof value === "object") {
+    const keys = Object.keys(value as Record<string, unknown>);
+    return keys.length ? keys.join(", ") : "none";
+  }
+  return "—";
 }
 
 /** User ids referenced in an entry's metadata, so their names can be looked up. */
@@ -120,13 +175,20 @@ export function describeAuditEntry(
   const m = metadata as Record<string, unknown>;
 
   if (m.changes && typeof m.changes === "object") {
-    return Object.entries(m.changes as Record<string, unknown>)
-      .map(([field, diff]) => {
-        const d = (diff ?? {}) as { from?: unknown; to?: unknown };
-        const label = FIELD_LABELS[field] ?? field;
-        return `${label}: ${formatValue(field, d.from)} → ${formatValue(field, d.to)}`;
-      })
-      .join(" · ");
+    const changes = Object.entries(m.changes as Record<string, unknown>).map(([field, diff]) => {
+      const d = (diff ?? {}) as { from?: unknown; to?: unknown };
+      const label = FIELD_LABELS[field] ?? field;
+      // Long texts (global AI instructions) are summarised, not printed.
+      if (field === "instructions") return `${label} changed`;
+      return `${label}: ${formatValue(field, d.from)} → ${formatValue(field, d.to)}`;
+    });
+    if (typeof m.name === "string") changes.unshift(m.name);
+    if (typeof m.reason === "string" && m.reason) changes.push(`Reason: ${m.reason}`);
+    return changes.join(" · ");
+  }
+  // Platform admin management sessions.
+  if (typeof m.reason === "string" && typeof m.hours === "number") {
+    return `${m.reason} · ${m.hours} h`;
   }
   // Assistant settings: the names of the changed fields (never their text).
   if (Array.isArray(m.fields)) {
@@ -153,6 +215,8 @@ export function describeAuditEntry(
     parts.push(m.reason);
   }
   if (typeof m.display_phone_number === "string") parts.push(m.display_phone_number);
+  if (parts.length === 0 && typeof m.name === "string") parts.push(m.name);
+  if (parts.length === 0 && typeof m.title === "string") parts.push(m.title);
   if (m.mock === true) parts.push("MOCK");
   return parts.join(" · ");
 }
