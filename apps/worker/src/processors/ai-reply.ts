@@ -51,7 +51,7 @@ import { wordTokens } from "@helixa/ai/text";
 import type { JobMap } from "@helixa/jobs";
 import { activeBehavior } from "../behavior";
 import { withTenant, type Tx } from "../db";
-import type { Deps } from "../deps";
+import { safeError, type Deps } from "../deps";
 import { queueOwnerNotifications } from "./owner-notify";
 
 export type AiDeps = {
@@ -789,27 +789,43 @@ export async function aiReply(
   };
 
   const handover = (rec: Decision, reason: string, summary: string | null = null) =>
-    assist
-      ? // Already with the team: nothing changes, but the customer is not left
-        // without any answer. They get the waiting notice again, unless one went
-        // out in the last WAIT_NOTICE_MINUTES or a person is active (the same
-        // idle rule as an assist reply, checked under the conversation lock).
-        commit(rec, async (tx) => {
-          const [recent] = await tx`
+    assist ? stillWaiting(rec) : handToTeam(rec, reason, summary);
+  // Already with the team: nothing changes, but the customer is not left
+  // without any answer. They get the waiting notice again, unless one went
+  // out in the last WAIT_NOTICE_MINUTES or a person is active (the same idle
+  // rule as an assist reply, checked under the conversation lock). The owner's
+  // personal number is told too, in the same transaction, at the same pace.
+  const stillWaiting = async (rec: Decision) => {
+    const outcome = await commit(rec, async (tx) => {
+      const [recent] = await tx`
             select 1 from public.messages
              where conversation_id = ${conversationId} and direction = 'outbound'
                and source in ('ai', 'system') and body = ${notice} and status <> 'failed'
                and created_at > now() - make_interval(mins => ${WAIT_NOTICE_MINUTES})
              limit 1`;
-          if (recent) return {};
-          const [row] = await tx<{ id: string | null }[]>`
+      if (recent) return {};
+      const [row] = await tx<{ id: string | null }[]>`
             select app.ai_assist_reply(${conversationId}, ${conv.version}, ${notice},
                                        ${idleMinutes}) as id`;
-          if (!row?.id) return {};
-          rec.flags.push("wait_notice");
-          return { messageId: row.id };
-        })
-      : handToTeam(rec, reason, summary);
+      if (!row?.id) return {};
+      rec.flags.push("wait_notice");
+      // In a savepoint: a problem with the owner's alert never undoes the notice.
+      await tx
+        .savepoint(
+          (sp) => sp`
+            select app.owner_notify(${tenantId}, 'human_handover', ${`waiting:${messageId}`},
+                                    ${conversationId}, ${sp.json({ reason: "customer_waiting" })})`,
+        )
+        .catch((e: unknown) =>
+          deps.log.warn({ tenantId, err: safeError(e) }, "owner waiting alert not created"),
+        );
+      return { messageId: row.id };
+    });
+    // Best-effort and after the commit, as for a handover (the sweeper covers a lost job).
+    if (rec.flags.includes("wait_notice"))
+      await queueOwnerNotifications(deps, tenantId, conversationId);
+    return outcome;
+  };
   const handToTeam = async (rec: Decision, reason: string, summary: string | null) => {
     // The note for the team is kept only if the platform wants summaries.
     const outcome = await commitHandover(

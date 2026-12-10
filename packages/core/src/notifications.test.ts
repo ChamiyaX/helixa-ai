@@ -84,6 +84,16 @@ describe("human handover message", () => {
     expect(text).toContain(base.link);
   });
 
+  it("says when a customer of a chat with the team is still waiting", () => {
+    const text = formatHandoverNotification({ ...base, reason: "customer_waiting" });
+    expect(text).toContain("Helixa AI — Customer still waiting");
+    expect(text).toContain("A customer is still waiting for a reply from your team.");
+    expect(text).toContain(
+      "*Reason:* The customer wrote again and nobody on the team has replied yet",
+    );
+    expect(text).not.toContain("Human Handover");
+  });
+
   it("leaves out what is missing or switched off, and never invents it", () => {
     const text = formatHandoverNotification({
       ...base,

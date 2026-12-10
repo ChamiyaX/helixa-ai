@@ -110,6 +110,7 @@ const REASON_TEXT: Record<string, string> = {
   limit_reached: "The monthly AI limit was reached",
   ai_unavailable: "The AI service was unavailable",
   keyword_rule: "A keyword rule sent it to the team",
+  customer_waiting: "The customer wrote again and nobody on the team has replied yet",
   other: "The assistant could not handle this",
 };
 export const handoverReasonText = (reason: string | null | undefined): string =>
@@ -153,10 +154,18 @@ export type HandoverNotification = {
 };
 
 export function formatHandoverNotification(n: HandoverNotification): string {
+  // A customer of a chat that is already with the team wrote again.
+  const waiting = n.reason === "customer_waiting";
   const lines: (string | null)[] = [
-    n.urgent ? "🚨 *Helixa AI — Urgent handover*" : "🔔 *Helixa AI — Human Handover*",
+    n.urgent
+      ? "🚨 *Helixa AI — Urgent handover*"
+      : waiting
+        ? "⏳ *Helixa AI — Customer still waiting*"
+        : "🔔 *Helixa AI — Human Handover*",
     "",
-    "A customer needs human assistance.",
+    waiting
+      ? "A customer is still waiting for a reply from your team."
+      : "A customer needs human assistance.",
     "",
     line("Business", n.businessName, 80),
     n.customer ? `*Customer:* ${waPlain(n.customer.name?.trim() || "Not provided", 80)}` : null,

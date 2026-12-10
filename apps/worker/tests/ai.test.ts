@@ -484,8 +484,18 @@ describe("after a handover (assist)", () => {
   });
 
   it("when it is not sure, the customer is told again that someone will reply, not more than once in 10 minutes", async () => {
+    // The owner gets personal WhatsApp alerts (a verified test number).
+    await admin`insert into public.owner_notification_settings (tenant_id, phone_e164, verified_at)
+                values (${C.tenantId}, '+94770000999', now())
+                on conflict (tenant_id) do update set phone_e164 = excluded.phone_e164,
+                                                       verified_at = excluded.verified_at, enabled = true`;
+    const alerts = async (conversationId: string) =>
+      admin<{ status: string; reason: string | null }[]>`
+        select status, payload ->> 'reason' as reason from public.owner_notifications
+         where conversation_id = ${conversationId} order by created_at`;
     const first = await handedOver();
     const conversationId = first.job.conversationId;
+    expect(await alerts(conversationId)).toHaveLength(1); // the handover itself
     const before = (await state(C, conversationId)).messages.length;
     // Right after the handover notice: not repeated.
     const soon = await customerSays(C, "Do you sell toasters?", first.waId);
@@ -493,6 +503,7 @@ describe("after a handover (assist)", () => {
     let s = await state(C, conversationId);
     expect(s.messages).toHaveLength(before);
     expect(s.events.filter((e) => e.kind === "ai_handover")).toHaveLength(1);
+    expect(await alerts(conversationId)).toHaveLength(1); // no new alert either
 
     // A quarter of an hour later the customer writes again and still gets an answer.
     await earlier(conversationId, "15 minutes");
@@ -509,6 +520,11 @@ describe("after a handover (assist)", () => {
     const send = queued.find((j) => j.name === "message.send")?.data as JobMap["message.send"];
     expect(send.messageId).toBe(notice.id);
     expect(await sendMessage(deps, send, { final: false })).toBe("sent");
+    // The owner is told the customer is still waiting, once, and it is queued for delivery.
+    const after = await alerts(conversationId);
+    expect(after).toHaveLength(2);
+    expect(after[1]).toEqual({ status: "queued", reason: "customer_waiting" });
+    expect(queued.filter((j) => j.name === "baileys.notify").length).toBeGreaterThan(0);
 
     // While a team member is active the assistant says nothing at all.
     await earlier(conversationId, "15 minutes");
@@ -518,6 +534,8 @@ describe("after a handover (assist)", () => {
     });
     const busy = await customerSays(C, "And blenders?", first.waId);
     expect(await aiReply(deps, ai, busy.job, { final: false })).toBe("skipped:human");
+    expect(await alerts(conversationId)).toHaveLength(2);
+    await admin`delete from public.owner_notification_settings where tenant_id = ${C.tenantId}`;
   });
 
   it("never answers while a team member is active, and resumes after the idle time", async () => {
