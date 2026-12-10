@@ -4,6 +4,7 @@ import {
   auditFilterSchema,
   createWorkspaceSchema,
   passwordSchema,
+  PASSWORD_RULES,
   profileSchema,
   slugSchema,
   suggestSlug,
@@ -96,10 +97,22 @@ describe("slug and workspace schemas", () => {
     expect(suggestSlug("!!")).toBe("");
   });
 
-  it("enforces password policy", () => {
-    expect(passwordSchema.safeParse("Short1A").success).toBe(false);
+  it("enforces password policy: 8 characters, upper- and lowercase letters and a number", () => {
+    expect(passwordSchema.safeParse("Short1A").success).toBe(false); // 7 characters
+    expect(passwordSchema.safeParse("Abcdefg1").success).toBe(true); // exactly 8
     expect(passwordSchema.safeParse("alllowercase123").success).toBe(false);
+    expect(passwordSchema.safeParse("ALLUPPERCASE123").success).toBe(false);
+    expect(passwordSchema.safeParse("NoNumbersHere").success).toBe(false);
     expect(passwordSchema.safeParse("GoodPassword123").success).toBe(true);
+    expect(passwordSchema.safeParse(`Aa1${"x".repeat(126)}`).success).toBe(false); // 129
+    // The first rule not met is the message shown.
+    expect(passwordSchema.safeParse("abc").error?.issues[0]?.message).toBe(
+      "Password must be at least 8 characters.",
+    );
+    expect(passwordSchema.safeParse("abcdefgh").error?.issues[0]?.message).toBe(
+      "Include an uppercase letter.",
+    );
+    expect(PASSWORD_RULES.map((r) => r.test("Abcdefg1"))).toEqual([true, true, true, true]);
   });
 });
 

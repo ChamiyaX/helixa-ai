@@ -53,7 +53,7 @@ Supabase Auth with HTTP-only cookies via `@supabase/ssr`. Email verification is 
 - Tenant resolution from the URL slug happens server-side through RLS. Non-members get a 404, so workspace existence is not leaked.
 - Per-request nonce Content-Security-Policy (`src/proxy.ts`, `src/lib/csp.ts`), plus `X-Frame-Options: DENY`, `nosniff`, a Referrer-Policy, a Permissions-Policy, COOP, and HSTS in production.
 - Open-redirect protection on every `next` parameter (`safeRedirectPath`, with unit tests).
-- Auth: email confirmation required, a 10-character mixed-case-and-digit password policy enforced by Supabase Auth and Zod, `secure_password_change`, refresh-token rotation, and no account enumeration on sign-up or reset. Sign-out is POST-only with an Origin check.
+- Auth: email confirmation required, an 8-character mixed-case-and-digit password policy (lowered from 10 on 2026-12-11 at the operator's request) enforced by Supabase Auth and Zod from one rule list (`PASSWORD_RULES`), which the sign-up and reset forms also show as a live checklist, `secure_password_change`, refresh-token rotation, and no account enumeration on sign-up or reset. Sign-out is POST-only with an Origin check.
 - Invitation tokens: 256-bit random, stored as SHA-256 only, single-use, 7-day expiry, bound to the invited email. The invite page sends `no-referrer`.
 - The service-role key is **not used anywhere** in the web app.
 

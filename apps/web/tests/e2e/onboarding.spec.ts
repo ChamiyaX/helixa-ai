@@ -132,6 +132,37 @@ test("sign up, verify, create a workspace, invite and accept", async ({ page, br
   await expect(page.getByText(`E2E Owner Renamed → E2E Invitee`)).toBeVisible();
 });
 
+test("the sign-up form helps with the password: live rules and Show/Hide", async ({ page }) => {
+  await page.goto("/sign-up");
+  const rules = page.getByTestId("password-rules").getByRole("listitem");
+  await expect(rules).toHaveCount(4);
+  await expect(rules.filter({ hasText: "At least 8 characters" })).toHaveAttribute(
+    "data-met",
+    "false",
+  );
+  const password = page.getByLabel("Password", { exact: true });
+  await password.fill("abc");
+  await expect(rules.filter({ hasText: "A lowercase letter" })).toHaveAttribute("data-met", "true");
+  await expect(rules.filter({ hasText: "At least 8 characters" })).toHaveAttribute(
+    "data-met",
+    "false",
+  );
+  await password.fill("Abcdefg1");
+  for (const rule of await rules.all()) await expect(rule).toHaveAttribute("data-met", "true");
+  // Show and hide the typed password.
+  await expect(password).toHaveAttribute("type", "password");
+  await page.getByRole("button", { name: "Show" }).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Hide" }).click();
+  await expect(password).toHaveAttribute("type", "password");
+  // A short password is still refused by the server, with the first rule not met.
+  await page.getByLabel("Your name").fill("Short Pass");
+  await page.getByLabel("Work email").fill(`short-${Date.now()}@example.test`);
+  await password.fill("Abc1");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText("Password must be at least 8 characters.")).toBeVisible();
+});
+
 test("Google sign-in stays hidden and closed until it is configured", async ({ page, request }) => {
   // AUTH_GOOGLE_ENABLED is not set in the e2e environment.
   await page.goto("/sign-in");

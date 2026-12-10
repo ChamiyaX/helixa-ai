@@ -62,7 +62,7 @@ WhatsApp in development uses the labelled **local mock**: connect a mock number 
 - Apply migrations: `npx supabase link --project-ref <ref>` then `npx supabase db push --remote` (without `--remote` the CLI targets the local stack). Check with `npx supabase migration list --remote`.
 - **Auth → URL configuration:** Site URL = the app URL; Redirect URLs = `https://<app-domain>/**`.
 - **Auth → Email templates:** copy `supabase/templates/confirmation.html`, `recovery.html` and `email_change.html` into the project. The app relies on their `/auth/confirm?token_hash=…` links.
-- **Auth settings:** confirm email = on; minimum password length 10 with lower/upper/digits; secure password change = on; TOTP MFA enabled; custom SMTP configured.
+- **Auth settings:** confirm email = on; minimum password length 8 with lower/upper/digits (the same rules as `PASSWORD_RULES` in `packages/core/src/schemas.ts`); secure password change = on; TOTP MFA enabled; custom SMTP configured.
 - **Data API:** expose only the `public` schema; keep "auto-expose new tables" off.
 - **Worker login** (Phase 3): `create role helixa_worker_login login password '<secret>' in role helixa_worker;` and use it in `WORKER_DATABASE_URL`. The worker sets `app.tenant_id` per transaction, so RLS still applies. (Locally, `seed.sql` creates `helixa_worker_local`; never in hosted projects.)
 - Never run `supabase/seed.sql` against a hosted project.

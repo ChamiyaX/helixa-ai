@@ -46,14 +46,48 @@ export const createWorkspaceSchema = z.object({
 
 export const emailSchema = z.email("Enter a valid email address.").trim().toLowerCase().max(254);
 
-/** Minimum password policy; Supabase Auth enforces its own server-side settings as well. */
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 128;
+
+/**
+ * The password rules, in the order the sign-up form shows them while the
+ * person types. One list for the form's checklist and the server's check.
+ * Supabase Auth enforces its own settings as well (keep them the same).
+ */
+export const PASSWORD_RULES = [
+  {
+    id: "length",
+    label: `At least ${PASSWORD_MIN_LENGTH} characters`,
+    error: `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`,
+    test: (p: string) => p.length >= PASSWORD_MIN_LENGTH,
+  },
+  {
+    id: "lower",
+    label: "A lowercase letter (a–z)",
+    error: "Include a lowercase letter.",
+    test: (p: string) => /[a-z]/.test(p),
+  },
+  {
+    id: "upper",
+    label: "An uppercase letter (A–Z)",
+    error: "Include an uppercase letter.",
+    test: (p: string) => /[A-Z]/.test(p),
+  },
+  {
+    id: "number",
+    label: "A number (0–9)",
+    error: "Include a number.",
+    test: (p: string) => /[0-9]/.test(p),
+  },
+] as const;
+
 export const passwordSchema = z
   .string()
-  .min(10, "Password must be at least 10 characters.")
-  .max(128, "Password is too long.")
-  .regex(/[a-z]/, "Include a lowercase letter.")
-  .regex(/[A-Z]/, "Include an uppercase letter.")
-  .regex(/[0-9]/, "Include a number.");
+  .max(PASSWORD_MAX_LENGTH, "Password is too long.")
+  .superRefine((p, ctx) => {
+    const failed = PASSWORD_RULES.find((r) => !r.test(p));
+    if (failed) ctx.addIssue({ code: "custom", message: failed.error });
+  });
 
 export const signUpSchema = z.object({
   displayName: z.string().trim().min(1, "Enter your name.").max(80),
